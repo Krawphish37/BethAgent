@@ -64,9 +64,9 @@ $q = "BethAgent.Query.Runner\bin\Release\net10.0\bethquery.exe"
 | `weapon-ammo` | Weapons with ammunition, magazine, projectile, damage | the plugin |
 | `keyword-users` | The records that carry a keyword | the plugin |
 | `unused` | The records a plugin adds that nothing in it points at. Each game has its own file: the record types the game uses without a link differ | the plugin |
-| `spells` | Not Starfield's. Spells (abilities, powers, diseases, poisons; actor effects in Fallout 3 and New Vegas) with their effects: which magic effect, how strong, how wide, how long | the plugin |
-| `enchantments` | Not Starfield's. Enchantments (object effects) with their effects | the plugin |
-| `perks` | Not Starfield's or Oblivion's. Perks with what each does, entry by entry | the plugin |
+| `spells` | Spells (abilities, powers, diseases, poisons; actor effects in Fallout 3 and New Vegas) with their effects: which magic effect, how strong, how wide, how long | the plugin |
+| `enchantments` | Enchantments (object effects) with their effects | the plugin |
+| `perks` | Not Oblivion's. Perks with what each does, entry by entry; Starfield's goes rank by rank | the plugin |
 | `npc-template` | Which record really supplies a part of an NPC (factions, stats, inventory, …) once its templates are followed. Each game has its own file: Starfield and Fallout 4 name a template per part, Skyrim one for all parts, Fallout 3 and New Vegas one for all parts and for creatures too. Oblivion has no templates and no such query | the load order |
 
 ## The format

@@ -312,7 +312,7 @@ The schema is attached as `schema`. `beth_describe` is the easy way in; SQL reac
 ```
 
 ## Stored queries (`beth_saved`)
-A stored query is a ready-made question in one `.sql` file, with a name, what it answers, and named parameters. 29 ship with the Starfield pack; another game's pack has the ones that fit that game (`saved list` shows them).
+A stored query is a ready-made question in one `.sql` file, with a name, what it answers, and named parameters. 32 ship with the Starfield pack; another game's pack has the ones that fit that game (`saved list` shows them).
 
 | `action` | Does |
 |---|---|
@@ -341,8 +341,8 @@ A stored query is a ready-made question in one `.sql` file, with a name, what it
 | `multi-edits` | The records several loaded plugins change, by type |
 | `broken-links` | Links to records that no plugin in Data has |
 | `scripts-used` | Every script the plugin's records attach. In Fallout 3, New Vegas and Oblivion a record names a script record instead: there it lists each script with the records that name it |
-| `spells`, `enchantments` | Not in Starfield's pack. Spells (abilities, powers, diseases, poisons; "actor effects" in Fallout 3 and New Vegas) and enchantments (object effects), each with its effects: which magic effect, how strong, how wide, how long. `effect=` keeps those that have a given magic effect |
-| `perks` | Not in Starfield's or Oblivion's pack. Perks with what each does, entry by entry: the ability or quest stage it gives, or the entry point it changes and by how much. `entrypoint=` keeps those that use a given entry point |
+| `spells`, `enchantments` | Spells (abilities, powers, diseases, poisons; "actor effects" in Fallout 3 and New Vegas) and enchantments (object effects), each with its effects: which magic effect, how strong, how wide, how long. In Starfield an effect can take its strength from a global value: `MagnitudeFrom` names it. `effect=` keeps those that have a given magic effect |
+| `perks` | Not in Oblivion's pack. Perks with what each does, entry by entry (in Starfield rank by rank, with each rank's text; skills are perks there): the ability or quest stage it gives, or the entry point it changes and by how much. `entrypoint=` keeps those that use a given entry point |
 | `placed` | Where a plugin places an object or an NPC |
 | `links-to`, `keyword-users` | What in a plugin points at a record; the records that carry a keyword |
 | `zero-bounds` | Weapons and armor with object bounds of zero |

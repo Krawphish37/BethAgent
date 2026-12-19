@@ -89,7 +89,7 @@ Champollion isn't fetched by a plain build: for the `scripts` report put `Champo
   | `beth_compare` | A record across the load order; two records; a plugin against its masters; two versions of a mod; a patch against a reference patch |
   | `beth_loadorder` | The load order, one plugin, the problems found, what changed since last time |
   | `beth_check` | Is a plugin built right: 19 checks, ITMs, missing assets and textures, a read-and-write round trip |
-  | `beth_saved` | 29 ready-made queries (recipes, keywords, attach points, leveled lists, …), and your own |
+  | `beth_saved` | 32 ready-made queries (recipes, keywords, attach points, leveled lists, …), and your own |
   | `beth_run` | The reports (leveled lists, dialogue, where items come from, archives, scripts) |
   | `beth_job`, `beth_status` | Collect a long answer; the service's health, and which games are there |
 
@@ -259,7 +259,7 @@ git clone -b bethagent-games https://github.com/Krawphish37/Mutagen.Bethesda.Ser
 (GitHub often times out showing pages of the Mutagen repository, which is very large; cloning always works.)
 
 ## Status
-Version `1.0.1`. Checked on one PC (Steam installs):
+Version `1.0.2`. Checked on one PC (Steam installs):
 - **Every game answers:** the six games answer through the agent tools, the command line and one service at once.
 - **Read from the bytes where it can:** most fields a query names are read straight from the records' bytes, which is what makes a question fast. Every such field was compared with Mutagen's reading of the same record on each game's main file (Starfield on one expansion file): 9.7 million values, none different.
 - **Starfield:** the same records and values as SFSearch reads on one expansion file (65,496 records), under official Mutagen's field names where SFSearch's differ.
