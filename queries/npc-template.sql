@@ -39,8 +39,8 @@ CREATE TEMP TABLE nt_npc AS
                               WHEN 6 THEN n.TemplateActors_ModelOrAnimationTemplate WHEN 7 THEN n.TemplateActors_BaseDataTemplate
                               WHEN 8 THEN n.TemplateActors_InventoryTemplate WHEN 9 THEN n.TemplateActors_ScriptTemplate
                               WHEN 10 THEN n.TemplateActors_DefPackListTemplate WHEN 11 THEN n.TemplateActors_AttackDataTemplate
-                              WHEN 12 THEN n.TemplateActors_KeywordsTemplate WHEN 13 THEN n.TemplateActors_ReactionRadiusTemplate
-                              ELSE n.TemplateActors_CombatStyleTemplate END, n.DefaultTemplate) AS nx
+                              WHEN 12 THEN n.TemplateActors_KeywordsTemplate WHEN 13 THEN n.TemplateActors_Unknown1
+                              ELSE n.TemplateActors_Unknown2 END, n.DefaultTemplate) AS nx
   FROM Npc n JOIN nt_part p ON lower(p.part) = lower(:part);
 CREATE INDEX nt_npc_fk ON nt_npc(fk COLLATE NOCASE);
 CREATE TEMP TABLE nt_lvl AS SELECT FormKey AS fk, Reference AS ref FROM LeveledNpc_Entries WHERE Reference IS NOT NULL;

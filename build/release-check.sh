@@ -18,7 +18,8 @@
 #   4. unpacked by Windows' own tar into a folder with spaces, brackets and a letter outside English:
 #      Setup.cmd /noregister (registers nothing), its settings file is valid UTF-8 JSON naming a program that is there
 #   5. version, packs (all six games), and one count per game that is installed on this PC, each game found by itself
-#      (no BETHAGENT_* variable is set); a game that is not installed must answer with the SetData line
+#      (no BETHAGENT_* variable is set); a game that is not installed must answer with the SetData line;
+#      every game's stored queries pass 'saved check' (each names only fields that game's Mutagen build has)
 #   6. the service: start, a question through it, status, stop
 #   7. the agent server ("BethAgent.exe mcp --home <folder>"): the tool list and one call
 #   8. nothing of an installed .NET is loaded by the running programs (the PC needs none)

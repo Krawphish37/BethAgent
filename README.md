@@ -259,12 +259,13 @@ git clone -b bethagent-games https://github.com/Krawphish37/Mutagen.Bethesda.Ser
 (GitHub often times out showing pages of the Mutagen repository, which is very large; cloning always works.)
 
 ## Status
-Version `1.0.0`: the first release. Checked on one PC (Steam installs):
+Version `1.0.1`. Checked on one PC (Steam installs):
 - **Every game answers:** the six games answer through the agent tools, the command line and one service at once.
 - **Read from the bytes where it can:** most fields a query names are read straight from the records' bytes, which is what makes a question fast. Every such field was compared with Mutagen's reading of the same record on each game's main file (Starfield on one expansion file): 9.7 million values, none different.
 - **Starfield:** the same records and values as SFSearch reads on one expansion file (65,496 records), under official Mutagen's field names where SFSearch's differ.
 - **The other five games:** read once across a mod collection each (see "The games"), and the faults that showed were fixed.
 - **The VR editions:** Skyrim VR and Fallout 4 VR answer with their base files: the load order, records, and each edition's own plugin (`SkyrimVR.esm`, `Fallout4_VR.esm`) read whole.
+- **The stored queries:** every game's are checked against that game's own field names before a release, and each was run on the game's files.
 - **The download:** before a release it is built from a clean copy, unpacked into a folder with spaces in its name, set up and asked, with no .NET of the PC used (`build/release-check.sh`).
 - **The numbers in "What the first question costs" and "What is on disk"** were measured with SFSearch 2.6.2 on a 370-plugin Starfield setup; BethAgent reads Starfield the same way.
 

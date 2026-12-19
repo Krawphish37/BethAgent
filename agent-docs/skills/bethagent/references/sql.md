@@ -331,16 +331,18 @@ A stored query is a ready-made question in one `.sql` file, with a name, what it
 | `templates` | Object templates and the modifications each puts on |
 | `cobj` | Recipes: what they make, on which workbench, from what, under which conditions |
 | `omod`, `omod-properties` | Object modifications: attach point, what they hold, the mesh; what they change, property by property |
-| `arma` | Armor to armor addon to male and female mesh and body slots |
+| `arma` | Armor to armor addon to male and female mesh and body slots. In Fallout 3 and New Vegas an armor holds its own meshes: there it gives each armor's meshes and slots, and the addons its list names |
 | `new`, `overrides`, `counts`, `find` | The records a plugin adds; the ones it changes and who wins each; records by type; records by a part of the EditorID |
 | `items` | Weapons and armor a player can use: group, damage or protection, value, weight |
 | `weapon-ammo` | Weapons with ammunition, magazine, projectile, damage |
 | `leveled-adds`, `leveled-list` | What a plugin adds to leveled lists; what one list gives |
 | `item-sources` | Where an item can come from: leveled lists, recipes, containers, NPCs, outfits |
-| `recipes-by-workbench`, `recipes-needing` | Recipes counted by workbench; the recipes that need a given part |
+| `recipes-by-workbench`, `recipes-needing` | Recipes counted by workbench; the recipes that need a given part. New Vegas has no workbench keyword: there a recipe's category is the bench (`workbench=Reload`), and the part is `item=` |
 | `multi-edits` | The records several loaded plugins change, by type |
 | `broken-links` | Links to records that no plugin in Data has |
-| `scripts-used` | Every script the plugin's records attach |
+| `scripts-used` | Every script the plugin's records attach. In Fallout 3, New Vegas and Oblivion a record names a script record instead: there it lists each script with the records that name it |
+| `spells`, `enchantments` | Not in Starfield's pack. Spells (abilities, powers, diseases, poisons; "actor effects" in Fallout 3 and New Vegas) and enchantments (object effects), each with its effects: which magic effect, how strong, how wide, how long. `effect=` keeps those that have a given magic effect |
+| `perks` | Not in Starfield's or Oblivion's pack. Perks with what each does, entry by entry: the ability or quest stage it gives, or the entry point it changes and by how much. `entrypoint=` keeps those that use a given entry point |
 | `placed` | Where a plugin places an object or an NPC |
 | `links-to`, `keyword-users` | What in a plugin points at a record; the records that carry a keyword |
 | `zero-bounds` | Weapons and armor with object bounds of zero |

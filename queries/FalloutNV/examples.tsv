@@ -16,3 +16,8 @@ new	plugin=FalloutNV.esm type=Weapon
 npc-template	record=LvlGecko part=Factions
 npc-template	pattern=Fiend1Gun* part=Inventory
 unused	plugin=DeadMoney.esm
+spells	plugin=FalloutNV.esm pattern=Rad
+enchantments	plugin=FalloutNV.esm pattern=PowerArmor
+perks	plugin=FalloutNV.esm pattern=Cowboy
+arma	plugin=FalloutNV.esm pattern=PowerArmor
+scripts-used	plugin=DeadMoney.esm

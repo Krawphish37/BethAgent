@@ -43,7 +43,7 @@ $q = "BethAgent.Query.Runner\bin\Release\net10.0\bethquery.exe"
 | `templates` | Object templates and the modifications each puts on | the plugin |
 | `cobj` | Recipes: what they make, on which workbench, from what, under which conditions | the plugin |
 | `omod` | Object modifications: attach point, target keywords, what they hold, the mesh | the plugin |
-| `arma` | Armor to armor addon to male and female mesh and body slots | the plugin and its masters |
+| `arma` | Armor to armor addon to male and female mesh and body slots. Fallout 3 and New Vegas have their own file: an armor there holds its own meshes and names its addons through a form list | the plugin and its masters |
 | `new` | The records a plugin adds | the plugin's record headers |
 | `overrides` | The records of its masters a plugin changes, and who wins each | the plugin's record headers |
 | `items` | Weapons and armor a player can use: group, damage or protection, value, weight | the plugin |
@@ -52,9 +52,9 @@ $q = "BethAgent.Query.Runner\bin\Release\net10.0\bethquery.exe"
 | `item-sources` | Where an item can come from: leveled lists, recipes, containers, NPCs, outfits | the load order |
 | `multi-edits` | The records several loaded plugins change, by type | every copy in the load order |
 | `broken-links` | Links to records that no plugin in Data has | the plugin |
-| `scripts-used` | Every script the plugin's records attach, and attachments that hold nothing | the plugin |
-| `recipes-by-workbench` | Recipes counted by workbench, or the recipes of one | the plugin |
-| `recipes-needing` | The recipes that need a given part | the load order |
+| `scripts-used` | Every script the plugin's records attach, and attachments that hold nothing. Fallout 3, New Vegas and Oblivion have their own file: a record there names a script record | the plugin |
+| `recipes-by-workbench` | Recipes counted by workbench, or the recipes of one. New Vegas has its own file: a recipe's category is its bench | the plugin |
+| `recipes-needing` | The recipes that need a given part (New Vegas: a given item) | the load order |
 | `find` | Records whose EditorID holds a text | the plugin's record headers |
 | `counts` | Records by type: own and overrides | the plugin's record headers |
 | `placed` | Where a plugin places an object or an NPC | the plugin |
@@ -64,6 +64,9 @@ $q = "BethAgent.Query.Runner\bin\Release\net10.0\bethquery.exe"
 | `weapon-ammo` | Weapons with ammunition, magazine, projectile, damage | the plugin |
 | `keyword-users` | The records that carry a keyword | the plugin |
 | `unused` | The records a plugin adds that nothing in it points at. Each game has its own file: the record types the game uses without a link differ | the plugin |
+| `spells` | Not Starfield's. Spells (abilities, powers, diseases, poisons; actor effects in Fallout 3 and New Vegas) with their effects: which magic effect, how strong, how wide, how long | the plugin |
+| `enchantments` | Not Starfield's. Enchantments (object effects) with their effects | the plugin |
+| `perks` | Not Starfield's or Oblivion's. Perks with what each does, entry by entry | the plugin |
 | `npc-template` | Which record really supplies a part of an NPC (factions, stats, inventory, …) once its templates are followed. Each game has its own file: Starfield and Fallout 4 name a template per part, Skyrim one for all parts, Fallout 3 and New Vegas one for all parts and for creatures too. Oblivion has no templates and no such query | the load order |
 
 ## The format

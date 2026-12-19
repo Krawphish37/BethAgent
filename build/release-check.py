@@ -129,6 +129,21 @@ for g, main in GAMES.items():
     else:
         bad(f'{g}: {out.strip()[:400]}')
 check(installed, f'at least one game is installed here to ask ({len(installed)} of 6)')
+# Every game's stored queries against that game's own field names (1.0.0 went out with four of Starfield's naming
+# fields the Mutagen build no longer has: no check asked)
+import re as _re
+for g in GAMES:
+    code, out = beth_run('--game', g, 'saved', 'check')
+    m = _re.search(r'(\d+) of (\d+) stored queries are in order', out)
+    if m and m.group(1) == m.group(2) and int(m.group(2)) > 0:
+        ok(f'{g}: its {m.group(2)} stored queries are in order')
+    elif m:
+        faulty = [l.split()[1] for l in out.splitlines() if l.startswith('FAULTY') and len(l.split()) > 1]
+        bad(f"{g}: {m.group(1)} of {m.group(2)} stored queries are in order; faulty: {', '.join(faulty)}")
+    elif g not in installed:
+        ok(f'{g}: not installed on this PC; its stored queries were not checked')
+    else:
+        bad(f'{g}: saved check gave no count: {out.strip()[:300]}')
 
 # ---------------------------------------------------------------- 6. the service
 if installed:
