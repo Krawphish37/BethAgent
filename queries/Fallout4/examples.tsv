@@ -1,0 +1,17 @@
+broken-links	plugin=DLCCoast.esm all=1
+counts	plugin=DLCCoast.esm
+find	plugin=Fallout4.esm pattern=10mm
+find	plugin=Fallout4.esm pattern=mod_*_Receiver* type=OMOD
+links-to	plugin=DLCCoast.esm target=Caps001
+overrides	plugin=DLCCoast.esm type=Npc
+placed	plugin=DLCCoast.esm record=RockCoastSM02
+keyword-users	plugin=Fallout4.esm keyword=WeaponTypePistol
+kw	plugin=Fallout4.esm record=10mm
+scripts-used	plugin=Fallout4.esm type=Container
+vmad	plugin=Fallout4.esm type=Armor
+vmad	plugin=Fallout4.esm record=MQ101
+appr	plugin=Fallout4.esm type=Weapon pattern=10mm
+omod	plugin=Fallout4.esm pattern=mod_10mm
+omod-properties	plugin=Fallout4.esm pattern=mod_10mm_Barrel
+templates	plugin=Fallout4.esm record=10mm
+new	plugin=Fallout4.esm type=Weapon

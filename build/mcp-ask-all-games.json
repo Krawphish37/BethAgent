@@ -1,0 +1,13 @@
+[
+  {"tool": "beth_find", "args": {"query": "10mm", "type": "WEAP", "game": "Fallout4"}, "lines": 5},
+  {"tool": "beth_record", "args": {"record": "WeapNV9mmPistol", "game": "FalloutNV"}, "lines": 6},
+  {"tool": "beth_query", "args": {"sql": "SELECT count(*) AS n FROM Weapon;", "game": "Fallout3"}},
+  {"tool": "beth_run", "args": {"args": ["scripts", "Knights.esp"], "game": "Oblivion"}, "lines": 5},
+  {"tool": "beth_saved", "args": {"action": "run", "name": "recipes", "args": {"plugin": "FalloutNV.esm", "pattern": "Recipe10mm"}, "game": "FalloutNV"}, "lines": 7},
+  {"tool": "beth_refs", "args": {"record": "Caps001", "game": "Fallout3"}, "lines": 6},
+  {"tool": "beth_describe", "args": {"what": "CREA", "filter": "skill", "game": "Oblivion"}, "lines": 6},
+  {"tool": "beth_find", "args": {"query": "IronSword", "game": "Skyrim"}, "lines": 4},
+  {"tool": "beth_find", "args": {"query": "Eon", "game": "Starfield"}, "lines": 4},
+  {"tool": "beth_find", "args": {"query": "x", "game": "Morrowind"}},
+  {"tool": "beth_status", "args": {}, "lines": 16}
+]

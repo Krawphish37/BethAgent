@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A dev tool, not shipped: reads a plugin with one game's Mutagen and writes it back, for bethcopycheck to compare.
+       It holds nothing but Mutagen, so any Mutagen version can be tried: -p:Game=Skyrim -p:CheckVersion=<version>
+       (each version is built in folders of its own). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>bethroundtrip</AssemblyName>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="$(GamePackage)" Version="[$(CheckVersion)]" />
+  </ItemGroup>
+</Project>

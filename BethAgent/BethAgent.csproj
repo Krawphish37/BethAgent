@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- BethAgent's engine: the command line and the service. No game is in it and it references nothing of Mutagen:
+       reading plugins is a game pack's work (packs\<game>). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>BethAgent</AssemblyName>
+    <RootNamespace>BethAgent</RootNamespace>
+    <Version>$(BethAgentVersion)</Version>
+    <!-- The service only hands out work: the workstation garbage collector (the packs' programs pick their own) -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <!-- Two starts are compiled in: the engine's, and the agent server's (BethAgent.Mcp, run as "BethAgent.exe mcp") -->
+    <StartupObject>BethAgent.Program</StartupObject>
+  </PropertyGroup>
+
+  <!-- The agent server's code, so one program serves agents too. Same packages and versions as BethAgent.Mcp.csproj. -->
+  <ItemGroup>
+    <Compile Include="..\BethAgent.Mcp\Program.cs" Link="Mcp\Program.cs" />
+    <Compile Include="..\BethAgent.Mcp\Bridge.cs" Link="Mcp\Bridge.cs" />
+    <Compile Include="..\BethAgent.Mcp\NewTools.cs" Link="Mcp\NewTools.cs" />
+    <PackageReference Include="ModelContextProtocol" Version="2.2.0" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.10" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BethAgent.Host\BethAgent.Host.csproj" />
+  </ItemGroup>
+
+  <!-- As one program for every game, BethAgent.exe is also each game's reader (PackLoader): what the packs' own program
+       sets for reading. No wait before hot code is compiled for speed; the server collector's heaps grow and shrink with
+       the work when a reader is started on it (the engine itself stays on workstation). -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Runtime.TieredCompilation.CallCountingDelayMs" Value="0" />
+    <RuntimeHostConfigurationOption Include="System.GC.DynamicAdaptationMode" Value="1" />
+  </ItemGroup>
+
+</Project>

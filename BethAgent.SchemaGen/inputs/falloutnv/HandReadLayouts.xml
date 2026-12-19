@@ -1,0 +1,800 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Fallout: New Vegas: the layouts Mutagen (Mutagen.Bethesda.Fallout3, 0.55.0-plain.6) reads with hand-written code. The language
+  is the one Starfield's file documents in its header comment (Mutagen.Bethesda.Starfield\Layouts\HandReadLayouts.xml);
+  nothing here changes what an element means. The record header is 24 bytes (with the form version). Each entry names
+  the hand-written code it describes; build\layout-check.py holds each layout against Mutagen's own values. Fallout 3
+  and New Vegas share Mutagen's Fallout 3 code: inputs\fallout3 and inputs\falloutnv hold the same layouts, but for
+  the weather colors (WTHR), whose form differs by game.
+
+  Not laid out, because the language can't say what Mutagen's code does (those fields stay with Mutagen's own parse):
+    - Climate TNAM: the four times (a byte of tens of minutes: no such encoding), Moons and PhaseLength (one byte cut
+      at bit 6).
+    - Global FLTV: GlobalInt's and GlobalShort's Data are the stored float cut to a whole number; FNAM's character picks
+      the class (a Char field).
+    - Water DATA and DNAM, and a package's PKDT of 8 bytes: forms chosen by the subrecord's length that aren't laid
+      out; such a record goes to Mutagen. (An old NPC_ DATA of 25 or 39 bytes, INFO DATA of 3 bytes and, in New
+      Vegas, the 4-color weather form are laid out since 2026-12-19: BethAgent's walk chooses by a subrecord's
+      length, Switch on="#length".)
+    - Condition CTDA's first byte (compare operator in the top 3 bits, flags in the low 5): CompareOperator and Flags.
+    - IdleAnimation DATA's AnimationGroupSection (the byte's low 6 bits; the top two are LooseIdle and MustReturnFile)
+      and WEAP DNAM's Flags (a byte ORed with a uint32 shifted left 8): parts of a byte, a value from two places.
+    - A perk's ModifyActorValue effect (EPFD's actor value is stored as a float and cut to a whole number): a perk
+      that holds one goes to Mutagen (see Record PERK).
+    - Ownership's owner (COED, XOWN): its class (faction or NPC) comes from the record the FormID names, which needs
+      a link cache.
+    - A cell's, worldspace's and topic's children and timestamps (group data, not a record's bytes).
+
+  Package PTDT and PTD2 (Target, Target2) and INFO's TRDT (each response's ResponseData) are laid out since
+  2026-12-19. They were held back while BethAgent's Versioning column was wrong for data laid out by hand that ends
+  at a Break; that reader fault is fixed (2026-12-18), as IdleAnimation DATA below showed first.
+-->
+<HandReadLayouts game="Fallout3">
+  <Header object="Fallout3MajorRecord">
+    <Bytes length="4" why="the record's signature" />
+    <U32 why="the size of the record's data, as stored (compressed: the compressed size)" />
+    <I32 field="MajorRecordFlagsRaw" name="flags" />
+    <Bit of="flags" index="5" field="IsDeleted" />
+    <Bit of="flags" index="18" field="IsCompressed" />
+    <View of="flags" field="Fallout3MajorRecordFlags" />
+    <View of="flags" field="MajorFlags" optional="true" />
+    <FormID field="FormKey" />
+    <U32 field="VersionControl" />
+    <U16 field="FormVersion" />
+    <U16 field="Version2" />
+  </Header>
+  <!-- The plugin header, TES4: its 24-byte record header (Fallout3ModHeader's own fields, the generated FillBinaryStructs;
+       the version stands where other records keep their version control), then the master list
+       (Fallout3ModHeader.FillBinaryMasterReferencesCustom: from the first MAST, each item MasterReference's generated
+       reader, MAST then DATA, the master's file size). -->
+  <Header sig="TES4" object="Fallout3ModHeader">
+    <Bytes length="4" expect="54455334" why="the signature, TES4" />
+    <U32 why="the size of the header's data" />
+    <U32 field="Flags" />
+    <U32 field="FormID" />
+    <I32 field="Version" />
+    <U16 field="FormVersion" />
+    <U16 field="Version2" />
+  </Header>
+  <Record sig="TES4" object="Fallout3ModHeader">
+    <Segments start="MAST" field="MasterReferences" reader="generated">
+      <Sub sig="MAST"><ZString field="Master" /></Sub>
+      <Sub sig="DATA" optional="true"><U64 field="FileSize" /></Sub>
+    </Segments>
+  </Record>
+
+  <!-- ASPC (Records/Major Records/AcousticSpace.cs, FillBinarySoundLoopCustom): up to five SNAMs in a row, each a sound:
+       the first DawnDefaultLoop, then Afternoon, Dusk, Night and Walla, each only if an SNAM follows the one before
+       (Fallout 3 holds one, New Vegas five). -->
+  <Record sig="ASPC" object="AcousticSpace">
+    <Sub sig="SNAM" optional="true"><FormID field="DawnDefaultLoop" /></Sub>
+    <Sub sig="SNAM" optional="true" at="cursor"><FormID field="Afternoon" /></Sub>
+    <Sub sig="SNAM" optional="true" at="cursor"><FormID field="Dusk" /></Sub>
+    <Sub sig="SNAM" optional="true" at="cursor"><FormID field="Night" /></Sub>
+    <Sub sig="SNAM" optional="true" at="cursor"><FormID field="Walla" /></Sub>
+  </Record>
+
+  <!-- AMMO DAT2 (Records/Major Records/Ammunition.cs, FillBinaryExtraDataCustom; New Vegas): projectiles per shot, the
+       projectile, the weight, and when 8 more bytes are left the consumed ammo and its percentage. -->
+  <Record sig="AMMO" object="Ammunition">
+    <Sub sig="DAT2" optional="true" field="ExtraData">
+      <U32 field="ProjectilesPerShot" />
+      <FormID field="Projectile" />
+      <F32 field="Weight" />
+      <IfMore>
+        <FormID field="ConsumedAmmo" />
+        <F32 field="ConsumedPercentage" />
+      </IfMore>
+    </Sub>
+  </Record>
+
+  <!-- SCPT SCHR (ScriptMetaSummary): CompiledSize is the int32 at 8, which the overlay reads where it is
+       (ScriptMetaSummaryBinaryOverlay.GetCompiledSizeCustom; the class reader passes over it, and the field is derived:
+       BethAgent's Mutagen route gives 0). The rest is the generated reader's. -->
+  <Record sig="SCPT" object="Script">
+    <Sub sig="SCHR" optional="true" field="Fields.MetadataSummary">
+      <U32 field="Unknown" />
+      <U32 field="RefCount" />
+      <I32 field="CompiledSize" />
+      <U32 field="VariableCount" />
+      <U16 field="Type" />
+      <U16 field="Enabled" />
+    </Sub>
+  </Record>
+
+  <!-- IDLE: the conditions (CTDA, see Define Condition). DATA isn't laid out: see the file's head. -->
+  <Record sig="IDLE" object="IdleAnimation">
+    <SubRepeat sig="CTDA" field="Conditions"><Use name="Condition" /></SubRepeat>
+  </Record>
+
+  <!-- IDLE DATA (Records/Major Records/IdleAnimation.cs, FillBinaryGroupSectionParserCustom): the first byte holds the
+       animation group section (its low 6 bits: not laid out, the language can't cut a value of 6 bits), LooseIdle (bit
+       6) and MustReturnFile (bit 7 clear); then the generated fields, NoAttacking and a byte after a Break. -->
+  <Record sig="IDLE" object="IdleAnimation">
+    <Sub sig="DATA" optional="true" field="AnimationData">
+      <U8 name="section" why="the animation group section (low 6 bits) and two flags" />
+      <Bit of="section" index="6" field="LooseIdle" />
+      <Bit of="section" index="7" field="MustReturnFile" invert="true" />
+      <U8 field="LoopingMin" />
+      <U8 field="LoopingMax" />
+      <U8 field="Unused1" />
+      <I16 field="ReplayDelay" />
+      <IfMore>
+        <U8 field="NoAttacking" encoding="bool" />
+        <U8 field="Unused2" />
+      </IfMore>
+    </Sub>
+  </Record>
+
+  <!-- IDLM (Records/Major Records/IdleMarker.cs): IDLC, the number of animations (a byte, 4 bytes in older forms), is
+       passed over (FillBinaryAnimationCountCustom); IDLA holds the animations, a FormID each to its end
+       (FillBinaryAnimationsCustom). -->
+  <Record sig="IDLM" object="IdleMarker">
+    <Sub sig="IDLC" optional="true"><Bytes why="the number of animations; Mutagen counts IDLA instead" /></Sub>
+    <Sub sig="IDLA" optional="true"><Repeat count="end" field="Animations"><FormID field="." /></Repeat></Sub>
+  </Record>
+  <!-- MGEF DATA (Records/Major Records/MagicEffect.cs, ReadArchetype): the associated item's FormID at offset 8 is passed
+       over (FillBinaryAssociatedItemCustom) and read again when the archetype's type, at offset 64, is: 1 a script, 18 a
+       bound item, 19 a summoned creature, each its own class with the item as its Association; any other a
+       MagicEffectArchetype that keeps the type. The actor value follows the type. -->
+  <Record sig="MGEF" object="MagicEffect">
+    <Sub sig="DATA" optional="true">
+      <U32 field="Flags" />
+      <F32 field="BaseCost" />
+      <Peek offset="56" type="U32" name="archetype" />
+      <Object field="Archetype">
+        <Switch on="archetype">
+          <Case value="1" type="MagicEffectScriptArchetype"><FormID field="Association" /></Case>
+          <Case value="18" type="MagicEffectBoundItemArchetype"><FormID field="Association" /></Case>
+          <Case value="19" type="MagicEffectSummonCreatureArchetype"><FormID field="Association" /></Case>
+          <Default type="MagicEffectArchetype"><FormID field="Association" /><Const field="Type" value="$archetype" /></Default>
+        </Switch>
+      </Object>
+      <I32 field="Unused" />
+      <I32 field="Resistance" />
+      <U16 field="CounterEffectCount" />
+      <U16 field="Unused2" />
+      <FormID field="Light" />
+      <F32 field="ProjectileSpeed" />
+      <FormID field="EffectShader" />
+      <FormID field="ObjectDisplayShader" />
+      <FormID field="EffectSound" />
+      <FormID field="BoltSound" />
+      <FormID field="HitSound" />
+      <FormID field="AreaSound" />
+      <F32 field="ConstantEffectEnchantmentFactor" />
+      <F32 field="ConstantEffectBarterFactor" />
+      <Object field="Archetype">
+        <U32 why="the archetype's type, read above" />
+        <I32 field="ActorValue" />
+      </Object>
+    </Sub>
+  </Record>
+
+  <!-- IMAD DNAM (Records/Major Records/ImageSpaceAdapter.cs): the six Counts are passed over (FillBinaryCounts1Custom to
+       FillBinaryCounts6Custom: 180, 12, 12, 8, 4 and 4 bytes, no field of their own); the generated reader reads the rest,
+       stopping at each Break when the subrecord ends. -->
+  <Record sig="IMAD" object="ImageSpaceAdapter">
+    <Sub sig="DNAM" optional="true">
+      <U32 field="Animatable" encoding="bool" />
+      <F32 field="Duration" />
+      <Bytes length="180" why="Counts1: the keyframe counts, passed over" />
+      <IfMore>
+        <Bytes length="12" why="Counts2, passed over" />
+        <U32 field="RadialBlurUseTarget" encoding="bool" />
+        <Bytes length="8" why="RadialBlurCenter, a P2Float (two floats): the language has no element for it, so the generated reader's value stands" />
+        <Bytes length="12" why="Counts3, passed over" />
+        <U8 field="DepthOfFieldUseTarget" encoding="bool" />
+        <U8 field="DepthOfFieldFlags" />
+        <U16 field="Unused" />
+        <Bytes length="8" why="Counts4, passed over" />
+        <IfMore>
+          <Bytes length="4" why="Counts5, passed over" />
+          <IfMore><Bytes length="4" why="Counts6, passed over" /></IfMore>
+        </IfMore>
+      </IfMore>
+    </Sub>
+  </Record>
+
+  <!-- NOTE (Records/Major Records/Note.cs): DATA's byte picks the note's Data (FillBinaryTypeParseCustom): 3 a NoteVoice,
+       any other a NoteStandard that keeps it as its Type; then TNAM and SNAM (FillBinaryDataParseCustom): a voice's
+       Topic and Speaker, a standard note's Text and Sound. -->
+  <Record sig="NOTE" object="Note">
+    <Sub sig="DATA" optional="true">
+      <U8 name="type" />
+      <Object field="Data">
+        <Switch on="type">
+          <Case value="3" type="NoteVoice" />
+          <Default type="NoteStandard"><Const field="Type" value="$type" /></Default>
+        </Switch>
+      </Object>
+    </Sub>
+    <Sub sig="TNAM" optional="true">
+      <Switch on="type">
+        <Case value="3"><FormID field="Data.Topic" /></Case>
+        <Default><ZString field="Data.Text" /></Default>
+      </Switch>
+    </Sub>
+    <Sub sig="SNAM" optional="true">
+      <Switch on="type">
+        <Case value="3"><FormID field="Data.Speaker" /></Case>
+        <Default><FormID field="Data.Sound" /></Default>
+      </Switch>
+    </Sub>
+  </Record>
+  <!-- A condition, CTDA (Records/Common Subrecords/Condition.cs, ConditionParameters.cs): the first byte holds the compare
+       operator (its top 3 bits, shifted right 4) and the flags (its low 5 bits: ConditionBinaryCreateTranslation.
+       FillBinaryInitialParserCustom), which the language can't cut into two values, so neither is laid out; the flag
+       UseGlobal (0x04) makes the comparison a global's FormID (ComparisonGlobal; ComparisonValue 0), else a float
+       (FillBinaryComparisonValueCustom); the function (its low 16 bits: Condition.FirstParameterIsRecord and
+       SecondParameterIsRecord) makes each parameter a FormID (…Record; the number 0) or an int32
+       (FillBinaryFirstParameterCustom, FillBinarySecondParameterCustom; GetVATSValue, 408, takes a record second when
+       its first parameter is 0, 1, 2, 3, 9 or 10). After a Break the run-on type, and after another the reference: a
+       FormID (Reference) when the condition runs on a reference (2) and the function isn't IsFacingUp or IsLeftUp (106,
+       285), else an int32 kept as ReferenceUnused (FillBinaryReferenceCustom, Condition.ReferenceIsUsed). -->
+  <Define name="Condition">
+    <U8 name="first" why="the compare operator (top 3 bits) and the flags (low 5 bits)" />
+    <Bytes length="3" field="Fluff" />
+    <Switch on="first" mask="0x04">
+      <Case value="4"><FormID field="ComparisonGlobal" /><Const field="ComparisonValue" value="0" /></Case>
+      <Default><F32 field="ComparisonValue" /><Null field="ComparisonGlobal" /></Default>
+    </Switch>
+    <U32 field="Function" name="function" />
+    <Switch on="function" mask="0xFFFF">
+      <Case value="1,27,32,42,43,44,45,47,53,56,58,59,60,66,67,68,69,71,72,73,74,76,79,84,99,122,129,130,132,136,149,161,162,163,172,180,182,193,195,197,199,214,223,228,230,246,278,280,310,370,372,382,399,409,410,411,415,420,421,427,446,449,450,451,464,478,515,518,519,520,521,525,526,527,528,546,555,573,574,575,607,610,612,614,1028,1030,1036,1038,1039,1040,1041,1042,1044,1045,1046,1047,1048,1049,1050,1052,1053,1054,1055,1056,1057,1058,1059,1060,1061,1062,1063,1064,1065,1066,1067,1068,1069,1070,1071,1072,1073,1074,1075,1076,1089,1144,1145,1148,1165,1203,1212,1213,1218,1219,1254,1256,1257,1271,1272,1274,1275,1276,1278,1291,1292,1294,1297,1301,1475,1476,1587,1590,1623,1624,1625,1626,1631,4352,4353,4355,4426,4640,4700,4708,4709,4715,4776,4832,4833,4897,6065,6124,6167,6321,6361,6426,8549,8571,8575,9732,9753,11421,11423,11425,11429,11431">
+        <FormID field="FirstParameterRecord" /><Const field="FirstParameter" value="0" />
+      </Case>
+      <Default><I32 field="FirstParameter" name="firstParameter" /><Null field="FirstParameterRecord" /></Default>
+    </Switch>
+    <Switch on="function" mask="0xFFFF">
+      <Case value="408">
+        <Switch on="firstParameter">
+          <Case value="0,1,2,3,9,10"><FormID field="SecondParameterRecord" /><Const field="SecondParameter" value="0" /></Case>
+          <Default><I32 field="SecondParameter" /><Null field="SecondParameterRecord" /></Default>
+        </Switch>
+      </Case>
+      <Case value="60,230,280,411,1291,1475,1476,1631,11487,11488,11557"><FormID field="SecondParameterRecord" /><Const field="SecondParameter" value="0" /></Case>
+      <Default><I32 field="SecondParameter" /><Null field="SecondParameterRecord" /></Default>
+    </Switch>
+    <IfMore>
+      <U32 field="RunOnType" name="runOn" />
+      <IfMore>
+        <Switch on="runOn">
+          <Case value="2">
+            <Switch on="function" mask="0xFFFF">
+              <Case value="106,285"><I32 field="ReferenceUnused" /><Null field="Reference" /></Case>
+              <Default><FormID field="Reference" /><Const field="ReferenceUnused" value="0" /></Default>
+            </Switch>
+          </Case>
+          <Default><I32 field="ReferenceUnused" /><Null field="Reference" /></Default>
+        </Switch>
+      </IfMore>
+    </IfMore>
+  </Define>
+
+  <!-- PACK (Records/Major Records/PackageFlagsBinary.cs, APackageFlags.cs, APackageLocation.cs, APackageTarget.cs,
+       PackageIdles.cs):
+       - PKDT, 8 or 12 bytes (PackageBinaryCreateTranslation.FillBinaryFlagsCustom): GeneralFlags a uint32, the package
+         type a byte (it picks Flags' class: APackageFlags.Create), Unused the byte at 5, BehaviorFlags the uint16 at 6;
+         in 12 bytes the type's flags (a uint16 at 8: Flags for the types with named flags, UnusedFlags for the rest) and
+         Unused2 (a uint16 at 10; null in 8 bytes);
+       - PLDT, PLD2 (Location, Location2 right after PLDT, DialogueLocation after PKDD): an int32 picks the location's
+         class (APackageLocation.Create), then its 4 bytes, then the radius;
+       - PTDT, PTD2 (Target, Target2): see Define PackageTarget;
+       - the conditions (CTDA, see Define Condition); IDLA, the idle animations, a FormID each (FillBinaryAnimationsCustom);
+       - PKPT: its first byte, not zero, is IsRepeatable (FillBinaryIsRepeatableCustom; a second byte is unused);
+       - each event (POBA, POEA, POCA, then INAM) holds a script whose SCHR's CompiledSize is the int32 at 8 (as SCPT's). -->
+  <Record sig="PACK" object="Package">
+    <Sub sig="PKDT" optional="true">
+      <U32 field="GeneralFlags" />
+      <U8 name="packageType" />
+      <U8 field="Unused" />
+      <U16 field="BehaviorFlags" />
+      <Object field="Flags">
+        <Switch on="packageType">
+          <Case value="0" type="PackageFind" />
+          <Case value="1" type="PackageFollow" />
+          <Case value="2" type="PackageEscort" />
+          <Case value="3" type="PackageEat" />
+          <Case value="4" type="PackageSleep" />
+          <Case value="5" type="PackageWander" />
+          <Case value="6" type="PackageTravel" />
+          <Case value="7" type="PackageAccompany" />
+          <Case value="8" type="PackageUseItemAt" />
+          <Case value="9" type="PackageAmbush" />
+          <Case value="10" type="PackageFleeNotCombat" />
+          <Case value="12" type="PackageSandbox" />
+          <Case value="13" type="PackagePatrol" />
+          <Case value="14" type="PackageGuard" />
+          <Case value="15" type="PackageDialogue" />
+          <Case value="16" type="PackageUseWeapon" />
+        </Switch>
+      </Object>
+      <IfMore>
+        <Object field="Flags">
+          <Switch on="packageType">
+            <Case value="0,2,3,5,8,9,12,14"><U16 field="Flags" /></Case>
+            <Default><U16 field="UnusedFlags" /></Default>
+          </Switch>
+        </Object>
+        <U16 field="Unused2" />
+      </IfMore>
+    </Sub>
+    <Sub sig="PLDT" optional="true" field="Location"><Use name="PackageLocation" /></Sub>
+    <Sub sig="PLD2" optional="true" at="cursor" field="Location2"><Use name="PackageLocation" /></Sub>
+    <Sub sig="PTDT" optional="true" field="Target"><Use name="PackageTarget" /></Sub>
+    <SubRepeat sig="CTDA" field="Conditions"><Use name="Condition" /></SubRepeat>
+    <Sub sig="IDLA" optional="true" field="IdleAnimations"><Repeat count="end" field="Animations"><FormID field="." /></Repeat></Sub>
+    <Sub sig="PKPT" optional="true">
+      <U8 field="IsRepeatable" encoding="bool" />
+      <IfMore><Bytes why="unused, Mutagen reads only the first byte" /></IfMore>
+    </Sub>
+    <Sub sig="PTD2" optional="true" field="Target2"><Use name="PackageTarget" /></Sub>
+    <Sub sig="PLD2" optional="true" field="DialogueLocation"><Use name="PackageLocation" /></Sub>
+    <Sub sig="POBA" optional="true" />
+    <Generated sigs="INAM" />
+    <Sub sig="SCHR" optional="true" at="cursor" field="OnBegin.EmbeddedScript.MetadataSummary"><Use name="ScriptMetaSummary" /></Sub>
+    <Sub sig="POEA" optional="true" />
+    <Generated sigs="INAM" />
+    <Sub sig="SCHR" optional="true" at="cursor" field="OnEnd.EmbeddedScript.MetadataSummary"><Use name="ScriptMetaSummary" /></Sub>
+    <Sub sig="POCA" optional="true" />
+    <Generated sigs="INAM" />
+    <Sub sig="SCHR" optional="true" at="cursor" field="OnChange.EmbeddedScript.MetadataSummary"><Use name="ScriptMetaSummary" /></Sub>
+  </Record>
+  <!-- A package location (PLDT, PLD2): APackageLocation.Create, then the radius -->
+  <Define name="PackageLocation">
+    <Object field="Location">
+      <I32 name="locationType" />
+      <Switch on="locationType">
+        <Case value="0" type="PackageLocationReference"><FormID field="Reference" /></Case>
+        <Case value="1" type="PackageLocationCell"><FormID field="Cell" /></Case>
+        <Case value="2" type="PackageLocationNearCurrentLocation"><I32 field="Unused" /></Case>
+        <Case value="3" type="PackageLocationNearEditorLocation"><I32 field="Unused" /></Case>
+        <Case value="4" type="PackageLocationObjectId"><FormID field="Reference" /></Case>
+        <Case value="5" type="PackageLocationObjectType"><I32 field="ObjectType" /></Case>
+        <Case value="6" type="PackageLocationNearLinkedReference"><I32 field="Unused" /></Case>
+        <Case value="7" type="PackageLocationAtPackageLocation"><I32 field="Unused" /></Case>
+        <Default type="PackageLocationFallback"><Const field="Type" value="$locationType" /><I32 field="Data" /></Default>
+      </Switch>
+    </Object>
+    <I32 field="Radius" />
+  </Define>
+  <!-- A package target (PTDT, PTD2): APackageTarget.Create (an int32 picks the class, then its 4 bytes), the count or
+       distance, and after a Break a float (a 12-byte target ends before it) -->
+  <Define name="PackageTarget">
+    <Object field="Target">
+      <I32 name="targetType" />
+      <Switch on="targetType">
+        <Case value="0" type="PackageTargetReference"><FormID field="Reference" /></Case>
+        <Case value="1" type="PackageTargetObjectId"><FormID field="Reference" /></Case>
+        <Case value="2" type="PackageTargetObjectType"><I32 field="ObjectType" /></Case>
+        <Case value="3" type="PackageTargetLinkedReference"><I32 field="Unused" /></Case>
+        <Default type="PackageTargetFallback"><Const field="Type" value="$targetType" /><I32 field="Data" /></Default>
+      </Switch>
+    </Object>
+    <I32 field="CountOrDistance" />
+    <IfMore><F32 field="Unknown" /></IfMore>
+  </Define>
+  <!-- A script's SCHR (ScriptMetaSummary): CompiledSize, the int32 at 8, is read where it is by the overlay
+       (ScriptMetaSummaryBinaryOverlay.GetCompiledSizeCustom); derived, so BethAgent's Mutagen route gives 0. -->
+  <Define name="ScriptMetaSummary">
+    <U32 field="Unknown" />
+    <U32 field="RefCount" />
+    <I32 field="CompiledSize" />
+    <U32 field="VariableCount" />
+    <U16 field="Type" />
+    <U16 field="Enabled" />
+  </Define>
+  <!-- CPTH, RCPE: the conditions (CTDA, see Define Condition). -->
+  <Record sig="CPTH" object="CameraPath">
+    <SubRepeat sig="CTDA" field="Conditions"><Use name="Condition" /></SubRepeat>
+  </Record>
+  <Record sig="RCPE" object="Recipe">
+    <SubRepeat sig="CTDA" field="Conditions"><Use name="Condition" /></SubRepeat>
+  </Record>
+
+  <!-- QUST: the quest's own conditions (CTDA, see Define Condition), right after its EditorID, script, name, icons and
+       DATA. Its stages and objectives, which follow, are the generated reader's (their conditions are read as any
+       object's in a generated list; since 2026-12-19 a subrecord passed over as Generated is taken as claimed, so a
+       quest with stage conditions no longer goes to Mutagen). -->
+  <Record sig="QUST" object="Quest">
+    <Generated sigs="EDID,SCRI,FULL,ICON,MICO,DATA" />
+    <SubRepeat sig="CTDA" field="Conditions" at="cursor"><Use name="Condition" /></SubRepeat>
+    <Generated sigs="INDX,QSDT,CTDA,CNAM,SCHR,SCDA,SCTX,SLSD,SCVR,SCRO,SCRV,NAM0,QOBJ,NNAM,QSTA" />
+  </Record>
+
+  <!-- INFO (Records/Major Records/DialogResponsesData.cs, DialogResponse.cs):
+       - DATA: the type, the next speaker, and the flags: a uint16 in the 4-byte form (FillBinaryFlagsCustom); the older
+         3-byte form keeps only the low byte (a Switch on the subrecord's length, #length);
+       - each response starts with its TRDT (FillBinaryResponseDataCustom hands it to the generated reader of
+         DialogResponseData: 16 bytes, 20 with the sound, 24 with the emotion animation; two Breaks), then the
+         generated NAM1, NAM2, NAM3, SNAM, LNAM;
+       - the conditions (CTDA, see Define Condition);
+       - after the topic lists, the begin script's SCHR, then NEXT and the end script's SCHR (CompiledSize, as SCPT's). -->
+  <Record sig="INFO" object="DialogResponses">
+    <Sub sig="DATA" optional="true" field="Data">
+      <U8 field="Type" />
+      <U8 field="NextSpeaker" />
+      <Switch on="#length">
+        <Case value="3"><U8 field="Flags" /></Case>
+        <Default><U16 field="Flags" /></Default>
+      </Switch>
+    </Sub>
+    <Generated sigs="QSTI,TPIC,PNAM,NAME" />
+    <Segments start="TRDT" field="Responses" reader="generated">
+      <Sub sig="TRDT" field="ResponseData">
+        <U32 field="EmotionType" />
+        <I32 field="EmotionValue" />
+        <U32 field="Unused1" />
+        <U8 field="ResponseNumber" />
+        <Bytes length="3" field="Unused2" />
+        <IfMore>
+          <FormID field="ResponseSound" />
+          <IfMore>
+            <U8 field="UseEmotionAnimation" encoding="bool" />
+            <Bytes length="3" field="Unused3" />
+          </IfMore>
+        </IfMore>
+      </Sub>
+      <Generated sigs="NAM1,NAM2,NAM3,SNAM,LNAM" />
+    </Segments>
+    <SubRepeat sig="CTDA" field="Conditions"><Use name="Condition" /></SubRepeat>
+    <Generated sigs="TCLT,TCLF,TCFU" />
+    <Sub sig="SCHR" optional="true" at="cursor" field="BeginScript.MetadataSummary"><Use name="ScriptMetaSummary" /></Sub>
+    <Sub sig="NEXT" optional="true" />
+    <Sub sig="SCHR" optional="true" at="cursor" field="EndScript.MetadataSummary"><Use name="ScriptMetaSummary" /></Sub>
+  </Record>
+
+  <!-- REGN (Records/Major Records/Region.cs, RegionData.cs): ICON and MICO, the region's icons, after the EditorID; then
+       each RDAT starts a data block (FillBinaryRegionAreaLogicCustom): its uint32 picks the block (2 objects, 3 weather,
+       4 map, 5 land, 6 grasses, 7 sounds, 8 imposters), then the block's Override (a byte, not zero), Priority (a byte)
+       and two bytes (RegionDataBinaryCreateTranslation.FillBinaryHeaderLogicCustom); the block's generated reader reads
+       on from the RDAT (RDOT; RDWT; RDMP; ICON; RDGS; RDMD, RDMO, RDSI, RDSB, RDSD; RDID: Region.IsExpected). -->
+  <Record sig="REGN" object="Region">
+    <Generated sigs="EDID" />
+    <Sub sig="ICON" optional="true" at="cursor"><ZString field="Icons.LargeIconFilename" /></Sub>
+    <Generated sigs="MICO" />
+    <Segments start="RDAT">
+      <Sub sig="RDAT">
+        <U32 name="type" />
+        <Switch on="type">
+          <Case value="2"><Object field="Objects"><Use name="RegionDataHeader" /></Object></Case>
+          <Case value="3"><Object field="Weather"><Use name="RegionDataHeader" /></Object></Case>
+          <Case value="4"><Object field="MapName"><Use name="RegionDataHeader" /></Object></Case>
+          <Case value="5"><Object field="Land"><Use name="RegionDataHeader" /></Object></Case>
+          <Case value="6"><Object field="Grasses"><Use name="RegionDataHeader" /></Object></Case>
+          <Case value="7"><Object field="Sounds"><Use name="RegionDataHeader" /></Object></Case>
+          <Case value="8"><Object field="Imposters"><Use name="RegionDataHeader" /></Object></Case>
+        </Switch>
+      </Sub>
+      <Switch on="type">
+        <Case value="2"><Object field="Objects" reader="generated"><Generated sigs="RDOT" /></Object></Case>
+        <Case value="3"><Object field="Weather" reader="generated"><Generated sigs="RDWT" /></Object></Case>
+        <Case value="4"><Object field="MapName" reader="generated"><Generated sigs="RDMP" /></Object></Case>
+        <Case value="5"><Object field="Land" reader="generated"><Generated sigs="ICON" /></Object></Case>
+        <Case value="6"><Object field="Grasses" reader="generated"><Generated sigs="RDGS" /></Object></Case>
+        <Case value="7"><Object field="Sounds" reader="generated"><Generated sigs="RDMD,RDMO,RDSI,RDSB,RDSD" /></Object></Case>
+        <Case value="8"><Object field="Imposters" reader="generated"><Generated sigs="RDID" /></Object></Case>
+      </Switch>
+    </Segments>
+  </Record>
+  <!-- A region data block's header after its type (RegionData's FillBinaryHeaderLogicCustom) -->
+  <Define name="RegionDataHeader">
+    <U8 field="Override" encoding="bool" />
+    <U8 field="Priority" />
+    <Bytes length="2" why="padding, passed over" />
+  </Define>
+
+  <!-- REFR (Records/Major Records/PlacedObject.cs): the patrol's script SCHR (CompiledSize, as SCPT's); XRMR, 4 bytes:
+       the number of linked rooms (passed over: Mutagen counts XLRM) and Unknown, an int16; then the XLRM that follow it,
+       a linked room each (FillBinaryBoundDataCustom). -->
+  <Record sig="REFR" object="PlacedObject">
+    <Sub sig="SCHR" optional="true" field="Patrol.EmbeddedScript.MetadataSummary"><Use name="ScriptMetaSummary" /></Sub>
+    <Sub sig="XRMR" optional="true">
+      <U16 why="the number of linked rooms; Mutagen counts the XLRM after it" />
+      <I16 field="Unknown" />
+    </Sub>
+    <SubRepeat sig="XLRM" at="cursor" field="LinkedRooms"><FormID field="." /></SubRepeat>
+  </Record>
+  <!-- ACHR, ACRE, PGRE, PMIS, PBEA: the patrol's script SCHR (CompiledSize, as SCPT's) -->
+  <Record sig="ACHR" object="PlacedNpc">
+    <Sub sig="SCHR" optional="true" field="Patrol.EmbeddedScript.MetadataSummary"><Use name="ScriptMetaSummary" /></Sub>
+  </Record>
+  <Record sig="ACRE" object="PlacedCreature">
+    <Sub sig="SCHR" optional="true" field="Patrol.EmbeddedScript.MetadataSummary"><Use name="ScriptMetaSummary" /></Sub>
+  </Record>
+  <Record sig="PGRE" object="PlacedGrenade">
+    <Sub sig="SCHR" optional="true" field="Patrol.EmbeddedScript.MetadataSummary"><Use name="ScriptMetaSummary" /></Sub>
+  </Record>
+  <Record sig="PMIS" object="PlacedMissile">
+    <Sub sig="SCHR" optional="true" field="Patrol.EmbeddedScript.MetadataSummary"><Use name="ScriptMetaSummary" /></Sub>
+  </Record>
+  <Record sig="PBEA" object="PlacedBeam">
+    <Sub sig="SCHR" optional="true" field="Patrol.EmbeddedScript.MetadataSummary"><Use name="ScriptMetaSummary" /></Sub>
+  </Record>
+
+  <!-- NPC_ (Records/Major Records/Npc.cs): DATA in its 11-byte form, the base health (an int32) and the seven
+       attributes (FillBinaryDataParseCustom: the last 11 bytes of DATA). An older DATA holds the skills in front of them
+       (Mutagen's OldSkills: 25 bytes with the 14 values, as Fallout3.esm's two such NPCs have it; 39 with the 14
+       offsets too; a Switch on #length. Another length doesn't fit and goes to Mutagen). DNAM: the skills, 14 values then 14
+       offsets (FillBinaryPlayerSkillsCustom, the generated reader of PlayerSkills). -->
+  <Record sig="NPC_" object="Npc">
+    <Sub sig="DATA" optional="true">
+      <Switch on="#length">
+        <Case value="25">
+          <Object field="PlayerSkills">
+            <Repeat count="14" field="SkillValues"><U8 field="." /></Repeat>
+          </Object>
+        </Case>
+        <Case value="39">
+          <Object field="PlayerSkills">
+            <Repeat count="14" field="SkillValues"><U8 field="." /></Repeat>
+            <Repeat count="14" field="SkillOffsets"><U8 field="." /></Repeat>
+          </Object>
+        </Case>
+        <Default />
+      </Switch>
+      <I32 field="BaseHealth" />
+      <U8 field="Strength" />
+      <U8 field="Perception" />
+      <U8 field="Endurance" />
+      <U8 field="Charisma" />
+      <U8 field="Intelligence" />
+      <U8 field="Agility" />
+      <U8 field="Luck" />
+    </Sub>
+    <Sub sig="DNAM" optional="true" field="PlayerSkills">
+      <Repeat count="14" field="SkillValues"><U8 field="." /></Repeat>
+      <Repeat count="14" field="SkillOffsets"><U8 field="." /></Repeat>
+    </Sub>
+  </Record>
+
+  <!-- WEAP VATS (Records/Major Records/Weapon.cs, ParseVatsFields): 16 or 20 bytes; the last 4 when there. DNAM's
+       Flags (a byte at 12 ORed with a uint32 further on shifted left 8: FillBinaryFlagsCustom, FillBinaryFlags2Custom)
+       isn't laid out: one value from two places. -->
+  <Record sig="WEAP" object="Weapon">
+    <Sub sig="VATS" optional="true" field="Vats">
+      <FormID field="VatsEffect" />
+      <F32 field="VatsSkill" />
+      <F32 field="VatsDamageMult" />
+      <F32 field="VatsAp" />
+      <IfMore>
+        <U8 field="VatsSilent" encoding="bool" />
+        <U8 field="VatsModRequired" encoding="bool" />
+        <U16 field="VatsUnused" />
+      </IfMore>
+    </Sub>
+  </Record>
+  <!-- NAVM NVGD (Records/Major Records/NavigationMesh.cs, NavmeshGridBinaryCreateTranslation.FillBinaryCellsCustom): after
+       the generated divisor, distances and bounds, the grid's cells to the subrecord's end, each a uint16 count and that
+       many uint16 triangles. -->
+  <Record sig="NAVM" object="NavigationMesh">
+    <Sub sig="NVGD" optional="true" field="NavmeshGrid">
+      <U32 field="Divisor" />
+      <F32 field="MaxDistanceX" />
+      <F32 field="MaxDistanceY" />
+      <P3F32 field="Min" />
+      <P3F32 field="Max" />
+      <Repeat count="end" field="Cells">
+        <U16 name="triangleCount" />
+        <Repeat count="$triangleCount" field="Triangles"><U16 field="." /></Repeat>
+      </Repeat>
+    </Sub>
+  </Record>
+
+  <!-- NAVI NVMI (Records/Major Records/NavigationMeshInfo.cs): after the generated flags, navmesh, location, coordinates
+       and approximate location, the island when the flags hold IsIsland (0x20: FillBinaryIslandCustom: its bounds, a
+       uint16 vertex count, a uint16 triangle count, the vertices, the triangles), then PreferredPercent
+       (FillBinaryPreferredPercentCustom). -->
+  <Record sig="NAVI" object="NavigationMeshInfoMap">
+    <SubRepeat sig="NVMI" field="Infos">
+      <U32 field="Flags" name="flags" />
+      <FormID field="NavigationMesh" />
+      <FormID field="Location" />
+      <Bytes length="4" why="Coordinates, a P2Int16 (two int16): the language has no element for it, so the generated reader's value stands" />
+      <P3F32 field="ApproxLocation" />
+      <Switch on="flags" mask="0x20">
+        <Case value="32">
+          <Object field="Island">
+            <P3F32 field="Min" />
+            <P3F32 field="Max" />
+            <U16 name="vertexCount" />
+            <U16 name="triangleCount" />
+            <Repeat count="$vertexCount" field="Vertices"><P3F32 field="." /></Repeat>
+            <Repeat count="$triangleCount" field="Triangles"><P3I16 field="." /></Repeat>
+          </Object>
+        </Case>
+        <Default><Null field="Island" /></Default>
+      </Switch>
+      <F32 field="PreferredPercent" />
+    </SubRepeat>
+  </Record>
+  <!-- PERK (Records/Major Records/Perk.cs): the perk's own conditions (CTDA, see Define Condition) after its EditorID,
+       name, description and icons; then its effects (FillBinaryEffectsCustom, ParseEffect), each from PRKE to PRKF: PRKE
+       holds the effect's type (0 a quest, 1 an ability, 2 an entry point), Rank and Priority; then (ReadPayload) DATA,
+       the conditions (each PRKC, the tab it runs on, then its CTDA), EPFT (the parameters' kind, passed over: Mutagen
+       goes by DATA), EPFD, EPF2, EPF3 and an activate choice's script. A quest effect's DATA is the quest, its stage and
+       3 bytes; an ability's the spell; an entry point's the entry point, the function (it picks the class: 1, 2, 3
+       ModifyValue with Modification Set, Add, Multiply; 4 AddRangeToValue; 5 ModifyActorValue; 8 AddLeveledItem; 9
+       AddActivateChoice) and the condition tab count. EPFD by the function: a float Value; From and To; the leveled
+       item. An AddActivateChoice's EPF2 is its ButtonLabel, EPF3 a uint16 that is RunImmediately when not zero.
+       ModifyActorValue (function 5) isn't laid out (EPFD's actor value is stored as a float and cut to a whole number:
+       no such encoding): DATA's Switch has no Case for it, so the layout stops there and the perk goes to Mutagen. -->
+  <Record sig="PERK" object="Perk">
+    <Generated sigs="EDID,FULL,DESC,ICON,MICO" />
+    <SubRepeat sig="CTDA" field="Conditions" at="cursor"><Use name="Condition" /></SubRepeat>
+    <Segments start="PRKE" end="PRKF" field="Effects">
+      <Sub sig="PRKE">
+        <U8 name="effectType" />
+        <U8 field="Rank" />
+        <U8 field="Priority" />
+      </Sub>
+      <Switch on="effectType">
+        <Case value="0" type="PerkQuestEffect">
+          <Sub sig="DATA" optional="true">
+            <FormID field="Quest" />
+            <U8 field="Stage" />
+            <Bytes length="3" field="Unused" />
+          </Sub>
+          <Use name="PerkConditions" />
+        </Case>
+        <Case value="1" type="PerkAbilityEffect">
+          <Sub sig="DATA" optional="true"><FormID field="Ability" /></Sub>
+          <Use name="PerkConditions" />
+        </Case>
+        <Case value="2">
+          <Sub sig="DATA">
+            <U8 field="EntryPoint" />
+            <U8 name="function" />
+            <U8 field="PerkConditionTabCount" />
+            <Switch on="function">
+              <Case value="1" type="PerkEntryPointModifyValue"><Const field="Modification" value="0" /></Case>
+              <Case value="2" type="PerkEntryPointModifyValue"><Const field="Modification" value="1" /></Case>
+              <Case value="3" type="PerkEntryPointModifyValue"><Const field="Modification" value="2" /></Case>
+              <Case value="4" type="PerkEntryPointAddRangeToValue" />
+              <Case value="8" type="PerkEntryPointAddLeveledItem" />
+              <Case value="9" type="PerkEntryPointAddActivateChoice" />
+            </Switch>
+          </Sub>
+          <Use name="PerkConditions" />
+          <Sub sig="EPFT" optional="true"><U8 why="the parameters' kind; Mutagen goes by DATA's function" /></Sub>
+          <Switch on="function">
+            <Case value="1,2,3"><Sub sig="EPFD" optional="true"><F32 field="Value" /></Sub></Case>
+            <Case value="4"><Sub sig="EPFD" optional="true"><F32 field="From" /><F32 field="To" /></Sub></Case>
+            <Case value="8"><Sub sig="EPFD" optional="true"><FormID field="Item" /></Sub></Case>
+            <Case value="9">
+              <Sub sig="EPF2" optional="true"><ZString field="ButtonLabel" /></Sub>
+              <Sub sig="EPF3" optional="true"><U16 field="RunImmediately" encoding="bool" /></Sub>
+              <Sub sig="SCHR" optional="true" field="Script.MetadataSummary"><Use name="ScriptMetaSummary" /></Sub>
+              <Generated sigs="SCDA,SCTX,SLSD,SCVR,SCRO,SCRV" />
+            </Case>
+          </Switch>
+        </Case>
+      </Switch>
+      <Sub sig="PRKF" optional="true" />
+    </Segments>
+  </Record>
+  <!-- A perk effect's conditions: each PRKC (the tab it runs on) and the CTDA after it (PerkCondition's generated
+       reader; the CTDA by Define Condition) -->
+  <Define name="PerkConditions">
+    <Segments start="PRKC" field="Conditions" reader="generated">
+      <Sub sig="PRKC"><I8 field="RunOnTabIndex" /></Sub>
+      <SubRepeat sig="CTDA" field="Conditions"><Use name="Condition" /></SubRepeat>
+    </Segments>
+  </Define>
+  <!-- ALCH, INGR, ENCH, SPEL: each effect from its EFID (EFID and EFIT by the generated reader), then its conditions
+       (CTDA, see Define Condition). -->
+  <Record sig="ALCH" object="Ingestible">
+    <Segments start="EFID" field="Effects" reader="generated">
+      <Generated sigs="EFID,EFIT" />
+      <SubRepeat sig="CTDA" field="Conditions"><Use name="Condition" /></SubRepeat>
+    </Segments>
+  </Record>
+  <Record sig="INGR" object="Ingredient">
+    <Segments start="EFID" field="Effects" reader="generated">
+      <Generated sigs="EFID,EFIT" />
+      <SubRepeat sig="CTDA" field="Conditions"><Use name="Condition" /></SubRepeat>
+    </Segments>
+  </Record>
+  <Record sig="ENCH" object="ObjectEffect">
+    <Segments start="EFID" field="Effects" reader="generated">
+      <Generated sigs="EFID,EFIT" />
+      <SubRepeat sig="CTDA" field="Conditions"><Use name="Condition" /></SubRepeat>
+    </Segments>
+  </Record>
+  <Record sig="SPEL" object="Spell">
+    <Segments start="EFID" field="Effects" reader="generated">
+      <Generated sigs="EFID,EFIT" />
+      <SubRepeat sig="CTDA" field="Conditions"><Use name="Condition" /></SubRepeat>
+    </Segments>
+  </Record>
+
+  <!-- MESG: each menu button from its ITXT (generated), then its conditions (CTDA, see Define Condition). -->
+  <Record sig="MESG" object="Message">
+    <Segments start="ITXT" field="MenuButtons" reader="generated">
+      <Generated sigs="ITXT" />
+      <SubRepeat sig="CTDA" field="Conditions"><Use name="Condition" /></SubRepeat>
+    </Segments>
+  </Record>
+
+  <!-- TERM: each menu item from its ITXT: ITXT, RNAM, ANAM, INAM, TNAM (generated), its script's SCHR (CompiledSize, as
+       SCPT's) and the rest of the script (generated), then its conditions (CTDA, see Define Condition). -->
+  <Record sig="TERM" object="Terminal">
+    <Segments start="ITXT" field="MenuItems" reader="generated">
+      <Generated sigs="ITXT,RNAM,ANAM,INAM,TNAM" />
+      <Sub sig="SCHR" optional="true" field="EmbeddedScript.MetadataSummary"><Use name="ScriptMetaSummary" /></Sub>
+      <Generated sigs="SCDA,SCTX,SLSD,SCVR,SCRO,SCRV" />
+      <SubRepeat sig="CTDA" field="Conditions"><Use name="Condition" /></SubRepeat>
+    </Segments>
+  </Record>
+  <!-- WTHR PNAM and NAM0 (Records/Major Records/Weather.cs, FillBinaryCloudLayerColorsCustom, FillBinaryColorsCustom):
+       four cloud layers and ten sky colors, each a set of colors (R G B A). A set holds 4 colors (sunrise, day, sunset,
+       night) in Fallout 3's form, 6 (and high noon, midnight) in New Vegas's: Mutagen takes the 6-color form when PNAM
+       is 96 bytes and NAM0 240, else the 4-color one: a Switch on each subrecord's length (#length, 2026-12-19; a record
+       with one subrecord in each form would differ from Mutagen, and none is known). Fallout 3's file lays out the
+       4-color form only. -->
+  <Record sig="WTHR" object="Weather">
+    <Sub sig="PNAM" optional="true" field="CloudLayerColors">
+      <Switch on="#length">
+        <Case value="96">
+          <Object field="Layer0"><Use name="WeatherColorSet" /></Object>
+          <Object field="Layer1"><Use name="WeatherColorSet" /></Object>
+          <Object field="Layer2"><Use name="WeatherColorSet" /></Object>
+          <Object field="Layer3"><Use name="WeatherColorSet" /></Object>
+        </Case>
+        <Default>
+          <Object field="Layer0"><Use name="WeatherColorSet4" /></Object>
+          <Object field="Layer1"><Use name="WeatherColorSet4" /></Object>
+          <Object field="Layer2"><Use name="WeatherColorSet4" /></Object>
+          <Object field="Layer3"><Use name="WeatherColorSet4" /></Object>
+        </Default>
+      </Switch>
+    </Sub>
+    <Sub sig="NAM0" optional="true" field="Colors">
+      <Switch on="#length">
+        <Case value="240">
+          <Object field="SkyUpper"><Use name="WeatherColorSet" /></Object>
+          <Object field="Fog"><Use name="WeatherColorSet" /></Object>
+          <Object field="UnusedA"><Use name="WeatherColorSet" /></Object>
+          <Object field="Ambient"><Use name="WeatherColorSet" /></Object>
+          <Object field="Sunlight"><Use name="WeatherColorSet" /></Object>
+          <Object field="Sun"><Use name="WeatherColorSet" /></Object>
+          <Object field="Stars"><Use name="WeatherColorSet" /></Object>
+          <Object field="SkyLower"><Use name="WeatherColorSet" /></Object>
+          <Object field="Horizon"><Use name="WeatherColorSet" /></Object>
+          <Object field="UnusedB"><Use name="WeatherColorSet" /></Object>
+        </Case>
+        <Default>
+          <Object field="SkyUpper"><Use name="WeatherColorSet4" /></Object>
+          <Object field="Fog"><Use name="WeatherColorSet4" /></Object>
+          <Object field="UnusedA"><Use name="WeatherColorSet4" /></Object>
+          <Object field="Ambient"><Use name="WeatherColorSet4" /></Object>
+          <Object field="Sunlight"><Use name="WeatherColorSet4" /></Object>
+          <Object field="Sun"><Use name="WeatherColorSet4" /></Object>
+          <Object field="Stars"><Use name="WeatherColorSet4" /></Object>
+          <Object field="SkyLower"><Use name="WeatherColorSet4" /></Object>
+          <Object field="Horizon"><Use name="WeatherColorSet4" /></Object>
+          <Object field="UnusedB"><Use name="WeatherColorSet4" /></Object>
+        </Default>
+      </Switch>
+    </Sub>
+  </Record>
+  <!-- A set of weather colors: New Vegas's 6-color form (Weather.cs ParseColorSet) -->
+  <Define name="WeatherColorSet">
+    <Color field="Sunrise" />
+    <Color field="Day" />
+    <Color field="Sunset" />
+    <Color field="Night" />
+    <Color field="HighNoon" />
+    <Color field="Midnight" />
+  </Define>
+  <!-- Fallout 3's 4-color form, which 8 of FalloutNV.esm's weathers still have -->
+  <Define name="WeatherColorSet4">
+    <Color field="Sunrise" />
+    <Color field="Day" />
+    <Color field="Sunset" />
+    <Color field="Night" />
+    <Null field="HighNoon" why="not in the 4-color form: Mutagen leaves them unset" />
+    <Null field="Midnight" />
+  </Define>
+</HandReadLayouts>

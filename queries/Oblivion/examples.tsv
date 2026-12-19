@@ -1,0 +1,7 @@
+broken-links	plugin=Knights.esp all=1
+counts	plugin=Knights.esp
+find	plugin=Oblivion.esm pattern=Dagger type=WEAP
+links-to	plugin=Knights.esp target=Gold001
+overrides	plugin=Knights.esp type=Cell
+placed	plugin=Knights.esp record=Gold001
+new	plugin=Oblivion.esm type=Weapon

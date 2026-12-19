@@ -1,0 +1,29 @@
+# Questions for build/same-answers.sh, one command line each (Skyrim Special Edition).
+find IronSword
+find 012EB7:Skyrim.esm
+find Iron Sword --limit 10
+find --type Weapon --in Skyrim.esm --limit 15
+record IronSword
+record IronSword --view fields
+record IronSword --view raw
+record IronSword --view json
+record IronSword --view versions
+describe Weapon
+describe Npc
+describe Weapon.Data
+describe Weapon.Data.Reach
+describe "Fire Rate"
+loadorder
+loadorder plugin Dawnguard.esm
+refs IronSword
+compare versions IronSword
+query Skyrim.esm "SELECT EditorID, FormKey FROM Weapon ORDER BY EditorID LIMIT 12;"
+query "SELECT count(*) AS n FROM Armor;"
+saved list
+leveled --help
+scripts --help
+archive summary
+check Dawnguard.esm
+check HearthFires.esm --what roundtrip
+nosuchverb
+--help

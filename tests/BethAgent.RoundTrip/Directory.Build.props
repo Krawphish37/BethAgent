@@ -1,0 +1,8 @@
+<Project>
+  <Import Project="..\..\Directory.Build.props" />
+  <PropertyGroup>
+    <CheckVersion Condition="'$(CheckVersion)' == ''">$(MutagenVersion)</CheckVersion>
+    <BaseIntermediateOutputPath>$(MSBuildProjectDirectory)\obj\$(Game)-$(CheckVersion)\</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildProjectDirectory)\bin\$(Game)-$(CheckVersion)\</BaseOutputPath>
+  </PropertyGroup>
+</Project>

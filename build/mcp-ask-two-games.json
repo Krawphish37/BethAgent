@@ -1,0 +1,11 @@
+[
+  {"tool": "beth_find", "args": {"query": "Eon"}},
+  {"tool": "beth_find", "args": {"query": "IronSword", "game": "Skyrim"}},
+  {"tool": "beth_record", "args": {"record": "IronSword", "game": "skyrim"}, "lines": 8},
+  {"tool": "beth_record", "args": {"record": "0476C4:Starfield.esm", "game": "Starfield"}, "lines": 5},
+  {"tool": "beth_describe", "args": {"what": "Weapon.Data", "game": "Skyrim"}, "lines": 6},
+  {"tool": "beth_query", "args": {"sql": "SELECT count(*) AS n FROM Weapon;", "game": "Skyrim"}},
+  {"tool": "beth_query", "args": {"sql": "SELECT count(*) AS n FROM Weapon;"}},
+  {"tool": "beth_find", "args": {"query": "IronSword", "game": "Fallout4"}},
+  {"tool": "beth_status", "args": {}, "lines": 14}
+]

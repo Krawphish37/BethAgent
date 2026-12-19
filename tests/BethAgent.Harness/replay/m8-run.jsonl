@@ -1,0 +1,18 @@
+{"id": "run01", "tool": "beth_run", "params": {"args": ["help"]}}
+{"id": "run02", "tool": "beth_run", "params": {"args": ["leveled", "0032EE:Starfield.esm", "--depth", "2"]}}
+{"id": "run03", "tool": "beth_run", "params": {"args": ["leveled", "LL_Weapon_ccAtom74"]}}
+{"id": "run04", "tool": "beth_run", "params": {"args": ["dialogue", "kgcDoom_MQ01", "--max-chars", "3000"]}}
+{"id": "run05", "tool": "beth_run", "params": {"args": ["sources", "atom74.esm"]}}
+{"id": "run06", "tool": "beth_run", "params": {"args": ["sources", "atom74.esm", "--scan"]}}
+{"id": "run07", "tool": "beth_run", "params": {"args": ["sources", "kgcdoom.esm", "--only"]}}
+{"id": "run08", "tool": "beth_run", "params": {"args": ["archive", "atom74.esm"]}}
+{"id": "run09", "tool": "beth_run", "params": {"args": ["archive", "atom74.esm", "list", "*.mat", "--max-chars", "2000"]}}
+{"id": "run10", "tool": "beth_run", "params": {"args": ["assets", "atom74.esm"]}}
+{"id": "run11", "tool": "beth_run", "params": {"args": ["materials", "aa50_longwatch.esm"]}}
+{"id": "run12", "tool": "beth_run", "params": {"args": ["query", "kgcdoom.esm", "SELECT count(*) AS N FROM Weapon;"]}}
+{"id": "run13", "tool": "beth_run", "params": {"args": ["query", "kgcdoom.esm", "SELECT count(*) AS N FROM Weapon"]}}
+{"id": "run14", "tool": "beth_run", "params": {"args": ["record", "Eon", "--view", "versions"]}}
+{"id": "run15", "tool": "beth_run", "params": {"args": ["leveled", "nope_list"]}}
+{"id": "run16", "tool": "beth_run", "params": {"args": ["nosuchverb", "x"]}}
+{"id": "run17", "tool": "beth_run", "params": {"args": ["archive", "SFBGS007.esm", "grep", "MGoulet_Pattern05_Test.mat"]}}
+{"id": "run18", "tool": "beth_run", "params": {"args": ["archive", "Starfield - Interface.ba2", "grep", "Aim Horizontal Sensitivity", "--count", "--detail"]}}

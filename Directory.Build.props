@@ -1,0 +1,39 @@
+<Project>
+  <!-- The game this build reads: Starfield unless -p:Game=<game> (or the environment variable BETH_GAME) says otherwise.
+       GAME_<GAME> switches build\GameAliases.cs and GameInfo; GamePackage is the Mutagen package of the game. -->
+  <PropertyGroup>
+    <!-- BethAgent's version: the engine's, the agent server's and every pack's -->
+    <BethAgentVersion>1.0.0</BethAgentVersion>
+    <Game Condition="'$(Game)' == '' And '$(BETH_GAME)' != ''">$(BETH_GAME)</Game>
+    <Game Condition="'$(Game)' == ''">Starfield</Game>
+    <!-- Mutagen's library of the game: New Vegas is read by Fallout 3's -->
+    <GameLibrary>$(Game)</GameLibrary>
+    <GameLibrary Condition="'$(Game)' == 'FalloutNV'">Fallout3</GameLibrary>
+    <GamePackage>Mutagen.Bethesda.$(GameLibrary)</GamePackage>
+    <GamePackageLower>mutagen.bethesda.$(GameLibrary.ToLowerInvariant())</GamePackageLower>
+    <!-- One Mutagen for every game, from packages\ (nuget.config): official 0.55.0 with our read fixes and reading
+         features, no byte-keeping (the clean base). -->
+    <MutagenVersion Condition="'$(MutagenVersion)' == ''">0.55.0-plain.6</MutagenVersion>
+    <DefineConstants Condition="'$(Game)' == 'Skyrim'">$(DefineConstants);GAME_SKYRIM</DefineConstants>
+    <DefineConstants Condition="'$(Game)' == 'Fallout4'">$(DefineConstants);GAME_FALLOUT4</DefineConstants>
+    <DefineConstants Condition="'$(Game)' == 'Fallout3' Or '$(Game)' == 'FalloutNV'">$(DefineConstants);GAME_FALLOUT3</DefineConstants>
+    <DefineConstants Condition="'$(Game)' == 'FalloutNV'">$(DefineConstants);GAME_FALLOUTNV</DefineConstants>
+    <DefineConstants Condition="'$(Game)' == 'Oblivion'">$(DefineConstants);GAME_OBLIVION</DefineConstants>
+    <DefineConstants Condition="'$(Game)' == 'Starfield'">$(DefineConstants);GAME_STARFIELD</DefineConstants>
+  </PropertyGroup>
+  <!-- A project that has a game in it is built once per game, each game in folders of its own (obj\<Game>, bin\<Game>),
+       so two games' builds never share a file. The projects with no game in them (the engine, the service, the agent
+       server) are built once, in the usual folders. -->
+  <PropertyGroup>
+    <GameFree Condition="'$(MSBuildProjectName)' == 'BethAgent' Or '$(MSBuildProjectName)' == 'BethAgent.Host' Or '$(MSBuildProjectName)' == 'BethAgent.Mcp' Or '$(MSBuildProjectName)' == 'BethAgent.CopyCheck' Or '$(MSBuildProjectName)' == 'BethAgent.CopyCheck.Tests'">true</GameFree>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GameFree)' != 'true'">
+    <BaseIntermediateOutputPath>$(MSBuildProjectDirectory)\obj\$(Game)\</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildProjectDirectory)\bin\$(Game)\</BaseOutputPath>
+    <!-- Another game's build folders are not this build's source -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'BethAgent.Pack' Or '$(MSBuildProjectName)' == 'BethAgent.SchemaGen' Or '$(MSBuildProjectName)' == 'BethAgent.Records' Or '$(MSBuildProjectName)' == 'BethAgent.Query' Or '$(MSBuildProjectName)' == 'BethAgent.Reports'">
+    <Compile Include="$(MSBuildThisFileDirectory)build\GameAliases.cs" Link="GameAliases.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,37 @@
+# Starfield mods and Creations whose records have shapes the game's own plugins don't have (dropped fields, oversized
+# subrecords, rare record types). Names only: the plugins are not in the repository. For check-mutagen.sh --list.
+# MissionsGalore.esm is refused on purpose by fixes.31 (two pairs of its records share a FormKey): with it the list
+# always ends with "not written 1".
+kgcdoom.esm
+VariousCrewExtended.esm
+RoleplayersAlternateStart.esm
+MissionsGalore.esm
+DarkStar_Manufacturing.esm
+darkstar.esm
+weap_starlight.esm
+darkstarpatch_bublumi.esm
+kinggathcreations_spaceship.esm
+cryomancer_z.esm
+newcombinedflorafauna.esm
+aseveil2.esm
+s1n_thespaceeconomy.esm
+sfta04.esm
+sfbgs00b.esm
+sfta02.esm
+darkstarpatch_terranarmada.esm
+sfta03.esm
+ase3.esm
+rabbits_real_lights_starfield.esm
+darkstarpatch_atap17.esm
+enterunity.esm
+sfbgs021.esm
+ShipVendorFramework.esm
+bubrailgun.esm
+apc_galaxysmartcontainers.esm
+suitpowercores.esm
+sfta06.esm
+GrafsHabs-Nova1x1.esm
+blueprintships-sfta06.esm
+ase4.esm
+vaulthabs.esm
+the_headhunter_z.esm

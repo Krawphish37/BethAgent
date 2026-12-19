@@ -1,0 +1,747 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Fallout 4: the layouts Mutagen (Mutagen.Bethesda.Fallout4, the 0.55.0 line) reads with hand-written code. The
+  language is the one Starfield's file documents in its header comment (Mutagen.Bethesda.Starfield\Layouts\
+  HandReadLayouts.xml). The record header is the same 24 bytes as Starfield's. Each entry names the hand-written code
+  it describes; build\layout-check.py holds each layout against Mutagen's own values, build\layout-sweep.py all of
+  them on one plugin.
+-->
+<HandReadLayouts game="Fallout4">
+  <Header object="Fallout4MajorRecord">
+    <Bytes length="4" why="the record's signature" />
+    <U32 why="the size of the record's data, as stored (compressed: the compressed size)" />
+    <I32 field="MajorRecordFlagsRaw" name="flags" />
+    <Bit of="flags" index="5" field="IsDeleted" />
+    <Bit of="flags" index="18" field="IsCompressed" />
+    <View of="flags" field="Fallout4MajorRecordFlags" />
+    <View of="flags" field="MajorFlags" optional="true" />
+    <FormID field="FormKey" />
+    <U32 field="VersionControl" />
+    <U16 field="FormVersion" />
+    <U16 field="Version2" />
+  </Header>
+  <!-- Placed traps (Records/Major Records/APlacedTrap.cs, FillBinaryTrapFormCustom): NAME is the base object, a
+       projectile (a hazard for PHZD) -->
+  <Record sig="PARW" object="PlacedArrow"><Sub sig="NAME"><FormID field="Projectile" /></Sub></Record>
+  <Record sig="PBEA" object="PlacedBeam"><Sub sig="NAME"><FormID field="Projectile" /></Sub></Record>
+  <Record sig="PFLA" object="PlacedFlame"><Sub sig="NAME"><FormID field="Projectile" /></Sub></Record>
+  <Record sig="PCON" object="PlacedCone"><Sub sig="NAME"><FormID field="Projectile" /></Sub></Record>
+  <Record sig="PBAR" object="PlacedBarrier"><Sub sig="NAME"><FormID field="Projectile" /></Sub></Record>
+  <Record sig="PGRE" object="PlacedTrap"><Sub sig="NAME"><FormID field="Projectile" /></Sub></Record>
+  <Record sig="PHZD" object="PlacedHazard"><Sub sig="NAME"><FormID field="Hazard" /></Sub></Record>
+  <Record sig="PMIS" object="PlacedMissile"><Sub sig="NAME"><FormID field="Projectile" /></Sub></Record>
+
+  <!-- IDLM (Records/Major Records/IdleMarker.cs): IDLC holds the count of animations, which Mutagen passes over
+       (FillBinaryAnimationCountCustom); IDLA the animations, FormIDs to its end (ParseAnimations). -->
+  <Record sig="IDLM" object="IdleMarker">
+    <Sub sig="IDLC" optional="true"><Bytes why="the count of animations (Mutagen writes one byte); Mutagen counts IDLA's FormIDs" /></Sub>
+    <Sub sig="IDLA" optional="true"><Repeat count="end" field="Animations"><FormID field="FormKey" /></Repeat></Sub>
+  </Record>
+
+  <!-- BOOK DNAM (Records/Major Records/Book.cs): the flags byte (FillBinaryFlagsCustom), then what the book teaches, picked
+       by the flags (GetTeachingOption: 0x01 an actor value, 0x04 a spell, 0x10 a perk, none of them nothing, which keeps
+       the four bytes as RawContent; more than one is refused, which no Case takes), then the text offsets. -->
+  <Record sig="BOOK" object="Book">
+    <Sub sig="DNAM" optional="true">
+      <U8 field="Flags" name="flags" />
+      <Object field="Teaches">
+        <Switch on="flags" mask="0x15">
+          <Case value="0" type="BookTeachesNothing"><U32 field="RawContent" /></Case>
+          <Case value="1" type="BookActorValue"><FormID field="ActorValue" /></Case>
+          <Case value="4" type="BookSpell"><FormID field="Spell" /></Case>
+          <Case value="16" type="BookPerk"><FormID field="Perk" /></Case>
+        </Switch>
+      </Object>
+      <U32 field="TextOffsetX" />
+      <U32 field="TextOffsetY" />
+    </Sub>
+  </Record>
+  <!-- VMAD, the script adapter, on any record that has one (Records/Common Subrecords/AVirtualMachineAdapter.cs:
+       ReadEntries, ReadEntry, ParseProperty, FillObject): the version, the object format, the scripts (each a WString name;
+       an empty name has nothing after it; else its flags byte and a uint16-counted list of properties). A property: its
+       WString name, its type, its flags, then by type its value (a variable, 6 or 16, Mutagen refuses: no Case). Object
+       values are the FormID, alias and unused uint16 in object format 1, unused, alias, FormID in format 2. A struct
+       (7) is one member list with a uint32 count (GetScriptEntryStruct); a struct list (17) a uint32 count of structs,
+       each an int32-counted list of properties. Then, by the adapter's class and only when bytes are left (the generated
+       FillBinaryStructs returns at frame.Complete), the fragments:
+       - QuestAdapter (QuestAdapter.cs FillBinaryFragmentCountCustom): ExtraBindDataVersion, the fragment count, the script,
+         the fragments (QuestScriptFragment), a uint16 count of aliases, each alias's object read in the alias's own object
+         format, which follows it at offset 10 (QuestFragmentAlias.cs FillBinaryPropertyCustom), its version, format and
+         scripts;
+       - DialogResponsesAdapter: a ScriptFragments (ScriptFragments.cs FillFragments: ExtraBindDataVersion, a flags byte,
+         the script, OnBegin when flag 1, OnEnd when flag 2);
+       - SceneAdapter: the same, then a uint16-counted list of phase fragments (SceneScriptFragments.cs);
+       - PackageAdapter: the same with OnChange when flag 4 (PackageScriptFragments.cs);
+       - PerkAdapter: ExtraBindDataVersion, the script, a uint16-counted list of fragments (PerkScriptFragments.cs);
+       - VirtualMachineAdapterIndexed (TERM): ExtraBindDataVersion, the script, a uint16-counted list of fragments
+         (VirtualMachineAdapterIndexed.cs ParseScriptFragments). -->
+  <Define name="ScriptObject">
+    <Switch on="objectFormat">
+      <Case value="2"><U16 field="Unused" /><I16 field="Alias" /><FormID field="Object" /></Case>
+      <Case value="1"><FormID field="Object" /><I16 field="Alias" /><U16 field="Unused" /></Case>
+    </Switch>
+  </Define>
+  <Define name="ScriptProperty">
+    <WString field="Name" />
+    <U8 name="propertyType" />
+    <U8 field="Flags" />
+    <Switch on="propertyType">
+      <Case value="0" type="ScriptProperty" />
+      <Case value="1" type="ScriptObjectProperty"><Use name="ScriptObject" /></Case>
+      <Case value="2" type="ScriptStringProperty"><WString field="Data" /></Case>
+      <Case value="3" type="ScriptIntProperty"><I32 field="Data" /></Case>
+      <Case value="4" type="ScriptFloatProperty"><F32 field="Data" /></Case>
+      <Case value="5" type="ScriptBoolProperty"><U8 field="Data" encoding="bool" /></Case>
+      <Case value="7" type="ScriptStructProperty">
+        <Repeat count="1" field="Members">
+          <U32 name="memberCount" />
+          <Repeat count="$memberCount" field="Properties"><Use name="ScriptProperty" /></Repeat>
+        </Repeat>
+      </Case>
+      <Case value="11" type="ScriptObjectListProperty">
+        <U32 name="itemCount" />
+        <Repeat count="$itemCount" field="Objects">
+          <Note>each item is a new ScriptObjectProperty: only its object is read, its name and flags stay as a new one has them</Note>
+          <Const field="Name" value="" /><Const field="Flags" value="Edited" /><Use name="ScriptObject" />
+        </Repeat>
+      </Case>
+      <Case value="12" type="ScriptStringListProperty">
+        <U32 name="itemCount" /><Repeat count="$itemCount" field="Data"><WString field="." /></Repeat>
+      </Case>
+      <Case value="13" type="ScriptIntListProperty">
+        <U32 name="itemCount" /><Repeat count="$itemCount" field="Data"><I32 field="." /></Repeat>
+      </Case>
+      <Case value="14" type="ScriptFloatListProperty">
+        <U32 name="itemCount" /><Repeat count="$itemCount" field="Data"><F32 field="." /></Repeat>
+      </Case>
+      <Case value="15" type="ScriptBoolListProperty">
+        <U32 name="itemCount" /><Repeat count="$itemCount" field="Data"><U8 field="." encoding="bool" /></Repeat>
+      </Case>
+      <Case value="17" type="ScriptStructListProperty">
+        <U32 name="itemCount" />
+        <Repeat count="$itemCount" field="Structs">
+          <I32 name="memberCount" />
+          <Repeat count="$memberCount" field="Members"><Use name="ScriptProperty" /></Repeat>
+        </Repeat>
+      </Case>
+    </Switch>
+  </Define>
+  <Define name="ScriptEntry">
+    <WString field="Name" lengthName="nameLength" />
+    <Switch on="nameLength">
+      <Case value="0">
+        <Note>a script with no name is only its name: its flags and properties stay as a new one has them</Note>
+        <Const field="Flags" value="Local" /><Null field="Properties" />
+      </Case>
+      <Default>
+        <U8 field="Flags" />
+        <U16 name="propertyCount" />
+        <Repeat count="$propertyCount" field="Properties"><Use name="ScriptProperty" /></Repeat>
+      </Default>
+    </Switch>
+  </Define>
+  <Define name="ScriptFragment">
+    <U8 field="ExtraBindDataVersion" /><WString field="ScriptName" /><WString field="FragmentName" />
+  </Define>
+  <Define name="ScriptFragments">
+    <U8 field="ExtraBindDataVersion" />
+    <U8 name="fragmentFlags" />
+    <Object field="Script"><Use name="ScriptEntry" /></Object>
+    <Switch on="fragmentFlags" mask="0x1"><Case value="1"><Object field="OnBegin"><Use name="ScriptFragment" /></Object></Case><Default><Null field="OnBegin" /></Default></Switch>
+    <Switch on="fragmentFlags" mask="0x2"><Case value="2"><Object field="OnEnd"><Use name="ScriptFragment" /></Object></Case><Default><Null field="OnEnd" /></Default></Switch>
+  </Define>
+  <AnyRecord sig="VMAD">
+    <Sub sig="VMAD" field="VirtualMachineAdapter">
+      <I16 field="Version" />
+      <U16 field="ObjectFormat" name="objectFormat" />
+      <U16 name="scriptCount" />
+      <Repeat count="$scriptCount" field="Scripts"><Use name="ScriptEntry" /></Repeat>
+      <TypeSwitch>
+        <Case type="VirtualMachineAdapter" />
+        <Case type="QuestAdapter">
+          <IfMore>
+            <U8 field="ExtraBindDataVersion" />
+            <U16 name="fragmentCount" />
+            <Object field="Script"><Use name="ScriptEntry" /></Object>
+            <Repeat count="$fragmentCount" field="Fragments">
+              <U16 field="Stage" /><I16 field="Unknown" /><I32 field="StageIndex" /><I8 field="Unknown2" />
+              <WString field="ScriptName" /><WString field="FragmentName" />
+            </Repeat>
+            <U16 name="aliasCount" />
+            <Repeat count="$aliasCount" field="Aliases">
+              <Note>the object is read in the alias's own object format, which follows it (offset 10)</Note>
+              <Peek offset="10" type="U16" name="objectFormat" />
+              <Object field="Property">
+                <Note>a new ScriptObjectProperty: only its object is read, its name and flags stay as a new one has them</Note>
+                <Const field="Name" value="" /><Const field="Flags" value="Edited" /><Use name="ScriptObject" />
+              </Object>
+              <I16 field="Version" />
+              <U16 field="ObjectFormat" name="objectFormat" />
+              <U16 name="scriptCount" />
+              <Repeat count="$scriptCount" field="Scripts"><Use name="ScriptEntry" /></Repeat>
+            </Repeat>
+          </IfMore>
+        </Case>
+        <Case type="DialogResponsesAdapter">
+          <Note>DialogResponsesAdapterBinaryCreateTranslation makes a plain ScriptFragments, never a SceneScriptFragments</Note>
+          <IfMore><Object field="ScriptFragments" class="ScriptFragments"><Use name="ScriptFragments" /></Object></IfMore>
+        </Case>
+        <Case type="SceneAdapter">
+          <IfMore>
+            <Object field="ScriptFragments">
+              <Use name="ScriptFragments" />
+              <U16 name="phaseCount" />
+              <Repeat count="$phaseCount" field="PhaseFragments">
+                <U8 field="Flags" /><U8 field="Index" /><U32 field="Unknown" />
+                <WString field="ScriptName" /><WString field="FragmentName" />
+              </Repeat>
+            </Object>
+          </IfMore>
+        </Case>
+        <Case type="PackageAdapter">
+          <IfMore>
+            <Object field="ScriptFragments">
+              <Use name="ScriptFragments" />
+              <Switch on="fragmentFlags" mask="0x4"><Case value="4"><Object field="OnChange"><Use name="ScriptFragment" /></Object></Case><Default><Null field="OnChange" /></Default></Switch>
+            </Object>
+          </IfMore>
+        </Case>
+        <Case type="PerkAdapter">
+          <IfMore>
+            <Object field="ScriptFragments">
+              <U8 field="ExtraBindDataVersion" />
+              <Object field="Script"><Use name="ScriptEntry" /></Object>
+              <U16 name="fragmentCount" />
+              <Repeat count="$fragmentCount" field="Fragments">
+                <U16 field="Index" /><I16 field="Unknown" /><I8 field="Unknown2" /><WString field="ScriptName" /><WString field="FragmentName" />
+              </Repeat>
+            </Object>
+          </IfMore>
+        </Case>
+        <Case type="VirtualMachineAdapterIndexed">
+          <IfMore>
+            <Object field="ScriptFragments">
+              <U8 field="ExtraBindDataVersion" />
+              <Object field="Script"><Use name="ScriptEntry" /></Object>
+              <U16 name="fragmentCount" />
+              <Repeat count="$fragmentCount" field="Fragments">
+                <U16 field="FragmentIndex" /><I16 field="Unknown" /><I8 field="Unknown2" /><WString field="ScriptName" /><WString field="FragmentName" />
+              </Repeat>
+            </Object>
+          </IfMore>
+        </Case>
+      </TypeSwitch>
+    </Sub>
+  </AnyRecord>
+  <!-- An object mod property, in OMOD DATA and in OBTS: 24 bytes (Records/Common Subrecords/ObjectTemplate.cs,
+       ReadProperty): the value type (byte 0), the function type (byte 4), the property (the uint16 at 8), the value and
+       second value at 12 and 16 by the value type (0 int, 1 float, 2 bool: a byte over 0 each, 3 string: four bytes cut
+       at a zero, then Unused, 4 FormID and int, 5 enum and Unused, 6 FormID and float), the step at 20. The bytes Mutagen
+       passes over (1-3, 5-7, 10-11, and 13-15, 17-19 of a bool) aren't kept. -->
+  <Define name="ObjectModProperty">
+    <U8 name="valueType" />
+    <Bytes length="3" why="bytes 1-3, passed over by Mutagen's ReadProperty" />
+    <U8 field="FunctionType" />
+    <Bytes length="3" why="bytes 5-7, passed over by Mutagen's ReadProperty" />
+    <U16 field="Property" />
+    <Bytes length="2" why="bytes 10-11, passed over by Mutagen's ReadProperty" />
+    <Switch on="valueType">
+      <Case value="0" type="ObjectModIntProperty`1"><U32 field="Value" /><U32 field="Value2" /></Case>
+      <Case value="1" type="ObjectModFloatProperty`1"><F32 field="Value" /><F32 field="Value2" /></Case>
+      <Case value="2" type="ObjectModBoolProperty`1">
+        <U8 field="Value" encoding="bool" /><Bytes length="3" why="passed over by Mutagen's ReadProperty" />
+        <U8 field="Value2" encoding="bool" /><Bytes length="3" why="passed over by Mutagen's ReadProperty" />
+      </Case>
+      <Case value="3" type="ObjectModStringProperty`1"><ZString field="Value" length="4" /><U32 field="Unused" /></Case>
+      <Case value="4" type="ObjectModFormLinkIntProperty`1"><FormID field="Record" /><U32 field="Value" /></Case>
+      <Case value="5" type="ObjectModEnumProperty`1"><U32 field="EnumIntValue" /><U32 field="Unused" /></Case>
+      <Case value="6" type="ObjectModFormLinkFloatProperty`1"><FormID field="Record" /><F32 field="Value" /></Case>
+    </Switch>
+    <F32 field="Step" />
+  </Define>
+
+  <!-- OBTS: one object template (ARMO, FURN, NPC_ and WEAP keep a list of them, each OBTF? FULL? OBTS, then STOP).
+       ObjectTemplateBinaryCreateTranslation.FillBinaryOBTSLogicCustom (Records/Common Subrecords/ObjectTemplate.cs): the
+       include and property counts, LevelMin and LevelMax (each a byte and one byte passed over), AddonIndex, Default, a
+       byte-counted list of keywords, MinLevelForRanks, AltLevelsPerTier, the includes (ObjectTemplateInclude, 7 bytes),
+       the properties (24 bytes each). -->
+  <Define name="ObjectTemplate">
+    <U32 name="includeCount" />
+    <U32 name="propertyCount" />
+    <U8 field="LevelMin" />
+    <Bytes length="1" why="passed over by Mutagen" />
+    <U8 field="LevelMax" />
+    <Bytes length="1" why="passed over by Mutagen" />
+    <I16 field="AddonIndex" />
+    <U8 field="Default" encoding="bool" />
+    <U8 name="keywordCount" />
+    <Repeat count="$keywordCount" field="Keywords"><FormID field="FormKey" /></Repeat>
+    <U8 field="MinLevelForRanks" />
+    <U8 field="AltLevelsPerTier" />
+    <Repeat count="$includeCount" field="Includes">
+      <FormID field="Mod" /><U8 field="AttachPointIndex" /><U8 field="Optional" encoding="bool" /><U8 field="DontUseAll" encoding="bool" />
+    </Repeat>
+    <Repeat count="$propertyCount" field="Properties"><Use name="ObjectModProperty" /></Repeat>
+  </Define>
+  <Define name="ObjectTemplates">
+    <Segments start="OBTS" field="ObjectTemplates" others="generated" stopAt="STOP">
+      <Sub sig="OBTS"><Use name="ObjectTemplate" /></Sub>
+    </Segments>
+  </Define>
+  <Record sig="WEAP" object="Weapon"><Use name="ObjectTemplates" /></Record>
+  <Record sig="ARMO" object="Armor"><Use name="ObjectTemplates" /></Record>
+  <!-- FURN ENAM and NAM0 (Records/Major Records/Furniture.cs, ParseBinaryEnabledEntryPointsCustom): ENAM is -1 (any
+       other Mutagen refuses), NAM0 right after it two zero bytes (the same) and the enabled entry points (a uint16);
+       then the object templates. -->
+  <Record sig="FURN" object="Furniture">
+    <Sub sig="ENAM" optional="true"><Bytes length="4" expect="FFFFFFFF" why="the entry point index, -1" /></Sub>
+    <Sub sig="NAM0" optional="true" at="cursor">
+      <Bytes length="2" expect="0000" why="two zero bytes" />
+      <U16 field="EnabledEntryPoints" />
+    </Sub>
+    <Use name="ObjectTemplates" />
+  </Record>
+  <!-- NPC_ ACBS (Records/Major Records/Npc.cs, FillBinaryFlagsCustom and FillBinaryLevelCustom): the flags, kept without
+       the PC level multiplier flag (0x80), which picks the level's class: set, a PcLevelMult whose LevelMult is a uint16
+       of thousandths (the number / 1000 as a float); clear, an NpcLevel's int16. The rest by the generated reader. -->
+  <Record sig="NPC_" object="Npc">
+    <Sub sig="ACBS" optional="true">
+      <U32 field="Flags" name="flags" encoding="drop:7" />
+      <I16 field="XpValueOffset" />
+      <Object field="Level">
+        <Switch on="flags" mask="0x80">
+          <Case value="128" type="PcLevelMult"><U16 field="LevelMult" encoding="div:1000" /></Case>
+          <Default type="NpcLevel"><I16 field="Level" /></Default>
+        </Switch>
+      </Object>
+      <I16 field="CalcMinLevel" />
+      <I16 field="CalcMaxLevel" />
+      <I16 field="DispositionBase" />
+      <U16 field="UseTemplateActors" />
+      <I16 field="BleedoutOverride" />
+      <I16 field="Unknown" />
+    </Sub>
+    <Use name="ObjectTemplates" />
+  </Record>
+
+  <!-- OMOD DATA (Records/Major Records/ObjectModification.cs, AObjectModification.CreateFromBinary and
+       FillBinaryDataParseCustom): the include and property counts, Unknown, the target type's four characters at 10
+       (they pick the class: ARMO, NPC_, WEAP, NONE; any other an UnknownObjectModification), MaxRank,
+       LevelTierScaledOffset, AttachPoint, an int32-counted list of attach parent slots, an int32-counted list of items
+       (ObjectModItem, two uint32), the includes (ObjectModInclude, 7 bytes), the properties (24 bytes each). An unknown
+       target's ModificationType (the four characters) isn't laid out; with no DATA Mutagen makes an
+       UnknownObjectModification. -->
+  <Record sig="OMOD" object="AObjectModification">
+    <Sub sig="DATA" optional="true">
+      <I32 name="includeCount" />
+      <I32 name="propertyCount" />
+      <U16 field="Unknown" />
+      <ZString length="4" name="target" />
+      <Switch on="target">
+        <Case value="ARMO" type="ArmorModification" />
+        <Case value="NPC_" type="NpcModification" />
+        <Case value="WEAP" type="WeaponModification" />
+        <Case value="NONE" type="ObjectModification" />
+        <Default type="UnknownObjectModification" />
+      </Switch>
+      <U8 field="MaxRank" />
+      <U8 field="LevelTierScaledOffset" />
+      <FormID field="AttachPoint" />
+      <I32 name="slotCount" />
+      <Repeat count="$slotCount" field="AttachParentSlots"><FormID field="FormKey" /></Repeat>
+      <I32 name="itemCount" />
+      <Repeat count="$itemCount" field="Items"><U32 field="Value1" /><U32 field="Value2" /></Repeat>
+      <Repeat count="$includeCount" field="Includes">
+        <FormID field="Mod" /><U8 field="MinimumLevel" /><U8 field="Optional" encoding="bool" /><U8 field="DoNotUseAll" encoding="bool" />
+      </Repeat>
+      <Repeat count="$propertyCount" field="Properties"><Use name="ObjectModProperty" /></Repeat>
+    </Sub>
+  </Record>
+  <!-- RACE: 32 NAME subrecords name the biped slots in order (Records/Major Records/Race.cs,
+       FillBinaryBipedObjectsDictionary). The RBPC after them (one condition actor value per slot) isn't laid out: below
+       form version 78 Mutagen reads each as an index into the plugin's records (GetNthFormKey), which the language can't
+       say, and a Versioning would give those records' conditions as null. -->
+  <Record sig="RACE" object="Race">
+    <SubRepeat sig="NAME" count="32" field="BipedObjects">
+      <ZString field="Name" />
+    </SubRepeat>
+  </Record>
+  <!-- WTHR clouds (Records/Major Records/Weather.cs): 32 layers spread over RNAM (Y speeds) and QNAM (X speeds), a byte
+       each read by ConvertToSpeed ((b - 127) / 127f / 10f); PNAM (colors, eight per layer) and JNAM (alphas, eight floats
+       per layer) hold as many layers as they have bytes for (FillBinaryCloudColors, FillBinaryCloudAlphas: up to 32, 16
+       below form version 110); NAM1 the disabled-layer bits (FillBinaryDisabledCloudLayers: Enabled is the bit cleared).
+       DALC holds the ambient colors (AmbientColors' generated reader), up to eight in a row (sunrise .. late sunset;
+       GetBinaryDirectionalAmbientLightingColors: where the next subrecord isn't a DALC the set is a default one, as in
+       the 4 weathers of Fallout4.esm that have four), each six directional colors, the specular color and the scale. -->
+  <Record sig="WTHR" object="Weather">
+    <Sub sig="RNAM"><Repeat count="32" field="Clouds"><U8 field="YSpeed" encoding="speed" /></Repeat></Sub>
+    <Sub sig="QNAM"><Repeat count="32" field="Clouds"><U8 field="XSpeed" encoding="speed" /></Repeat></Sub>
+    <Sub sig="PNAM">
+      <Repeat count="end" field="Clouds" prefix="true">
+        <Object field="Colors">
+          <Color field="Sunrise" /><Color field="Day" /><Color field="Sunset" /><Color field="Night" />
+          <Color field="EarlySunrise" /><Color field="LateSunrise" /><Color field="EarlySunset" /><Color field="LateSunset" />
+        </Object>
+      </Repeat>
+    </Sub>
+    <Sub sig="JNAM">
+      <Repeat count="end" field="Clouds" prefix="true">
+        <Object field="Alphas">
+          <F32 field="Sunrise" /><F32 field="Day" /><F32 field="Sunset" /><F32 field="Night" />
+          <F32 field="EarlySunrise" /><F32 field="LateSunrise" /><F32 field="EarlySunset" /><F32 field="LateSunset" />
+        </Object>
+      </Repeat>
+    </Sub>
+    <Sub sig="NAM1">
+      <U32 name="disabled" />
+      <Repeat count="32" field="Clouds" index="i"><Bit of="disabled" index="$i" invert="true" field="Enabled" /></Repeat>
+    </Sub>
+    <Sub sig="DALC" optional="true" field="DirectionalAmbientLightingColors.Sunrise"><Color field="DirectionalXPlus" /><Color field="DirectionalXMinus" /><Color field="DirectionalYPlus" /><Color field="DirectionalYMinus" /><Color field="DirectionalZPlus" /><Color field="DirectionalZMinus" /><Color field="Specular" /><F32 field="Scale" /></Sub>
+    <Sub sig="DALC" optional="true" field="DirectionalAmbientLightingColors.Day" at="cursor"><Color field="DirectionalXPlus" /><Color field="DirectionalXMinus" /><Color field="DirectionalYPlus" /><Color field="DirectionalYMinus" /><Color field="DirectionalZPlus" /><Color field="DirectionalZMinus" /><Color field="Specular" /><F32 field="Scale" /></Sub>
+    <Sub sig="DALC" optional="true" field="DirectionalAmbientLightingColors.Sunset" at="cursor"><Color field="DirectionalXPlus" /><Color field="DirectionalXMinus" /><Color field="DirectionalYPlus" /><Color field="DirectionalYMinus" /><Color field="DirectionalZPlus" /><Color field="DirectionalZMinus" /><Color field="Specular" /><F32 field="Scale" /></Sub>
+    <Sub sig="DALC" optional="true" field="DirectionalAmbientLightingColors.Night" at="cursor"><Color field="DirectionalXPlus" /><Color field="DirectionalXMinus" /><Color field="DirectionalYPlus" /><Color field="DirectionalYMinus" /><Color field="DirectionalZPlus" /><Color field="DirectionalZMinus" /><Color field="Specular" /><F32 field="Scale" /></Sub>
+    <Sub sig="DALC" optional="true" field="DirectionalAmbientLightingColors.EarlySunrise" at="cursor"><Color field="DirectionalXPlus" /><Color field="DirectionalXMinus" /><Color field="DirectionalYPlus" /><Color field="DirectionalYMinus" /><Color field="DirectionalZPlus" /><Color field="DirectionalZMinus" /><Color field="Specular" /><F32 field="Scale" /></Sub>
+    <Sub sig="DALC" optional="true" field="DirectionalAmbientLightingColors.LateSunrise" at="cursor"><Color field="DirectionalXPlus" /><Color field="DirectionalXMinus" /><Color field="DirectionalYPlus" /><Color field="DirectionalYMinus" /><Color field="DirectionalZPlus" /><Color field="DirectionalZMinus" /><Color field="Specular" /><F32 field="Scale" /></Sub>
+    <Sub sig="DALC" optional="true" field="DirectionalAmbientLightingColors.EarlySunset" at="cursor"><Color field="DirectionalXPlus" /><Color field="DirectionalXMinus" /><Color field="DirectionalYPlus" /><Color field="DirectionalYMinus" /><Color field="DirectionalZPlus" /><Color field="DirectionalZMinus" /><Color field="Specular" /><F32 field="Scale" /></Sub>
+    <Sub sig="DALC" optional="true" field="DirectionalAmbientLightingColors.LateSunset" at="cursor"><Color field="DirectionalXPlus" /><Color field="DirectionalXMinus" /><Color field="DirectionalYPlus" /><Color field="DirectionalYMinus" /><Color field="DirectionalZPlus" /><Color field="DirectionalZMinus" /><Color field="Specular" /><F32 field="Scale" /></Sub>
+  </Record>
+  <!-- SNDR (Records/Major Records/SoundDescriptor.cs): CNAM's uint32 picks the class of Data (FillBinaryDataCustom:
+       0x1EEF540A standard, 0x54651A43 compound, 0xED157AE3 auto weapon; another Mutagen refuses: no Case); BNAM is read
+       by that class's generated reader (FillBinaryDataParseCustom): a standard's frequency shift and variance, priority,
+       variance and its static attenuation (a uint16 of hundredths), an auto weapon's base descriptor. A compound's BNAM
+       has no Case: Mutagen reads nothing of it. Both subrecords are given field="Data" (not an Object holding them, whose
+       fields a value walk doesn't take from the layout). -->
+  <Record sig="SNDR" object="SoundDescriptor">
+    <Sub sig="CNAM" field="Data">
+      <U32 name="descriptorType" />
+      <Switch on="descriptorType">
+        <Case value="519001098" type="SoundDescriptorStandardData" />
+        <Case value="1415912003" type="SoundDescriptorCompoundData" />
+        <Case value="3977607907" type="SoundDescriptorAutoweaponData" />
+      </Switch>
+    </Sub>
+    <Sub sig="BNAM" optional="true" field="Data">
+      <Switch on="descriptorType">
+        <Case value="519001098">
+          <I8 field="PercentFrequencyShift" />
+          <I8 field="PercentFrequencyVariance" />
+          <U8 field="Priority" />
+          <U8 field="Variance" />
+          <U16 field="StaticAttenuation" encoding="div:100" />
+        </Case>
+        <Case value="3977607907"><FormID field="BaseDescriptor" /></Case>
+      </Switch>
+    </Sub>
+  </Record>
+
+  <!-- STAT MNAM (Records/Major Records/Static.cs, FillBinaryDistantLodParsingCustom): up to four distant LODs of 260
+       bytes each, the mesh's path cut at its zero. -->
+  <Record sig="STAT" object="Static">
+    <Sub sig="MNAM" optional="true">
+      <Repeat count="end" field="DistantLods"><ZString field="Mesh" length="260" /></Repeat>
+    </Sub>
+  </Record>
+  <!-- A location target and radius (Records/Common Subrecords/LocationTargetRadius.cs, GetLocationTarget): an int32 picks
+       the class of Target (0 near a reference, 1 in a cell, 4 an object ID: a FormID each; 5 an object type: an int32;
+       6 a linked reference: a keyword; any other a LocationFallback that keeps the number and an int32), then the radius
+       and, when bytes are left (the record xml's Break), the collection index. -->
+  <Define name="LocationTargetRadius">
+    <Object field="Target">
+      <I32 name="locationType" />
+      <Switch on="locationType">
+        <Case value="0" type="LocationTarget"><FormID field="Link" /></Case>
+        <Case value="1" type="LocationCell"><FormID field="Link" /></Case>
+        <Case value="4" type="LocationObjectId"><FormID field="Link" /></Case>
+        <Case value="5" type="LocationObjectType"><I32 field="Type" /></Case>
+        <Case value="6" type="LocationKeyword"><FormID field="Link" /></Case>
+        <Default type="LocationFallback"><Const field="Type" value="$locationType" /><I32 field="Data" /></Default>
+      </Switch>
+    </Object>
+    <U32 field="Radius" />
+    <IfMore><U32 field="CollectionIndex" /></IfMore>
+  </Define>
+  <!-- FACT PLVD: the vendor's location (LocationTargetRadius above) -->
+  <Record sig="FACT" object="Faction">
+    <Sub sig="PLVD" optional="true" field="VendorLocation"><Use name="LocationTargetRadius" /></Sub>
+  </Record>
+  <!-- REGN (Records/Major Records/Region.cs, RegionData.cs): each RDAT starts a data block; its uint32 picks the block
+       (2 objects, 3 weather, 4 map, 5 land, 6 grasses, 7 sounds; 8, an imposter, Mutagen refuses: no Case), then the
+       block's flags (a byte), priority (a byte) and two bytes passed over (RegionDataBinaryCreateTranslation.
+       FillBinaryHeaderLogicCustom); the block's generated reader reads on from the RDAT (its icons ICON, MICO; RDOT,
+       RDWT, RDMP, RDGS, or RDMO and RDSA; RLDM and ANAM). FillBinaryRegionAreaLogicCustom, ParseRegionData. -->
+  <Record sig="REGN" object="Region">
+    <Segments start="RDAT">
+      <Sub sig="RDAT">
+        <U32 name="type" />
+        <Switch on="type">
+          <Case value="2"><Object field="Objects"><Use name="RegionDataHeader" /></Object></Case>
+          <Case value="3"><Object field="Weather"><Use name="RegionDataHeader" /></Object></Case>
+          <Case value="4"><Object field="Map"><Use name="RegionDataHeader" /></Object></Case>
+          <Case value="5"><Object field="Land"><Use name="RegionDataHeader" /></Object></Case>
+          <Case value="6"><Object field="Grasses"><Use name="RegionDataHeader" /></Object></Case>
+          <Case value="7"><Object field="Sounds"><Use name="RegionDataHeader" /></Object></Case>
+        </Switch>
+      </Sub>
+      <Switch on="type">
+        <Case value="2"><Object field="Objects" reader="generated"><Generated sigs="RDOT,ICON,MICO,RLDM,ANAM" /></Object></Case>
+        <Case value="3"><Object field="Weather" reader="generated"><Generated sigs="RDWT,ICON,MICO,RLDM,ANAM" /></Object></Case>
+        <Case value="4"><Object field="Map" reader="generated"><Generated sigs="RDMP,ICON,MICO,RLDM,ANAM" /></Object></Case>
+        <Case value="5"><Object field="Land" reader="generated"><Generated sigs="ICON,MICO,RLDM,ANAM" /></Object></Case>
+        <Case value="6"><Object field="Grasses" reader="generated"><Generated sigs="RDGS,ICON,MICO,RLDM,ANAM" /></Object></Case>
+        <Case value="7"><Object field="Sounds" reader="generated"><Generated sigs="RDMO,RDSA,ICON,MICO,RLDM,ANAM" /></Object></Case>
+      </Switch>
+    </Segments>
+  </Record>
+  <!-- A region data block's header after its type (RegionData's FillBinaryHeaderLogicCustom) -->
+  <Define name="RegionDataHeader">
+    <U8 field="Flags" />
+    <U8 field="Priority" />
+    <Bytes length="2" why="passed over by Mutagen" />
+  </Define>
+  <!-- NVNM, a navigation mesh's geometry, on any record that has one (NAVM; ACTI, DOOR, FURN, MSTT, STAT, TERM keep
+       one too). NavmeshGeometry's generated reader (NavmeshGeometry.xml) with the hand-written GetBinaryParent (Records/
+       Common Subrecords/NavmeshGeometry.cs): the version and CRC; the parent: a FormID, null making a CellNavmeshParent
+       (that null FormID is UnusedWorldspaceParent, then the cell), else a WorldspaceNavmeshParent (the worldspace, then
+       its grid coordinates X, Y); seven lists, each a uint32 count and its items (vertices, triangles of 21 bytes, edge
+       links, door triangles, cover, cover-triangle maps, waypoints); the grid's size, max distance, min and max; then
+       GridArrays, int16 cells to the subrecord's end. -->
+  <AnyRecord sig="NVNM">
+    <Sub sig="NVNM" field="NavmeshGeometry">
+      <U32 field="NavmeshVersion" />
+      <U32 field="CrcHash" />
+      <Object field="Parent">
+        <Peek offset="0" type="FormID" name="parentWorld" />
+        <Switch on="parentWorld">
+          <Case value="0" type="CellNavmeshParent">
+            <FormID field="UnusedWorldspaceParent" />
+            <FormID field="Parent" />
+          </Case>
+          <Default type="WorldspaceNavmeshParent">
+            <FormID field="Parent" />
+            <Object field="Coordinates"><I16 field="X" /><I16 field="Y" /></Object>
+          </Default>
+        </Switch>
+      </Object>
+      <U32 name="vertices" />
+      <Repeat count="$vertices" field="Vertices"><P3F32 field="." /></Repeat>
+      <U32 name="triangles" />
+      <Repeat count="$triangles" field="Triangles">
+        <P3I16 field="Vertices" />
+        <I16 field="EdgeLink_0_1" />
+        <I16 field="EdgeLink_1_2" />
+        <I16 field="EdgeLink_2_0" />
+        <F32 field="Height" />
+        <U8 field="Unknown" />
+        <U16 field="Flags" />
+        <U16 field="CoverFlags" />
+      </Repeat>
+      <U32 name="edgeLinks" />
+      <Repeat count="$edgeLinks" field="EdgeLinks">
+        <I32 field="Unknown" />
+        <FormID field="Mesh" />
+        <I16 field="TriangleIndex" />
+        <I8 field="Unknown2" />
+      </Repeat>
+      <U32 name="doorTriangles" />
+      <Repeat count="$doorTriangles" field="DoorTriangles">
+        <I16 field="TriangleBeforeDoor" />
+        <I32 field="Unknown" />
+        <FormID field="Door" />
+      </Repeat>
+      <U32 name="cover" />
+      <Repeat count="$cover" field="Cover">
+        <U16 field="Vertex1" />
+        <U16 field="Vertex2" />
+        <U32 field="Data" />
+      </Repeat>
+      <U32 name="coverTriangleMappings" />
+      <Repeat count="$coverTriangleMappings" field="CoverTriangleMappings">
+        <U16 field="Cover" />
+        <U16 field="Triangle" />
+      </Repeat>
+      <U32 name="waypoints" />
+      <Repeat count="$waypoints" field="Waypoints">
+        <P3F32 field="Location" />
+        <I16 field="TriangleIndex" />
+        <I32 field="Unknown" />
+      </Repeat>
+      <U32 field="GridSize" />
+      <Object field="GridMaxDistance"><F32 field="X" /><F32 field="Y" /></Object>
+      <P3F32 field="GridMin" />
+      <P3F32 field="GridMax" />
+      <Object field="GridArrays">
+        <Repeat count="end" field="GridCell"><I16 field="." /></Repeat>
+      </Object>
+    </Sub>
+  </AnyRecord>
+  <!-- Topics of a patrol: one PDTO each, an int32 that picks the class (0 a topic, 1 a subtype), then its FormID or its
+       4 characters. ATopicReferenceBinaryCreateTranslation.Factory (Records/Common Subrecords/ATopicReference.cs). -->
+  <Define name="Topics">
+    <SubRepeat sig="PDTO" field="Topics" at="cursor">
+      <I32 name="topicType" />
+      <Switch on="topicType">
+        <Case value="0" type="TopicReference"><FormID field="Reference" /></Case>
+        <Case value="1" type="TopicReferenceSubtype"><I32 field="Subtype.TypeInt" /></Case>
+      </Switch>
+    </SubRepeat>
+  </Define>
+  <!-- A placed object's or NPC's patrol (Records/Common Subrecords/Patrol.cs, Patrol.xml): XPRD, then XPPA (an empty
+       marker, FillBinaryPatrolScriptMarkerCustom), INAM, then its topics (FillBinaryTopicsCustom), then TNAM, the topic,
+       when it follows the topics (a map marker's TNAM is another object's, so only right after them: at="cursor"). -->
+  <Define name="Patrol">
+    <Object field="Patrol" optional="true">
+      <Sub sig="XPRD"><F32 field="IdleTime" /></Sub>
+      <Sub sig="XPPA" optional="true" />
+      <Generated sigs="INAM" />
+      <Use name="Topics" />
+      <Sub sig="TNAM" optional="true" at="cursor"><FormID field="Topic" /></Sub>
+    </Object>
+  </Define>
+  <!-- REFR (Records/Major Records/PlacedObject.cs, FillBinaryBoundDataCustom): XRMR (4 bytes: two Mutagen passes over,
+       then Unknown, an int16), then LNAM (the lighting template), INAM (the image space) and XLRM (each a linked room)
+       while one of them follows. Laid out in that order, each where the walk stands; a record that has them in another
+       order has one the layout didn't read, and goes to Mutagen. Then the patrol. -->
+  <Record sig="REFR" object="PlacedObject">
+    <Sub sig="XRMR" optional="true">
+      <Bytes length="2" why="the linked rooms' count and flags, which Mutagen passes over" />
+      <I16 field="Unknown" />
+    </Sub>
+    <Sub sig="LNAM" optional="true" at="cursor"><FormID field="LightingTemplate" /></Sub>
+    <Sub sig="INAM" optional="true" at="cursor"><FormID field="ImageSpace" /></Sub>
+    <SubRepeat sig="XLRM" field="LinkedRooms" at="cursor"><FormID field="FormKey" /></SubRepeat>
+    <Use name="Patrol" />
+  </Record>
+  <Record sig="ACHR" object="PlacedNpc"><Use name="Patrol" /></Record>
+  <!-- NOTE (Records/Major Records/Holotape.cs): DNAM's byte picks the class of Data (FillBinaryTypeParseCustom: 0 a
+       sound, 1 a voice, 2 a program, 3 a terminal; another Mutagen refuses: no Case); then SNAM is the sound's sound,
+       the voice's scene or the terminal's terminal, and PNAM the program's file, the whole subrecord to its zero; the
+       other one of the two Mutagen passes over (FillBinaryDataParseCustom). -->
+  <Record sig="NOTE" object="Holotape">
+    <Sub sig="DNAM" field="Data">
+      <U8 name="holotapeType" />
+      <Switch on="holotapeType">
+        <Case value="0" type="HolotapeSound" />
+        <Case value="1" type="HolotapeVoice" />
+        <Case value="2" type="HolotapeProgram" />
+        <Case value="3" type="HolotapeTerminal" />
+      </Switch>
+    </Sub>
+    <Sub sig="SNAM" optional="true" field="Data">
+      <Switch on="holotapeType">
+        <Case value="0"><FormID field="Sound" /></Case>
+        <Case value="1"><FormID field="Scene" /></Case>
+        <Case value="2"><Bytes why="a program's SNAM, which Mutagen passes over" /></Case>
+        <Case value="3"><FormID field="Terminal" /></Case>
+      </Switch>
+    </Sub>
+    <Sub sig="PNAM" optional="true" field="Data">
+      <Switch on="holotapeType">
+        <Case value="2"><ZString field="File" /></Case>
+        <Default><Bytes why="the PNAM of a sound, voice or terminal, which Mutagen passes over" /></Default>
+      </Switch>
+    </Sub>
+  </Record>
+  <!-- MGEF DATA (Records/Major Records/MagicEffect.cs, ReadArchetype with FillBinaryAssociatedItemCustom): the
+       archetype's FormID (Association) is at 8, which Mutagen passes over and reads again from the archetype; its type
+       (an int32) at 64 and its actor value (a FormID) at 68. The type picks the class (12 light, 17 bound, 18 summon
+       creature, 25 guide, 34 peak value modifier, 35 cloak, 39 enhance weapon, 40 spawn hazard; any other a
+       MagicEffectArchetype that keeps the type). The rest is the generated reader's, in the record xml's order. -->
+  <Record sig="MGEF" object="MagicEffect">
+    <Sub sig="DATA" optional="true">
+      <U32 field="Flags" />
+      <F32 field="BaseCost" />
+      <Peek offset="56" type="U32" name="archetype" />
+      <Object field="Archetype">
+        <Switch on="archetype">
+          <Case value="12" type="MagicEffectLightArchetype"><FormID field="Association" /></Case>
+          <Case value="17" type="MagicEffectBoundArchetype"><FormID field="Association" /></Case>
+          <Case value="18" type="MagicEffectSummonCreatureArchetype"><FormID field="Association" /></Case>
+          <Case value="25" type="MagicEffectGuideArchetype"><FormID field="Association" /></Case>
+          <Case value="34" type="MagicEffectPeakValueModArchetype"><FormID field="Association" /></Case>
+          <Case value="35" type="MagicEffectCloakArchetype"><FormID field="Association" /></Case>
+          <Case value="39" type="MagicEffectEnhanceWeaponArchetype"><FormID field="Association" /></Case>
+          <Case value="40" type="MagicEffectSpawnHazardArchetype"><FormID field="Association" /></Case>
+          <Default type="MagicEffectArchetype"><FormID field="Association" /></Default>
+        </Switch>
+      </Object>
+      <FormID field="MagicSkill" />
+      <FormID field="ResistValue" />
+      <U16 field="CounterEffectCount" />
+      <U16 field="Unknown1" />
+      <FormID field="CastingLight" />
+      <F32 field="TaperWeight" />
+      <FormID field="HitShader" />
+      <FormID field="EnchantShader" />
+      <U32 field="MinimumSkillLevel" />
+      <U32 field="SpellmakingArea" />
+      <F32 field="SpellmakingCastingTime" />
+      <F32 field="TaperCurve" />
+      <F32 field="TaperDuration" />
+      <F32 field="SecondActorValueWeight" />
+      <Object field="Archetype">
+        <I32 name="archetypeType" />
+        <Switch on="archetypeType">
+          <Case value="12,17,18,25,34,35,39,40" />
+          <Default><Const field="Type" value="$archetypeType" /></Default>
+        </Switch>
+        <FormID field="ActorValue" />
+      </Object>
+      <FormID field="Projectile" />
+      <FormID field="Explosion" />
+      <U32 field="CastType" />
+      <U32 field="TargetType" />
+      <FormID field="SecondActorValue" />
+      <FormID field="CastingArt" />
+      <FormID field="HitEffectArt" />
+      <FormID field="ImpactData" />
+      <F32 field="SkillUsageMultiplier" />
+      <FormID field="DualCastArt" />
+      <F32 field="DualCastScale" />
+      <FormID field="EnchantArt" />
+      <FormID field="HitVisuals" />
+      <FormID field="EnchantVisuals" />
+      <FormID field="EquipAbility" />
+      <FormID field="ImageSpaceModifier" />
+      <FormID field="PerkToApply" />
+      <U32 field="CastingSoundLevel" />
+      <F32 field="ScriptEffectAIScore" />
+      <F32 field="ScriptEffectAIDelayTime" />
+    </Sub>
+  </Record>
+  <!-- CLMT TNAM (Records/Major Records/Climate.cs, GetTime): sunrise and sunset begin and end, a byte each of tens of
+       minutes (past 144 Mutagen refuses it), the volatility, then one byte of the moons (bits 7 and 6) and the phase
+       length (the rest; FillBinaryMoonAndPhaseLengthCustom), which the language has no way to split: not laid out. -->
+  <Record sig="CLMT" object="Climate">
+    <Sub sig="TNAM" optional="true">
+      <U8 field="SunriseBegin" encoding="10min" />
+      <U8 field="SunriseEnd" encoding="10min" />
+      <U8 field="SunsetBegin" encoding="10min" />
+      <U8 field="SunsetEnd" encoding="10min" />
+      <U8 field="Volatility" />
+      <U8 why="the moons (bits 7 and 6) and the phase length (the rest), not laid out" />
+    </Sub>
+  </Record>
+  <!-- AECH (Records/Major Records/AudioEffectChain.cs, FillBinaryEffectsCustom and TryCreateFromBinary): each effect is a
+       KNAM, whose uint32 picks the class (0x864804BE overdrive, 0xEF575F7F state variable filter, 0x18837B4F delay;
+       another Mutagen refuses), then the DNAM right after it, read by that class's generated reader: Enabled (a 4-byte
+       bool), then the class's fields (AudioEffectChain.xml). -->
+  <Record sig="AECH" object="AudioEffectChain">
+    <Segments start="KNAM" field="Effects">
+      <Sub sig="KNAM"><U32 name="effectType" /></Sub>
+      <Sub sig="DNAM" at="cursor">
+        <U32 field="Enabled" encoding="bool" />
+        <Switch on="effectType">
+          <Case value="2252866750" type="OverdriveAudioEffect">
+            <F32 field="InputGain" /><F32 field="OutputGain" /><F32 field="UpperThreshold" /><F32 field="LowerThreshold" />
+          </Case>
+          <Case value="4015480703" type="StateVariableFilterAudioEffect">
+            <F32 field="CenterFrequency" /><F32 field="QValue" /><U32 field="Mode" />
+          </Case>
+          <Case value="411269967" type="DelayAudioEffect">
+            <F32 field="FeedbackPercent" /><F32 field="WetMixPercent" /><U32 field="Milliseconds" />
+          </Case>
+        </Switch>
+      </Sub>
+    </Segments>
+  </Record>
+</HandReadLayouts>

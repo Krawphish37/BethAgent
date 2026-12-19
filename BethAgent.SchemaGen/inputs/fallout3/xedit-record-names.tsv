@@ -1,0 +1,97 @@
+# xEdit's record type names for Fallout 3: xEdit source, Core\wbDefinitionsFO3.pas (build\xedit_names.py)
+Sig	Name
+ACHR	Placed NPC
+ACRE	Placed Creature
+ACTI	Activator
+ADDN	Addon Node
+ALCH	Ingestible
+AMMO	Ammunition
+ANIO	Animated Object
+ARMA	Armor Addon
+ARMO	Armor
+ASPC	Acoustic Space
+AVIF	ActorValue Information
+BOOK	Book
+BPTD	Body Part Data
+CAMS	Camera Shot
+CELL	Cell
+CLAS	Class
+CLMT	Climate
+COBJ	Constructible Object
+CONT	Container
+CPTH	Camera Path
+CREA	Creature
+CSTY	Combat Style
+DEBR	Debris
+DIAL	Dialog Topic
+DOBJ	Default Object Manager
+DOOR	Door
+ECZN	Encounter Zone
+EFSH	Effect Shader
+ENCH	Object Effect
+EXPL	Explosion
+EYES	Eyes
+FACT	Faction
+FLST	FormID List
+FURN	Furniture
+GLOB	Global
+GMST	Game Setting
+GRAS	Grass
+HAIR	Hair
+HDPT	Head Part
+IDLE	Idle Animation
+IDLM	Idle Marker
+IMAD	Image Space Adapter
+IMGS	Image Space
+INFO	Dialog response
+INGR	Ingredient
+IPCT	Impact
+IPDS	Impact DataSet
+KEYM	Key
+LAND	Landscape
+LGTM	Lighting Template
+LIGH	Light
+LSCR	Load Screen
+LTEX	Landscape Texture
+LVLC	Leveled Creature
+LVLI	Leveled Item
+LVLN	Leveled NPC
+MESG	Message
+MGEF	Base Effect
+MICN	Menu Icon
+MISC	Misc. Item
+MSTT	Moveable Static
+MUSC	Music Type
+NAVI	Navmesh Info Map
+NAVM	Navmesh
+NOTE	Note
+NPC_	Non-Player Character
+PACK	Package
+PBEA	Placed Beam
+PERK	Perk
+PGRE	Placed Grenade
+PLYR	Player Reference
+PMIS	Placed Missile
+PROJ	Projectile
+PWAT	Placeable Water
+QUST	Quest
+RACE	Race
+RADS	Radiation Stage
+REFR	Placed Object
+REGN	Region
+RGDL	Ragdoll
+SCOL	Static Collection
+SCPT	Script
+SOUN	Sound
+SPEL	Actor Effect
+STAT	Static
+TACT	Talking Activator
+TERM	Terminal
+TES4	Main File Header
+TREE	Tree
+TXST	Texture Set
+VTYP	Voice Type
+WATR	Water
+WEAP	Weapon
+WRLD	Worldspace
+WTHR	Weather

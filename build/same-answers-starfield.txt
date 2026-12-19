@@ -1,0 +1,31 @@
+# Questions for build/same-answers.sh, one command line each (Starfield).
+find Eon
+find 0476C4:Starfield.esm
+find Super Shotgun --limit 10
+find --type Weapon --in Starfield.esm --limit 15
+record 0476C4:Starfield.esm
+record 0476C4:Starfield.esm --view fields
+record 0476C4:Starfield.esm --view raw
+record 0476C4:Starfield.esm --view json
+record 0476C4:Starfield.esm --view versions
+record Eon --view evidence
+describe Weapon
+describe Npc
+describe Weapon.Name
+describe Cell
+describe "Fire Rate"
+loadorder
+loadorder plugin ShatteredSpace.esm
+refs 0476C4:Starfield.esm
+compare versions 0476C4:Starfield.esm
+query Starfield.esm "SELECT EditorID, FormKey FROM Weapon ORDER BY EditorID LIMIT 12;"
+query "SELECT count(*) AS n FROM Armor;"
+query Starfield.esm "SELECT EditorID FROM Weapon WHERE EditorID LIKE 'Eon%';" --json
+saved list
+leveled --help
+scripts --help
+archive summary
+check ShatteredSpace.esm
+nosuchverb
+names Eon
+--help

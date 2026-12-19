@@ -1,0 +1,57 @@
+{"id":"find01","tool":"beth_find","params":{"query":"Eon"}}
+{"id":"find02","tool":"beth_find","params":{"query":"0476C4:Starfield.esm"}}
+{"id":"find03","tool":"beth_find","params":{"query":"000CF2","limit":100}}
+{"id":"find04","tool":"beth_find","params":{"query":"000CF2","in":"darkstar.esm"}}
+{"id":"find05","tool":"beth_find","params":{"query":"0003E6,000E82","in":"darkstar.esm"}}
+{"id":"find06","tool":"beth_find","params":{"query":"3000000 0","in":"darkstar.esm"}}
+{"id":"find07","tool":"beth_find","params":{"query":"0","in":"darkstar.esm"}}
+{"id":"find08","tool":"beth_find","params":{"query":"5E+99"}}
+{"id":"find09","tool":"beth_find","params":{"query":"QuantumHarness"}}
+{"id":"find10","tool":"beth_find","params":{"query":"DarkStar_Mk2_Helmet_Ecl*"}}
+{"id":"find11","tool":"beth_find","params":{"query":"DarkStar_Mk2_*","type":"ARMO","in":"darkstar.esm","limit":5}}
+{"id":"find12","tool":"beth_find","params":{"query":"DarkStar_Mk2_*","type":"ARMO","in":"darkstar.esm","limit":5,"cursor":"5.1d32"}}
+{"id":"find13","tool":"beth_find","params":{"query":"DarkStar_Mk2_*","type":"ARMO","in":"darkstar.esm","limit":5,"cursor":"5.0000"}}
+{"id":"find14","tool":"beth_find","params":{"type":"WEAP","in":"darkstarpatch_crimsonx.esm"}}
+{"id":"find15","tool":"beth_find","params":{"type":"ARMO","in":"darkstarpatch_crimsonx.esm","limit":3}}
+{"id":"find16","tool":"beth_find","params":{"type":"Weapn"}}
+{"id":"find17","tool":"beth_find","params":{"type":"WeaponModification","in":"kgcdoom.esm","limit":3}}
+{"id":"find18","tool":"beth_find","params":{"query":"000806:CrimsonX_Z.esm"}}
+{"id":"find19","tool":"beth_find","params":{"in":"nope.esm"}}
+{"id":"find20","tool":"beth_find","params":{"query":"000867:MissionsGalore.esm"}}
+{"id":"find21","tool":"beth_find","params":{"query":"370003E6"}}
+{"id":"find22","tool":"beth_find","params":{"query":"Bed","limit":3}}
+{"id":"find23","tool":"beth_find","params":{"type":"WEAP","limit":5}}
+{"id":"find24","tool":"beth_find","params":{"query":"kgcDoom_MQ01 SFTA03 NoSuchEditorID"}}
+{"id":"find25","tool":"beth_find","params":{"query":"000001:nope.esm"}}
+{"id":"find26","tool":"beth_find","params":{"query":"FFFFFF:Starfield.esm"}}
+{"id":"find27","tool":"beth_find","params":{}}
+{"id":"find28","tool":"beth_find","params":{"plugin":"darkstar.esm","query":"Eon"}}
+{"id":"find29","tool":"beth_find","params":{"query":"Eon","type":"KYWD"}}
+{"id":"find30","tool":"beth_find","params":{"query":"*","in":"weap_starlight.esm","limit":3}}
+{"id":"find31","tool":"beth_find","params":{"type":"REFR","in":"Starfield.esm","limit":2}}
+{"id":"find32","tool":"beth_find","params":{"query":"003A8F","type":"LVLI"}}
+{"id":"find33","tool":"beth_find","params":{"query":"0476C4:Starfield.esm","in":"darkstar.esm"}}
+{"id":"find34","tool":"beth_find","params":{"type":"KYWD","in":"darkstarpatch_*.esm","query":"*Quality*","limit":4}}
+{"id":"find35","tool":"beth_find","params":{"query":"Samson"}}
+{"id":"find36","tool":"beth_find","params":{"query":"Galaxy Handbook"}}
+{"id":"find37","tool":"beth_find","params":{"query":"New Atlantis","limit":10}}
+{"id":"find38","tool":"beth_find","params":{"query":"The Well"}}
+{"id":"find39","tool":"beth_find","params":{"query":"Everbright Commons"}}
+{"id":"find40","tool":"beth_find","params":{"query":"Akila City","limit":10}}
+{"id":"find41","tool":"beth_find","params":{"query":"Neon","type":"WRLD,CELL","limit":10}}
+{"id":"find42","tool":"beth_find","params":{"query":"NAViewport,01251C:Starfield.esm,CityNewAtlantisLodgeInt"}}
+{"id":"find43","tool":"beth_find","params":{"text":"[^\\x00-\\x7F]","from":"stored","limit":50}}
+{"id":"find44","tool":"beth_find","params":{"text":"(?i)galaxy handbook"}}
+{"id":"find45","tool":"beth_find","params":{"text":"^イーオン$","in":"Starfield.esm","type":"WEAP","language":"ja"}}
+{"id":"find46","tool":"beth_find","params":{"text":"Samson.s Art","from":"stored"}}
+{"id":"find47","tool":"beth_find","params":{"text":"[unclosed"}}
+{"id":"find48","tool":"beth_find","params":{"text":"^Fast travel","type":"GMST"}}
+{"id":"find49","tool":"beth_find","params":{"text":"^(Accept Bounty|Activate)$","type":"PERK"}}
+{"id":"find50","tool":"beth_find","params":{"text":"There.s a slate on the desk","in":"stlazarusawakened.esm"}}
+{"id":"find51","tool":"beth_find","params":{"text":"^The Lodge$","in":"Starfield.esm","world":true}}
+{"id":"find52","tool":"beth_find","params":{"query":"Eon","world":true}}
+{"id":"find53","tool":"beth_find","params":{"text":"^Starborn Services$","in":"darkstar.esm","plain":true}}
+{"id":"find54","tool":"beth_find","params":{"text":"^Quest Complete$","in":"Starfield.esm","type":"QUST","plain":true,"limit":5}}
+{"id":"find55","tool":"beth_find","params":{"text":"^Starborn Services$","in":"darkstar.esm"}}
+{"id":"find56","tool":"beth_find","params":{"text":"Quest","from":"strings","plain":true}}
+{"id":"find57","tool":"beth_find","params":{"query":"Eon","plain":true}}

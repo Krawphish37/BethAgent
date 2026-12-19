@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The service tests' own commands (J37, 2026-11-15): `__test echo|sleep|rows|lines|heavy|alloc|keep|yieldable|scratch|
+       source|fail|crash` and `__test linkscheck`. They were BethAgent\Service\TestHooks.cs, behind BETHAGENT_TEST_HOOKS=1;
+       by the user's rule no test code is in the program, so they are a test add-on. Only for test homes: build it with
+       -p:BethExtensionsDir=<test home>\extensions. It is never put in BethAgent's own extensions folder. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <BethHome>$(MSBuildThisFileDirectory)..\..\BethAgent.Pack</BethHome>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(BethHome)\BethAgent.Pack.csproj" Private="false" />
+  </ItemGroup>
+
+  <Target Name="NeedTestHome" BeforeTargets="Build" Condition="'$(BethExtensionsDir)' == ''">
+    <Error Text="Name the test home's extensions folder: -p:BethExtensionsDir=&lt;test home&gt;\extensions. These are the service tests' commands and never go into BethAgent's own extensions folder." />
+  </Target>
+
+  <Target Name="CopyToBethExtensions" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(BethExtensionsDir)" />
+  </Target>
+
+</Project>

@@ -1,0 +1,1375 @@
+# xEdit's name for each Mutagen field (Oblivion), from xEdit's own definitions (Core\wbDefinitionsTES4.pas):
+# a pair is the same bytes of the file on both sides (build\xedit_names.py). No pair was checked on records. Don't edit by hand: rerun the script.
+Sig	Subrecord	xEditPath	MutagenPath	Method	RecordsChecked	Agree	Disagree	Translation
+ACHR	NAME	\NAME - Base	Base	same subrecord	0	0	0	
+ACHR	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+ACHR	XESP	\XESP - Enable Parent	EnableParent	same subrecord	0	0	0	
+ACHR	XESP	\XESP - Enable Parent\Reference	EnableParent.Reference	same place	0	0	0	
+ACHR	FULL	\Unused\FULL - Unused	FULLFluff	same subrecord	0	0	0	
+ACHR		\Record Header\FormID	FormKey	record header	0	0	0	
+ACHR	XHRS	\XHRS - Horse	Horse	same subrecord	0	0	0	
+ACHR	DATA	\DATA - Position/Rotation	Location	same subrecord	0	0	0	
+ACHR	DATA	\DATA - Position/Rotation\Position	Location.Position	same place	0	0	0	
+ACHR	DATA	\DATA - Position/Rotation\Position\X	Location.Position.X	same place	0	0	0	
+ACHR	DATA	\DATA - Position/Rotation\Position\Y	Location.Position.Y	same place	0	0	0	
+ACHR	DATA	\DATA - Position/Rotation\Position\Z	Location.Position.Z	same place	0	0	0	
+ACHR	DATA	\DATA - Position/Rotation\Rotation	Location.Rotation	same place	0	0	0	
+ACHR	DATA	\DATA - Position/Rotation\Rotation\X	Location.Rotation.X	same place	0	0	0	
+ACHR	DATA	\DATA - Position/Rotation\Rotation\Y	Location.Rotation.Y	same place	0	0	0	
+ACHR	DATA	\DATA - Position/Rotation\Rotation\Z	Location.Rotation.Z	same place	0	0	0	
+ACHR		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+ACHR	XMRC	\XMRC - Merchant container	MerchantContainer	same subrecord	0	0	0	
+ACHR	XRGD	\Ragdoll Data\XRGD - Bones	RagdollData	same subrecord	0	0	0	
+ACHR	XSCL	\XSCL - Scale	Scale	same subrecord	0	0	0	
+ACHR		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+ACHR	XPCI	\Unused\XPCI - Unused	XPCIFluff	same subrecord	0	0	0	
+ACRE	NAME	\NAME - Base	Base	same subrecord	0	0	0	
+ACRE	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+ACRE	XESP	\XESP - Enable Parent	EnableParent	same subrecord	0	0	0	
+ACRE	XESP	\XESP - Enable Parent\Reference	EnableParent.Reference	same place	0	0	0	
+ACRE	XRNK	\Ownership\XRNK - Faction rank	FactionRank	same subrecord	0	0	0	
+ACRE		\Record Header\FormID	FormKey	record header	0	0	0	
+ACRE	XGLB	\Ownership\XGLB - Global	GlobalVariable	same subrecord	0	0	0	
+ACRE	DATA	\DATA - Position/Rotation	Location	same subrecord	0	0	0	
+ACRE	DATA	\DATA - Position/Rotation\Position	Location.Position	same place	0	0	0	
+ACRE	DATA	\DATA - Position/Rotation\Position\X	Location.Position.X	same place	0	0	0	
+ACRE	DATA	\DATA - Position/Rotation\Position\Y	Location.Position.Y	same place	0	0	0	
+ACRE	DATA	\DATA - Position/Rotation\Position\Z	Location.Position.Z	same place	0	0	0	
+ACRE	DATA	\DATA - Position/Rotation\Rotation	Location.Rotation	same place	0	0	0	
+ACRE	DATA	\DATA - Position/Rotation\Rotation\X	Location.Rotation.X	same place	0	0	0	
+ACRE	DATA	\DATA - Position/Rotation\Rotation\Y	Location.Rotation.Y	same place	0	0	0	
+ACRE	DATA	\DATA - Position/Rotation\Rotation\Z	Location.Rotation.Z	same place	0	0	0	
+ACRE		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+ACRE	XOWN	\Ownership\XOWN - Owner	Owner	same subrecord	0	0	0	
+ACRE	XRGD	\Ragdoll Data\XRGD - Bones	RagdollData	same subrecord	0	0	0	
+ACRE	XSCL	\XSCL - Scale	Scale	same subrecord	0	0	0	
+ACRE		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+ACTI	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+ACTI		\Record Header\FormID	FormKey	record header	0	0	0	
+ACTI		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+ACTI	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+ACTI	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+ACTI	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+ACTI	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+ACTI	SNAM	\SNAM - Sound	Sound	same subrecord	0	0	0	
+ACTI		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+ALCH	ENIT	\ENIT - Data	Data	same subrecord	0	0	0	
+ALCH	ENIT	\ENIT - Data\Value	Data.Value	same place	0	0	0	
+ALCH	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+ALCH		\Record Header\FormID	FormKey	record header	0	0	0	
+ALCH	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
+ALCH		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+ALCH	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+ALCH	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+ALCH	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+ALCH	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+ALCH		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+ALCH	DATA	\DATA - Weight	Weight	same subrecord	0	0	0	
+AMMO	DATA	\DATA - Data	Data	same subrecord	0	0	0	
+AMMO	DATA	\DATA - Data\Damage	Data.Damage	same place	0	0	0	
+AMMO	DATA	\DATA - Data\Speed	Data.Speed	same place	0	0	0	
+AMMO	DATA	\DATA - Data\Value	Data.Value	same place	0	0	0	
+AMMO	DATA	\DATA - Data\Weight	Data.Weight	same place	0	0	0	
+AMMO	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+AMMO		\Record Header\FormID	FormKey	record header	0	0	0	
+AMMO	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
+AMMO		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+AMMO	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+AMMO	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+AMMO	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+AMMO		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+ANIO	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+ANIO		\Record Header\FormID	FormKey	record header	0	0	0	
+ANIO	DATA	\DATA - Idle Animation	IdleAnimation	same subrecord	0	0	0	
+ANIO		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+ANIO	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+ANIO	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+ANIO		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+APPA	DATA	\DATA - Data	Data	same subrecord	0	0	0	
+APPA	DATA	\DATA - Data\Quality	Data.Quality	same place	0	0	0	
+APPA	DATA	\DATA - Data\Type	Data.Type	same place	0	0	0	Alembic=Alembic (1); Calcinator=Calcinator (1); Mortar & Pestle=MortarAndPestle (1); Retort=Retort (1)
+APPA	DATA	\DATA - Data\Value	Data.Value	same place	0	0	0	
+APPA	DATA	\DATA - Data\Weight	Data.Weight	same place	0	0	0	
+APPA	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+APPA		\Record Header\FormID	FormKey	record header	0	0	0	
+APPA	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
+APPA		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+APPA	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+APPA	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+APPA	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+APPA	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+APPA		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+ARMO	BMDT	\BMDT - Flags	ClothingFlags	same subrecord	0	0	0	
+ARMO	BMDT	\BMDT - Flags\Biped Flags	ClothingFlags.BipedFlags	same place	0	0	0	
+ARMO	BMDT	\BMDT - Flags\Biped Flags\Amulet	ClothingFlags.BipedFlags.Amulet	same bit	0	0	0	
+ARMO	BMDT	\BMDT - Flags\Biped Flags\Back Weapon	ClothingFlags.BipedFlags.BackWeapon	same bit	0	0	0	
+ARMO	BMDT	\BMDT - Flags\Biped Flags\Foot	ClothingFlags.BipedFlags.Foot	same bit	0	0	0	
+ARMO	BMDT	\BMDT - Flags\Biped Flags\Hair	ClothingFlags.BipedFlags.Hair	same bit	0	0	0	
+ARMO	BMDT	\BMDT - Flags\Biped Flags\Hand	ClothingFlags.BipedFlags.Hand	same bit	0	0	0	
+ARMO	BMDT	\BMDT - Flags\Biped Flags\Head	ClothingFlags.BipedFlags.Head	same bit	0	0	0	
+ARMO	BMDT	\BMDT - Flags\Biped Flags\Left Ring	ClothingFlags.BipedFlags.LeftRing	same bit	0	0	0	
+ARMO	BMDT	\BMDT - Flags\Biped Flags\Lower Body	ClothingFlags.BipedFlags.LowerBody	same bit	0	0	0	
+ARMO	BMDT	\BMDT - Flags\Biped Flags\Quiver	ClothingFlags.BipedFlags.Quiver	same bit	0	0	0	
+ARMO	BMDT	\BMDT - Flags\Biped Flags\Right Ring	ClothingFlags.BipedFlags.RightRing	same bit	0	0	0	
+ARMO	BMDT	\BMDT - Flags\Biped Flags\Shield	ClothingFlags.BipedFlags.Shield	same bit	0	0	0	
+ARMO	BMDT	\BMDT - Flags\Biped Flags\Side Weapon	ClothingFlags.BipedFlags.SideWeapon	same bit	0	0	0	
+ARMO	BMDT	\BMDT - Flags\Biped Flags\Tail	ClothingFlags.BipedFlags.Tail	same bit	0	0	0	
+ARMO	BMDT	\BMDT - Flags\Biped Flags\Torch	ClothingFlags.BipedFlags.Torch	same bit	0	0	0	
+ARMO	BMDT	\BMDT - Flags\Biped Flags\Upper Body	ClothingFlags.BipedFlags.UpperBody	same bit	0	0	0	
+ARMO	BMDT	\BMDT - Flags\Biped Flags\Weapon	ClothingFlags.BipedFlags.Weapon	same bit	0	0	0	
+ARMO	DATA	\DATA - Data	Data	same subrecord	0	0	0	
+ARMO	DATA	\DATA - Data\Armor	Data.ArmorValue	same place	0	0	0	
+ARMO	DATA	\DATA - Data\Health	Data.Health	same place	0	0	0	
+ARMO	DATA	\DATA - Data\Value	Data.Value	same place	0	0	0	
+ARMO	DATA	\DATA - Data\Weight	Data.Weight	same place	0	0	0	
+ARMO	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+ARMO	MO3B	\Female\Biped Model\MO3B - Model Information	FemaleBipedModel.BoundRadius	same subrecord	0	0	0	
+ARMO	MOD3	\Female\Biped Model\MOD3 - Model Filename	FemaleBipedModel.File	same subrecord	0	0	0	
+ARMO	ICO2	\Female\ICO2 - Icon Image	FemaleIcon	same subrecord	0	0	0	
+ARMO	MO4B	\Female\World Model\MO4B - Model Information	FemaleWorldModel.BoundRadius	same subrecord	0	0	0	
+ARMO	MOD4	\Female\World Model\MOD4 - Model Filename	FemaleWorldModel.File	same subrecord	0	0	0	
+ARMO		\Record Header\FormID	FormKey	record header	0	0	0	
+ARMO		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+ARMO	MODB	\Male\Biped Model\MODB - Model Information	MaleBipedModel.BoundRadius	same subrecord	0	0	0	
+ARMO	MODL	\Male\Biped Model\MODL - Model Filename	MaleBipedModel.File	same subrecord	0	0	0	
+ARMO	ICON	\Male\ICON - Icon Image	MaleIcon	same subrecord	0	0	0	
+ARMO	MO2B	\Male\World Model\MO2B - Model Information	MaleWorldModel.BoundRadius	same subrecord	0	0	0	
+ARMO	MOD2	\Male\World Model\MOD2 - Model Filename	MaleWorldModel.File	same subrecord	0	0	0	
+ARMO	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+ARMO	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+ARMO		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+BOOK	DATA	\DATA - Data	Data	same subrecord	0	0	0	
+BOOK	DATA	\DATA - Data\Flags	Data.Flags	same place	0	0	0	
+BOOK	DATA	\DATA - Data\Flags\Can't be taken	Data.Flags.CantBeTaken	same bit	0	0	0	
+BOOK	DATA	\DATA - Data\Flags\Scroll	Data.Flags.Scroll	same bit	0	0	0	
+BOOK	DATA	\DATA - Data\Teaches	Data.Teaches	same place	0	0	0	Acrobatics=Acrobatics (1); Alchemy=Alchemy (1); Alteration=Alteration (1); Armorer=Armorer (1); Athletics=Athletics (1); Blade=Blade (1); Block=Block (1); Blunt=Blunt (1); Conjuration=Conjuration (1); Destruction=Destruction (1); Hand To Hand=HandToHand (1); Heavy Armor=HeavyArmor (1); Illusion=Illusion (1); Light Armor=LightArmor (1); Marksman=Marksman (1); Mercantile=Mercantile (1); Mysticism=Mysticism (1); Restoration=Restoration (1); Security=Security (1); Sneak=Sneak (1); Speechcraft=Speechraft (1)
+BOOK	DATA	\DATA - Data\Value	Data.Value	same place	0	0	0	
+BOOK	DATA	\DATA - Data\Weight	Data.Weight	same place	0	0	0	
+BOOK	DESC	\DESC - Description	Description	same subrecord	0	0	0	
+BOOK	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+BOOK		\Record Header\FormID	FormKey	record header	0	0	0	
+BOOK	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
+BOOK		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+BOOK	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+BOOK	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+BOOK	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+BOOK	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+BOOK		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+BSGN		\Record Header\FormID	FormKey	record header	0	0	0	
+BSGN	ICON	\ICON - Constellation Filename	Icon	same subrecord	0	0	0	
+BSGN		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+BSGN	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+BSGN	SPLO	\Spells\SPLO - Spell	Spells[*]	same subrecord	0	0	0	
+BSGN		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+CELL	XCCM	\XCCM - Climate	Climate	same subrecord	0	0	0	
+CELL	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+CELL	XRNK	\Ownership\XRNK - Faction rank	FactionRank	same subrecord	0	0	0	
+CELL	DATA	\DATA - Flags	Flags	same subrecord	0	0	0	
+CELL	DATA	\DATA - Flags\Behave Like Exterior	Flags.BehaveLikeExteriod	same bit	0	0	0	
+CELL	DATA	\DATA - Flags\Force Hide Land (Exterior) / Oblivion Interior (Interior)	Flags.ForceHideLand	same bit	0	0	0	
+CELL	DATA	\DATA - Flags\Hand Changed	Flags.HandChanged	same bit	0	0	0	
+CELL	DATA	\DATA - Flags\Has Water	Flags.HasWater	same bit	0	0	0	
+CELL	DATA	\DATA - Flags\Can't Travel From Here	Flags.InvertFastTravelBehavior	same bit	0	0	0	
+CELL	DATA	\DATA - Flags\Is Interior Cell	Flags.IsInteriorCell	same bit	0	0	0	
+CELL	DATA	\DATA - Flags\Public Area	Flags.PublicPlace	same bit	0	0	0	
+CELL		\Record Header\FormID	FormKey	record header	0	0	0	
+CELL	XGLB	\Ownership\XGLB - Global	GlobalVariable	same subrecord	0	0	0	
+CELL	XCLC	\XCLC - Grid	Grid	same subrecord	0	0	0	
+CELL	XCLL	\XCLL - Lighting	Lighting	same subrecord	0	0	0	
+CELL	XCLL	\XCLL - Lighting\Ambient Color	Lighting.AmbientColor	same place	0	0	0	
+CELL	XCLL	\XCLL - Lighting\Directional Color	Lighting.DirectionalColor	same place	0	0	0	
+CELL	XCLL	\XCLL - Lighting\Directional Fade	Lighting.DirectionalFade	same place	0	0	0	
+CELL	XCLL	\XCLL - Lighting\Directional Rotation XY	Lighting.DirectionalRotationXY	same place	0	0	0	
+CELL	XCLL	\XCLL - Lighting\Directional Rotation Z	Lighting.DirectionalRotationZ	same place	0	0	0	
+CELL	XCLL	\XCLL - Lighting\Fog Clip Dist	Lighting.FogClipDistance	same place	0	0	0	
+CELL	XCLL	\XCLL - Lighting\Fog Color	Lighting.FogColor	same place	0	0	0	
+CELL	XCLL	\XCLL - Lighting\Fog Far	Lighting.FogFar	same place	0	0	0	
+CELL	XCLL	\XCLL - Lighting\Fog Near	Lighting.FogNear	same place	0	0	0	
+CELL		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+CELL	XCMT	\XCMT - Music	MusicType	same subrecord	0	0	0	
+CELL	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+CELL	XOWN	\Ownership\XOWN - Owner	Owner	same subrecord	0	0	0	
+CELL	XCLR	\XCLR - Regions\Region	Regions[*]	same subrecord	0	0	0	
+CELL		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+CELL	XCWT	\XCWT - Water	Water	same subrecord	0	0	0	
+CELL	XCLW	\XCLW - Water Height	WaterHeight	same subrecord	0	0	0	
+CLAS	DATA	\DATA - Data	Data	same subrecord	0	0	0	
+CLAS	DATA	\DATA - Data\Buys/Sells and Services	Data.ClassServices	same place	0	0	0	
+CLAS	DATA	\DATA - Data\Flags	Data.Flags	same place	0	0	0	
+CLAS	DATA	\DATA - Data\Flags\Guard	Data.Flags.Guard	same bit	0	0	0	
+CLAS	DATA	\DATA - Data\Flags\Playable	Data.Flags.Playable	same bit	0	0	0	
+CLAS	DATA	\DATA - Data\Primary Attributes	Data.PrimaryAttributes	same place	0	0	0	
+CLAS	DATA	\DATA - Data\Major Skills	Data.SecondaryAttributes	same place	0	0	0	
+CLAS	DATA	\DATA - Data\Specialization	Data.Specialization	same place	0	0	0	Combat=Combat (1); Magic=Magic (1); Stealth=Stealth (1)
+CLAS	DATA	\DATA - Data\Maximum training level	Data.Training.MaximumTrainingLevel	same place	0	0	0	
+CLAS	DATA	\DATA - Data\Teaches	Data.Training.TrainedSkill	same place	0	0	0	Acrobatics=Acrobatics (1); Alchemy=Alchemy (1); Alteration=Alteration (1); Armorer=Armorer (1); Athletics=Athletics (1); Blade=Blade (1); Block=Block (1); Blunt=Blunt (1); Conjuration=Conjuration (1); Destruction=Destruction (1); Hand To Hand=HandToHand (1); Heavy Armor=HeavyArmor (1); Illusion=Illusion (1); Light Armor=LightArmor (1); Marksman=Marksman (1); Mercantile=Mercantile (1); Mysticism=Mysticism (1); Restoration=Restoration (1); Security=Security (1); Sneak=Sneak (1); Speechcraft=Speechraft (1)
+CLAS	DATA	\DATA - Data\Unused	Data.Training.Unknown	same place	0	0	0	
+CLAS		\Record Header\FormID	FormKey	record header	0	0	0	
+CLAS	ICON	\ICON - Image Filename	Icon	same subrecord	0	0	0	
+CLAS		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+CLAS	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+CLAS		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+CLMT	TNAM	\TNAM - Timing	Data	same subrecord	0	0	0	
+CLMT	TNAM	\TNAM - Timing\Sunrise\Begin	Data.SunriseBegin	same place	0	0	0	
+CLMT	TNAM	\TNAM - Timing\Sunrise\End	Data.SunriseEnd	same place	0	0	0	
+CLMT	TNAM	\TNAM - Timing\Sunset\Begin	Data.SunsetBegin	same place	0	0	0	
+CLMT	TNAM	\TNAM - Timing\Sunset\End	Data.SunsetEnd	same place	0	0	0	
+CLMT	TNAM	\TNAM - Timing\Volatility	Data.Volatility	same place	0	0	0	
+CLMT		\Record Header\FormID	FormKey	record header	0	0	0	
+CLMT		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+CLMT	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+CLMT	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+CLMT	GNAM	\GNAM - Sun Glare Texture	SunGlareTexture	same subrecord	0	0	0	
+CLMT	FNAM	\FNAM - Sun Texture	SunTexture	same subrecord	0	0	0	
+CLMT		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+CLMT	WLST	\WLST - Weather Types	Weathers	same subrecord	0	0	0	
+CLMT	WLST	\WLST - Weather Types\Weather Type	Weathers[*]	same subrecord	0	0	0	
+CLMT	WLST	\WLST - Weather Types\Weather Type\Chance	Weathers[*].Chance	same place	0	0	0	
+CLMT	WLST	\WLST - Weather Types\Weather Type\Weather	Weathers[*].Weather	same place	0	0	0	
+CLOT	BMDT	\BMDT - Flags	ClothingFlags	same subrecord	0	0	0	
+CLOT	BMDT	\BMDT - Flags\Biped Flags	ClothingFlags.BipedFlags	same place	0	0	0	
+CLOT	BMDT	\BMDT - Flags\Biped Flags\Amulet	ClothingFlags.BipedFlags.Amulet	same bit	0	0	0	
+CLOT	BMDT	\BMDT - Flags\Biped Flags\Back Weapon	ClothingFlags.BipedFlags.BackWeapon	same bit	0	0	0	
+CLOT	BMDT	\BMDT - Flags\Biped Flags\Foot	ClothingFlags.BipedFlags.Foot	same bit	0	0	0	
+CLOT	BMDT	\BMDT - Flags\Biped Flags\Hair	ClothingFlags.BipedFlags.Hair	same bit	0	0	0	
+CLOT	BMDT	\BMDT - Flags\Biped Flags\Hand	ClothingFlags.BipedFlags.Hand	same bit	0	0	0	
+CLOT	BMDT	\BMDT - Flags\Biped Flags\Head	ClothingFlags.BipedFlags.Head	same bit	0	0	0	
+CLOT	BMDT	\BMDT - Flags\Biped Flags\Left Ring	ClothingFlags.BipedFlags.LeftRing	same bit	0	0	0	
+CLOT	BMDT	\BMDT - Flags\Biped Flags\Lower Body	ClothingFlags.BipedFlags.LowerBody	same bit	0	0	0	
+CLOT	BMDT	\BMDT - Flags\Biped Flags\Quiver	ClothingFlags.BipedFlags.Quiver	same bit	0	0	0	
+CLOT	BMDT	\BMDT - Flags\Biped Flags\Right Ring	ClothingFlags.BipedFlags.RightRing	same bit	0	0	0	
+CLOT	BMDT	\BMDT - Flags\Biped Flags\Shield	ClothingFlags.BipedFlags.Shield	same bit	0	0	0	
+CLOT	BMDT	\BMDT - Flags\Biped Flags\Side Weapon	ClothingFlags.BipedFlags.SideWeapon	same bit	0	0	0	
+CLOT	BMDT	\BMDT - Flags\Biped Flags\Tail	ClothingFlags.BipedFlags.Tail	same bit	0	0	0	
+CLOT	BMDT	\BMDT - Flags\Biped Flags\Torch	ClothingFlags.BipedFlags.Torch	same bit	0	0	0	
+CLOT	BMDT	\BMDT - Flags\Biped Flags\Upper Body	ClothingFlags.BipedFlags.UpperBody	same bit	0	0	0	
+CLOT	BMDT	\BMDT - Flags\Biped Flags\Weapon	ClothingFlags.BipedFlags.Weapon	same bit	0	0	0	
+CLOT	DATA	\DATA - Data	Data	same subrecord	0	0	0	
+CLOT	DATA	\DATA - Data\Value	Data.Value	same place	0	0	0	
+CLOT	DATA	\DATA - Data\Weight	Data.Weight	same place	0	0	0	
+CLOT	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+CLOT	MO3B	\Female\Biped Model\MO3B - Model Information	FemaleBipedModel.BoundRadius	same subrecord	0	0	0	
+CLOT	MOD3	\Female\Biped Model\MOD3 - Model Filename	FemaleBipedModel.File	same subrecord	0	0	0	
+CLOT	ICO2	\Female\ICO2 - Icon Image	FemaleIcon	same subrecord	0	0	0	
+CLOT	MO4B	\Female\World Model\MO4B - Model Information	FemaleWorldModel.BoundRadius	same subrecord	0	0	0	
+CLOT	MOD4	\Female\World Model\MOD4 - Model Filename	FemaleWorldModel.File	same subrecord	0	0	0	
+CLOT		\Record Header\FormID	FormKey	record header	0	0	0	
+CLOT		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+CLOT	MODB	\Male\Biped Model\MODB - Model Information	MaleBipedModel.BoundRadius	same subrecord	0	0	0	
+CLOT	MODL	\Male\Biped Model\MODL - Model Filename	MaleBipedModel.File	same subrecord	0	0	0	
+CLOT	ICON	\Male\ICON - Icon Image	MaleIcon	same subrecord	0	0	0	
+CLOT	MO2B	\Male\World Model\MO2B - Model Information	MaleWorldModel.BoundRadius	same subrecord	0	0	0	
+CLOT	MOD2	\Male\World Model\MOD2 - Model Filename	MaleWorldModel.File	same subrecord	0	0	0	
+CLOT	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+CLOT	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+CLOT		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+CONT	QNAM	\QNAM - Close Sound	CloseSound	same subrecord	0	0	0	
+CONT	DATA	\DATA - Data	Data	same subrecord	0	0	0	
+CONT	DATA	\DATA - Data\Flags	Data.Flags	same place	0	0	0	
+CONT	DATA	\DATA - Data\Flags\Respawns	Data.Flags.Respawns	same bit	0	0	0	
+CONT	DATA	\DATA - Data\Weight	Data.Weight	same place	0	0	0	
+CONT	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+CONT		\Record Header\FormID	FormKey	record header	0	0	0	
+CONT	CNTO	\Items\CNTO - Item	Items[*]	same subrecord	0	0	0	
+CONT	CNTO	\Items\CNTO - Item\Count	Items[*].Count	same place	0	0	0	
+CONT	CNTO	\Items\CNTO - Item\Item	Items[*].Item	same place	0	0	0	
+CONT		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+CONT	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+CONT	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+CONT	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+CONT	SNAM	\SNAM - Open Sound	OpenSound	same subrecord	0	0	0	
+CONT	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+CONT		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+CREA	AIDT	\AIDT - AI Data	AIData	same subrecord	0	0	0	
+CREA	AIDT	\AIDT - AI Data\Aggression	AIData.Aggression	same place	0	0	0	
+CREA	AIDT	\AIDT - AI Data\Buys/Sells and Services	AIData.BuySellServices	same place	0	0	0	
+CREA	AIDT	\AIDT - AI Data\Confidence	AIData.Confidence	same place	0	0	0	
+CREA	AIDT	\AIDT - AI Data\Energy Level	AIData.EnergyLevel	same place	0	0	0	
+CREA	AIDT	\AIDT - AI Data\Maximum training level	AIData.MaximumTrainingLevel	same place	0	0	0	
+CREA	AIDT	\AIDT - AI Data\Responsibility	AIData.Responsibility	same place	0	0	0	
+CREA	AIDT	\AIDT - AI Data\Teaches	AIData.Teaches	same place	0	0	0	Acrobatics=Acrobatics (1); Alchemy=Alchemy (1); Alteration=Alteration (1); Armorer=Armorer (1); Athletics=Athletics (1); Blade=Blade (1); Block=Block (1); Blunt=Blunt (1); Conjuration=Conjuration (1); Destruction=Destruction (1); Hand To Hand=HandToHand (1); Heavy Armor=HeavyArmor (1); Illusion=Illusion (1); Light Armor=LightArmor (1); Marksman=Marksman (1); Mercantile=Mercantile (1); Mysticism=Mysticism (1); Restoration=Restoration (1); Security=Security (1); Sneak=Sneak (1); Speechcraft=Speechraft (1)
+CREA	PKID	\AI Packages\PKID - AI Package	AIPackages[*]	same subrecord	0	0	0	
+CREA	KFFZ	\KFFZ - Animations	Animations[*]	same subrecord	0	0	0	
+CREA	RNAM	\RNAM - Attack reach	AttackReach	same subrecord	0	0	0	
+CREA	BNAM	\BNAM - Base Scale	BaseScale	same subrecord	0	0	0	
+CREA	NAM1	\NAM1 - Blood Decal	BloodDecal	same subrecord	0	0	0	
+CREA	NAM0	\NAM0 - Blood Spray	BloodSpray	same subrecord	0	0	0	
+CREA	ZNAM	\ZNAM - Combat Style	CombatStyle	same subrecord	0	0	0	
+CREA	ACBS	\ACBS - Configuration	Configuration	same subrecord	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Barter gold	Configuration.BarterGold	same place	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Base spell points	Configuration.BaseSpellPoints	same place	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Calc max	Configuration.CalcMax	same place	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Calc min	Configuration.CalcMin	same place	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Fatigue	Configuration.Fatigue	same place	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Flags	Configuration.Flags	same place	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Flags\Biped	Configuration.Flags.Biped	same bit	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Flags\Essential	Configuration.Flags.Essential	same bit	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Flags\Flies	Configuration.Flags.Flies	same bit	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Flags\No Blood Decal	Configuration.Flags.NoBloodDecal	same bit	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Flags\No Blood Spray	Configuration.Flags.NoBloodSpray	same bit	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Flags\No Combat in Water	Configuration.Flags.NoCombatInWater	same bit	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Flags\No Corpse Check	Configuration.Flags.NoCorpseCheck	same bit	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Flags\No Head	Configuration.Flags.NoHead	same bit	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Flags\No Left Arm	Configuration.Flags.NoLeftArm	same bit	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Flags\No Low Level Processing	Configuration.Flags.NoLowLevelProcessing	same bit	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Flags\No Right Arm	Configuration.Flags.NoRightArm	same bit	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Flags\No Shadow	Configuration.Flags.NoShadow	same bit	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Flags\PC Level Offset	Configuration.Flags.PCLevelOffset	same bit	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Flags\Respawn	Configuration.Flags.Respawn	same bit	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Flags\Swims	Configuration.Flags.Swims	same bit	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Flags\Walks	Configuration.Flags.Walks	same bit	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Flags\Weapon & Shield	Configuration.Flags.WeaponAndShield	same bit	0	0	0	
+CREA	ACBS	\ACBS - Configuration\Level (offset)	Configuration.LevelOffset	same place	0	0	0	
+CREA	DATA	\DATA - Creature Data	Data	same subrecord	0	0	0	
+CREA	DATA	\DATA - Creature Data\Agility	Data.Agility	same place	0	0	0	
+CREA	DATA	\DATA - Creature Data\Attack Damage	Data.AttackDamage	same place	0	0	0	
+CREA	DATA	\DATA - Creature Data\Combat Skill	Data.CombatSkill	same place	0	0	0	
+CREA	DATA	\DATA - Creature Data\Endurance	Data.Endurance	same place	0	0	0	
+CREA	DATA	\DATA - Creature Data\Intelligence	Data.Intelligence	same place	0	0	0	
+CREA	DATA	\DATA - Creature Data\Luck	Data.Luck	same place	0	0	0	
+CREA	DATA	\DATA - Creature Data\Magic Skill	Data.MagicSkill	same place	0	0	0	
+CREA	DATA	\DATA - Creature Data\Personality	Data.Personality	same place	0	0	0	
+CREA	DATA	\DATA - Creature Data\Speed	Data.Speed	same place	0	0	0	
+CREA	DATA	\DATA - Creature Data\Stealth Skill	Data.StealthSkill	same place	0	0	0	
+CREA	DATA	\DATA - Creature Data\Strength	Data.Strength	same place	0	0	0	
+CREA	DATA	\DATA - Creature Data\Type	Data.Type	same place	0	0	0	Creature=Creature (1); Daedra=Daedra (1); Giant=Giant (1); Horse=Horse (1); Humanoid=Humanoid (1); Undead=Undead (1)
+CREA	DATA	\DATA - Creature Data\Willpower	Data.Willpower	same place	0	0	0	
+CREA	INAM	\INAM - Death item	DeathItem	same subrecord	0	0	0	
+CREA	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+CREA	SNAM	\Factions\SNAM - Faction	Factions[*]	same subrecord	0	0	0	
+CREA	SNAM	\Factions\SNAM - Faction\Faction	Factions[*].Faction	same place	0	0	0	
+CREA	SNAM	\Factions\SNAM - Faction\Rank	Factions[*].Rank	same place	0	0	0	
+CREA	SNAM	\Factions\SNAM - Faction\Unused	Factions[*].Unused	same place	0	0	0	
+CREA	WNAM	\WNAM - Foot Weight	FootWeight	same subrecord	0	0	0	
+CREA		\Record Header\FormID	FormKey	record header	0	0	0	
+CREA	CSCR	\CSCR - Inherits Sounds from	InheritsSoundFrom	same subrecord	0	0	0	
+CREA	CNTO	\Items\CNTO - Item	Items[*]	same subrecord	0	0	0	
+CREA	CNTO	\Items\CNTO - Item\Count	Items[*].Count	same place	0	0	0	
+CREA	CNTO	\Items\CNTO - Item\Item	Items[*].Item	same place	0	0	0	
+CREA		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+CREA	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+CREA	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+CREA	NIFZ	\NIFZ - Model List	Models[*]	same subrecord	0	0	0	
+CREA	NIFT	\NIFT - Model List Textures	NIFT	same subrecord	0	0	0	
+CREA	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+CREA	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+CREA	CSDT	\Sound Types\Sound Type\CSDT - Type	Sounds[*].SoundType	same subrecord	0	0	0	Attack=Attack (1); Aware=Aware (1); Death=Death (1); Hit=Hit (1); Idle=Idle (1); Left Back Foot=LeftBackFoot (1); Left Foot=LeftFoot (1); Right Back Foot=RightBackFoot (1); Right Foot=RightFoot (1); Weapon=Weapon (1)
+CREA	CSDC	\Sound Types\Sound Type\Sounds\Sound\CSDC - Sound Chance	Sounds[*].Sounds[*].Chance	same subrecord	0	0	0	
+CREA	CSDI	\Sound Types\Sound Type\Sounds\Sound\CSDI - Sound	Sounds[*].Sounds[*].Sound	same subrecord	0	0	0	
+CREA	SPLO	\Spells\SPLO - Spell	Spells[*]	same subrecord	0	0	0	
+CREA	TNAM	\TNAM - Turning Speed	TurningSpeed	same subrecord	0	0	0	
+CREA		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+CSTY	CSAD	\CSAD - Advanced	Advanced	same subrecord	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Attack\During Block Mult	Advanced.AttackDuringBlockMult	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Attack\Not Under Attack Mult	Advanced.AttackNotUnderAttackMult	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Attack\Skill Modifier Base	Advanced.AttackSkillModifierBase	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Attack\Skill Modifier Mult	Advanced.AttackSkillModifierMult	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Attack\While Under Attack Mult	Advanced.AttackWhileUnderAttackMult	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Block\Not Under Attack Mult	Advanced.BlockNotUnderAttackMult	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Block\Skill Modifier Base	Advanced.BlockSkillModifierBase	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Block\Skill Modifier Mult	Advanced.BlockSkillModifierMult	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Block\While Under Attack Mult	Advanced.BlockWhileUnderAttackMult	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Dodge\Back Not Under Attack Mult	Advanced.DodgeBackNotUnderAttackMult	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Dodge\Back While Under Attack Mult	Advanced.DodgeBackWhileUnderAttackMult	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Dodge Fatigue Mod Base	Advanced.DodgeFatigueModBase	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Dodge Fatigue Mod Mult	Advanced.DodgeFatigueModMult	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Dodge\Forward Not Attacking Mult	Advanced.DodgeForwardNotUnderAttackMult	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Dodge\Forward While Attacking Mult	Advanced.DodgeForwardWhileUnderAttackMult	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Dodge\Not Under Attack Mult	Advanced.DodgeNotUnderAttackMult	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Dodge\While Under Attack Mult	Advanced.DodgeWhileUnderAttackMult	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Encumbered Speed Mod Base	Advanced.EncumbSpeedModBase	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Encumbered Speed Mod Mult	Advanced.EncumbSpeedModMult	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Power Attack Fatigue Mod Base	Advanced.PowerAttackFatigueModBase	same place	0	0	0	
+CSTY	CSAD	\CSAD - Advanced\Power Attack Fatigue Mod Mult	Advanced.PowerAttackFatigueModMult	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard	Data	same subrecord	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Acrobatic Dodge % Chance	Data.AcrobaticDodgePercentChance	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Attack % Chance	Data.AttackPercentChance	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Block % Chance	Data.BlockPercentChance	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Buff standoff Distance	Data.BuffStandoffDistance	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Dodge\Back Timer Max	Data.DodgeBackTimerMax	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Dodge\Back Timer Min	Data.DodgeBackTimerMin	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Dodge\Forward Timer Max	Data.DodgeForwardTimerMax	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Dodge\Forward Timer Min	Data.DodgeForwardTimerMin	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Dodge\L/R Timer Max	Data.DodgeLeftRightTimerMax	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Dodge\L/R Timer Min	Data.DodgeLeftRightTimerMin	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Dodge % Chance	Data.DodgePercentChance	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Flags	Data.Flags	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Flags\Advanced	Data.Flags.Advanced	same bit	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Flags\Choose Attack using % Chance	Data.Flags.ChooseAttackUsingPercentChance	same bit	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Flags\Fleeing Disabled	Data.Flags.FleeingDisabled	same bit	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Flags\Ignore Allies in Area	Data.Flags.IgnoreAlliesInArea	same bit	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Flags\Melee Alert OK	Data.Flags.MeleeAlertOK	same bit	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Flags\Prefers Ranged	Data.Flags.PrefersRanged	same bit	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Flags\Rejects Yields	Data.Flags.RejectsYields	same bit	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Flags\Will Yield	Data.Flags.WillYield	same bit	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Group standoff Distance	Data.GroupStandoffDistance	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Hand-To-Hand Bonus to Attack	Data.HandToHandBonusToAttack	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Hold Timer Max	Data.HoldTimerMax	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Hold Timer Min	Data.HoldTimerMin	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Idle Timer Max	Data.IdleTimerMax	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Idle Timer Min	Data.IdleTimerMin	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Left/Right % Chance	Data.LeftRightPercentChance	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Power Attack\Back	Data.PowerAttackBack	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Power Attack\Forward	Data.PowerAttackForward	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Power Attack\Left	Data.PowerAttackLeft	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Power Attack\Normal	Data.PowerAttackNormal	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Power Attack % Chance	Data.PowerAttackPercentChance	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Power Attack\Right	Data.PowerAttackRight	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Range Mult (Max)	Data.RangeMultMax	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Range Mult (Optimal)	Data.RangeMultOptimal	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Ranged standoff Distance	Data.RangedStandoffDistance	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Recoil/Stagger Bonus to Attack	Data.RecoilStaggerBonusToAttack	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Recoil/Stagger Bonus to Power Attack	Data.RecoilStaggerBonusToPowerAttack	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Rushing Attack Distance Mult	Data.RushingAttackDistanceMult	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Rushing Attack % Chance	Data.RushingAttackPercentChance	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Switch Distance (Melee)	Data.SwitchDistanceMelee	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Switch Distance (Ranged)	Data.SwitchDistanceRanged	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Unconscious Bonus to Attack	Data.UnconsciousBonusToAttack	same place	0	0	0	
+CSTY	CSTD	\CSTD - Standard\Unconscious Bonus to Power Attack	Data.UnconsciousBonusToPowerAttack	same place	0	0	0	
+CSTY	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+CSTY		\Record Header\FormID	FormKey	record header	0	0	0	
+CSTY		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+CSTY		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+DIAL	DATA	\DATA - Type	DialogType	same subrecord	0	0	0	Combat=Combat (1); Conversation=Conversation (1); Detection=Detection (1); Miscellaneous=Miscellaneous (1); Persuasion=Persuasion (1); Service=Service (1); Topic=Topic (1)
+DIAL	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+DIAL		\Record Header\FormID	FormKey	record header	0	0	0	
+DIAL		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+DIAL	QSTI	\Associated Quests\QSTI - Associated Quest	Quests[*]	same subrecord	0	0	0	
+DIAL		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+DOOR	ANAM	\ANAM - Close Sound	CloseSound	same subrecord	0	0	0	
+DOOR	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+DOOR	FNAM	\FNAM - Flags	Flags	same subrecord	0	0	0	
+DOOR	FNAM	\FNAM - Flags\Automatic Door	Flags.AutomaticDoor	same bit	0	0	0	
+DOOR	FNAM	\FNAM - Flags\Hidden	Flags.Hidden	same bit	0	0	0	
+DOOR	FNAM	\FNAM - Flags\Minimal Use	Flags.MinimalUse	same bit	0	0	0	
+DOOR	FNAM	\FNAM - Flags\Oblivion Gate	Flags.OblivionGate	same bit	0	0	0	
+DOOR		\Record Header\FormID	FormKey	record header	0	0	0	
+DOOR	BNAM	\BNAM - Loop Sound	LoopSound	same subrecord	0	0	0	
+DOOR		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+DOOR	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+DOOR	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+DOOR	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+DOOR	SNAM	\SNAM - Open Sound	OpenSound	same subrecord	0	0	0	
+DOOR	TNAM	\Random Teleport Destinations\TNAM - Destination	RandomTeleportDestinations[*]	same subrecord	0	0	0	
+DOOR	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+DOOR		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+EFSH	DATA	\DATA - Data	Data	same subrecord	0	0	0	
+EFSH	DATA	\DATA - Data\Color Key 1 - Color	Data.ColorKey1Color	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Color Key 1 - Color Alpha	Data.ColorKey1ColorAlpha	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Color Key 1 - Color Key Time	Data.ColorKey1ColorKeyTime	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Color Key 2 - Color	Data.ColorKey2Color	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Color Key 2 - Color Alpha	Data.ColorKey2ColorAlpha	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Color Key 2 - Color Key Time	Data.ColorKey2ColorKeyTime	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Color Key 3 - Color	Data.ColorKey3Color	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Color Key 3 - Color Alpha	Data.ColorKey3ColorAlpha	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Color Key 3 - Color Key Time	Data.ColorKey3ColorKeyTime	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Edge Effect\Alpha Fade In Time	Data.EdgeEffectAlphaFadeInTime	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Edge Effect\Alpha Fade Out Time	Data.EdgeEffectAlphaFadeOutTime	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Edge Effect\Alpha Pulse Amplitude	Data.EdgeEffectAlphaPulseAmplitude	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Edge Effect\Alpha Pusle Frequence	Data.EdgeEffectAlphaPulseFrequency	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Edge Effect\Color	Data.EdgeEffectColor	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Edge Effect\Fall Off	Data.EdgeEffectFallOff	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Edge Effect - Full Alpha Ratio	Data.EdgeEffectFullAlphaRatio	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Edge Effect\Full Alpha Time	Data.EdgeEffectFullAlphaTime	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Edge Effect\Persistent Alpha Ratio	Data.EdgeEffectPersistentAlphaRatio	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Fill/Texture Effect\Alpha Fade In Time	Data.FillTextureEffectAlphaFadeInTime	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Fill/Texture Effect\Alpha Fade Out Time	Data.FillTextureEffectAlphaFadeOutTime	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Fill/Texture Effect\Alpha Pulse Amplitude	Data.FillTextureEffectAlphaPulseAmplitude	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Fill/Texture Effect\Alpha Pulse Frequency	Data.FillTextureEffectAlphaPulseFrequency	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Fill/Texture Effect\Color	Data.FillTextureEffectColor	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Fill/Texture Effect - Full Alpha Ratio	Data.FillTextureEffectFullAlphaRatio	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Fill/Texture Effect\Full Alpha Time	Data.FillTextureEffectFullAlphaTime	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Fill/Texture Effect\Persistent Alpha Ratio	Data.FillTextureEffectPersistentAlphaRatio	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Fill/Texture Effect\Texture Animation Speed (U)	Data.FillTextureEffectTextureAnimationSpeedU	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Fill/Texture Effect\Texture Animation Speed (V)	Data.FillTextureEffectTextureAnimationSpeedV	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Membrane Shader\Blend Operation	Data.MembraneShaderBlendOperation	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Membrane Shader - Dest Blend Mode	Data.MembraneShaderDestBlendMode	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Membrane Shader\Source Blend Mode	Data.MembraneShaderSourceBlendMode	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Membrane Shader\Z Test Function	Data.MembraneShaderZTestFunction	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Acceleration #1	Data.ParticleShaderAcceleration1	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Acceleration #2	Data.ParticleShaderAcceleration2	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Acceleration #3	Data.ParticleShaderAcceleration3	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Acceleration Along Normal	Data.ParticleShaderAccelerationAlongNormal	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Blend Operation	Data.ParticleShaderBlendOperation	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Dest Blend Mode	Data.ParticleShaderDestBlendMode	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Full Particle Birth Ratio	Data.ParticleShaderFullParticleBirthRatio	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Full Particle Birth Time	Data.ParticleShaderFullParticleBirthTime	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Initial Speed Along Normal	Data.ParticleShaderInitialSpeedAlongNormal	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Initial Velocity #1	Data.ParticleShaderInitialVelocity1	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Initial Velocity #2	Data.ParticleShaderInitialVelocity2	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Initial Velocity #3	Data.ParticleShaderInitialVelocity3	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Particle Birth Ramp Down Time	Data.ParticleShaderParticleBirthRampDownTime	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Particle Birth Ramp Up Time	Data.ParticleShaderParticleBirthRampUpTime	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Particle Lifetime	Data.ParticleShaderParticleLifetime	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Particle Lifetime +/-	Data.ParticleShaderParticleLifetimePlusMinus	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Persistant Particle Birth Ratio	Data.ParticleShaderPersistentParticleBirthRatio	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Scale Key 1	Data.ParticleShaderScaleKey1	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Scale Key 1 Time	Data.ParticleShaderScaleKey1Time	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Scale Key 2	Data.ParticleShaderScaleKey2	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Scale Key 2 Time	Data.ParticleShaderScaleKey2Time	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Source Blend Mode	Data.ParticleShaderSourceBlendMode	same place	0	0	0	
+EFSH	DATA	\DATA - Data\Particle Shader\Z Test Function	Data.ParticleShaderZTestFunction	same place	0	0	0	
+EFSH	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+EFSH	ICON	\ICON - Fill Texture	FillTexture	same subrecord	0	0	0	
+EFSH		\Record Header\FormID	FormKey	record header	0	0	0	
+EFSH		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+EFSH	ICO2	\ICO2 - Particle Shader Texture	ParticleShaderTexture	same subrecord	0	0	0	
+EFSH		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+ENCH	ENIT	\ENIT - Data	Data	same subrecord	0	0	0	
+ENCH	ENIT	\ENIT - Data\Charge Amount	Data.ChargeAmount	same place	0	0	0	
+ENCH	ENIT	\ENIT - Data\Enchant Cost	Data.EnchantCost	same place	0	0	0	
+ENCH	ENIT	\ENIT - Data\Type	Data.Type	same place	0	0	0	Apparel=Apparel (1); Scroll=Scroll (1); Staff=Staff (1); Weapon=Weapon (1)
+ENCH	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+ENCH	EFIT	\Effects\Effect\EFIT	Effects[*].Data	same subrecord	0	0	0	
+ENCH	EFIT	\Effects\Effect\EFIT\Actor Value	Effects[*].Data.ActorValue	same place	0	0	0	
+ENCH	EFIT	\Effects\Effect\EFIT\Area	Effects[*].Data.Area	same place	0	0	0	
+ENCH	EFIT	\Effects\Effect\EFIT\Duration	Effects[*].Data.Duration	same place	0	0	0	
+ENCH	EFIT	\Effects\Effect\EFIT\Magic Effect Name	Effects[*].Data.MagicEffect	same place	0	0	0	
+ENCH	EFIT	\Effects\Effect\EFIT\Magnitude	Effects[*].Data.Magnitude	same place	0	0	0	
+ENCH	EFIT	\Effects\Effect\EFIT\Type	Effects[*].Data.Type	same place	0	0	0	
+ENCH	EFID	\Effects\Effect\EFID - Magic Effect Name	Effects[*].EffectInitial	same subrecord	0	0	0	
+ENCH	SCIT	\Effects\Effect\Script Effect\SCIT - Script Effect Data	Effects[*].ScriptEffect.Data	same subrecord	0	0	0	
+ENCH	SCIT	\Effects\Effect\Script Effect\SCIT - Script Effect Data\Magic school	Effects[*].ScriptEffect.Data.MagicSchool	same place	0	0	0	Alteration=Alteration (1); Conjuration=Conjuration (1); Destruction=Destruction (1); Illusion=Illusion (1); Mysticism=Mysticism (1); Restoration=Restoration (1)
+ENCH	SCIT	\Effects\Effect\Script Effect\SCIT - Script Effect Data\Script effect	Effects[*].ScriptEffect.Data.Script	same place	0	0	0	
+ENCH	SCIT	\Effects\Effect\Script Effect\SCIT - Script Effect Data\Visual effect name	Effects[*].ScriptEffect.Data.VisualEffect	same place	0	0	0	
+ENCH	FULL	\Effects\Effect\Script Effect\FULL - Name	Effects[*].ScriptEffect.Name	same subrecord	0	0	0	
+ENCH		\Record Header\FormID	FormKey	record header	0	0	0	
+ENCH		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+ENCH	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+ENCH		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+EYES	DATA	\DATA - Playable	Flags	same subrecord	0	0	0	
+EYES		\Record Header\FormID	FormKey	record header	0	0	0	
+EYES	ICON	\ICON - Texture	Icon	same subrecord	0	0	0	
+EYES		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+EYES	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+EYES		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+FACT	CNAM	\CNAM - Crime Gold Multiplier	CrimeGoldMultiplier	same subrecord	0	0	0	
+FACT	DATA	\DATA - Flags	Flags	same subrecord	0	0	0	
+FACT	DATA	\DATA - Flags\Evil	Flags.Evil	same bit	0	0	0	
+FACT	DATA	\DATA - Flags\Hidden from Player	Flags.HiddenFromPlayer	same bit	0	0	0	
+FACT	DATA	\DATA - Flags\Special Combat	Flags.SpecialCombat	same bit	0	0	0	
+FACT		\Record Header\FormID	FormKey	record header	0	0	0	
+FACT		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+FACT	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+FACT	INAM	\Ranks\Rank\INAM - Insignia	Ranks[*].Insignia	same subrecord	0	0	0	
+FACT	RNAM	\Ranks\Rank\RNAM - Rank#	Ranks[*].RankNumber	same subrecord	0	0	0	
+FACT	XNAM	\Relations\XNAM - Relation	Relations[*]	same subrecord	0	0	0	
+FACT	XNAM	\Relations\XNAM - Relation\Modifier	Relations[*].Modifier	same place	0	0	0	
+FACT	XNAM	\Relations\XNAM - Relation\Faction	Relations[*].Target	same place	0	0	0	
+FACT		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+FLOR	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+FLOR		\Record Header\FormID	FormKey	record header	0	0	0	
+FLOR	PFIG	\PFIG - Ingredient	Ingredient	same subrecord	0	0	0	
+FLOR		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+FLOR	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+FLOR	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+FLOR	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+FLOR	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+FLOR	PFPC	\PFPC - Seasonal ingredient production	SeasonalIngredientProduction	same subrecord	0	0	0	
+FLOR	PFPC	\PFPC - Seasonal ingredient production\Fall	SeasonalIngredientProduction.Fall	same place	0	0	0	
+FLOR	PFPC	\PFPC - Seasonal ingredient production\Spring	SeasonalIngredientProduction.Spring	same place	0	0	0	
+FLOR	PFPC	\PFPC - Seasonal ingredient production\Summer 	SeasonalIngredientProduction.Summer	same place	0	0	0	
+FLOR	PFPC	\PFPC - Seasonal ingredient production\Winter	SeasonalIngredientProduction.Winter	same place	0	0	0	
+FLOR		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+FURN	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+FURN		\Record Header\FormID	FormKey	record header	0	0	0	
+FURN		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+FURN	MNAM	\MNAM - Marker Flags	MarkerFlags	same subrecord	0	0	0	
+FURN	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+FURN	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+FURN	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+FURN	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+FURN		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+GLOB	FLTV	\FLTV - Value	Data	same subrecord	0	0	0	
+GLOB		\Record Header\FormID	FormKey	record header	0	0	0	
+GLOB		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+GLOB	FNAM	\FNAM - Type	TypeChar	same subrecord	0	0	0	
+GLOB		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+GMST	DATA	\DATA - Value	Data	same subrecord	0	0	0	
+GMST		\Record Header\FormID	FormKey	record header	0	0	0	
+GMST		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+GMST		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+GRAS	DATA	\DATA - Data	Data	same subrecord	0	0	0	
+GRAS	DATA	\DATA - Data\Color Range	Data.ColorRange	same place	0	0	0	
+GRAS	DATA	\DATA - Data\Density	Data.Density	same place	0	0	0	
+GRAS	DATA	\DATA - Data\Unused	Data.Fluff1	same place	0	0	0	
+GRAS	DATA	\DATA - Data\Unused	Data.Fluff2	same place	0	0	0	
+GRAS	DATA	\DATA - Data\Height Range	Data.HeightRange	same place	0	0	0	
+GRAS	DATA	\DATA - Data\Max Slope	Data.MaxSlope	same place	0	0	0	
+GRAS	DATA	\DATA - Data\Min Slope	Data.MinSlope	same place	0	0	0	
+GRAS	DATA	\DATA - Data\Position Range	Data.PositionRange	same place	0	0	0	
+GRAS	DATA	\DATA - Data\Unit from water amount	Data.UnitFromWaterAmount	same place	0	0	0	
+GRAS	DATA	\DATA - Data\Unit from water type	Data.UnitFromWaterMode	same place	0	0	0	Above - At Least=AboveAtLeast (1); Above - At Most=AboveAtMost (1); Below - At Least=BelowAtLeast (1); Below - At Most=BelowAtMost (1); Either - At Least=EitherAtLeast (1); Either - At Most=EitherAtMost (1); Either - At Most Above=EitherAtMostAbove (1); Either - At Most Below=EitherAtMostBelow (1)
+GRAS	DATA	\DATA - Data\Wave Period	Data.WavePeriod	same place	0	0	0	
+GRAS	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+GRAS		\Record Header\FormID	FormKey	record header	0	0	0	
+GRAS		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+GRAS	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+GRAS	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+GRAS		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+HAIR	DATA	\DATA - Flags	Flags	same subrecord	0	0	0	
+HAIR	DATA	\DATA - Flags\Fixed	Flags.Fixed	same bit	0	0	0	
+HAIR	DATA	\DATA - Flags\Not Female	Flags.NotFemale	same bit	0	0	0	
+HAIR	DATA	\DATA - Flags\Not Male	Flags.NotMale	same bit	0	0	0	
+HAIR	DATA	\DATA - Flags\Playable	Flags.Playable	same bit	0	0	0	
+HAIR		\Record Header\FormID	FormKey	record header	0	0	0	
+HAIR	ICON	\ICON - Texture	Icon	same subrecord	0	0	0	
+HAIR		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+HAIR	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+HAIR	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+HAIR	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+HAIR		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+IDLE	ANAM	\ANAM - Animation Group Section	AnimationGroupSection	same subrecord	0	0	0	
+IDLE	CTDA	\Conditions\CTDA - Condition	Conditions[*]	same subrecord	0	0	0	
+IDLE		\Record Header\FormID	FormKey	record header	0	0	0	
+IDLE		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+IDLE	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+IDLE	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+IDLE		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+INFO	TCLT	\Choices\TCLT - Choice	Choices[*]	same subrecord	0	0	0	
+INFO	CTDA	\Conditions\CTDA - Condition	Conditions[*]	same subrecord	0	0	0	
+INFO	DATA	\DATA - Data	Data	same subrecord	0	0	0	
+INFO	DATA	\DATA - Data\Flags	Data.Flags	same place	0	0	0	
+INFO	DATA	\DATA - Data\Flags\Goodbye	Data.Flags.Goodbye	same bit	0	0	0	
+INFO	DATA	\DATA - Data\Flags\Info Refusal	Data.Flags.InfoRefusal	same bit	0	0	0	
+INFO	DATA	\DATA - Data\Flags\Random	Data.Flags.Random	same bit	0	0	0	
+INFO	DATA	\DATA - Data\Flags\Random End	Data.Flags.RandomEnd	same bit	0	0	0	
+INFO	DATA	\DATA - Data\Flags\Run for Rumors	Data.Flags.RunForRumors	same bit	0	0	0	
+INFO	DATA	\DATA - Data\Flags\Run Immediately	Data.Flags.RunImmediately	same bit	0	0	0	
+INFO	DATA	\DATA - Data\Flags\Say Once	Data.Flags.SayOnce	same bit	0	0	0	
+INFO		\Record Header\FormID	FormKey	record header	0	0	0	
+INFO	TCLF	\Link From\TCLF - Topic	LinkFrom[*]	same subrecord	0	0	0	
+INFO		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+INFO	PNAM	\PNAM - Previous Info	PreviousItem	same subrecord	0	0	0	
+INFO	QSTI	\QSTI - Quest	Quest	same subrecord	0	0	0	
+INFO	NAM2	\Responses\Response\NAM2 - Actor Notes	Responses[*].ActorNotes	same subrecord	0	0	0	
+INFO	TRDT	\Responses\Response\TRDT - Response Data	Responses[*].Data	same subrecord	0	0	0	
+INFO	TRDT	\Responses\Response\TRDT - Response Data\Emotion Type	Responses[*].Data.Emotion	same place	0	0	0	Anger=Anger (1); Disgust=Disgust (1); Fear=Fear (1); Happy=Happy (1); Neutral=Neutral (1); Sad=Sad (1); Surprise=Surprise (1)
+INFO	TRDT	\Responses\Response\TRDT - Response Data\Emotion Value	Responses[*].Data.EmotionValue	same place	0	0	0	
+INFO	TRDT	\Responses\Response\TRDT - Response Data\Response Number	Responses[*].Data.ResponseNumber	same place	0	0	0	
+INFO	TRDT	\Responses\Response\TRDT - Response Data\Unused	Responses[*].Data.Unknown	same place	0	0	0	
+INFO	TRDT	\Responses\Response\TRDT - Response Data\Unused	Responses[*].Data.Unknown2	same place	0	0	0	
+INFO	NAM1	\Responses\Response\NAM1 - Response Text	Responses[*].ResponseText	same subrecord	0	0	0	
+INFO	SCDA	\Result Script\SCDA - Compiled result script	Script.CompiledScript	same subrecord	0	0	0	
+INFO	SCHR	\Result Script\SCHR - Basic Script Data	Script.MetadataSummary	same subrecord	0	0	0	
+INFO	SCHR	\Result Script\SCHR - Basic Script Data\CompiledSize	Script.MetadataSummary.CompiledSize	same place	0	0	0	
+INFO	SCHR	\Result Script\SCHR - Basic Script Data\RefCount	Script.MetadataSummary.RefCount	same place	0	0	0	
+INFO	SCHR	\Result Script\SCHR - Basic Script Data\Type	Script.MetadataSummary.Type	same place	0	0	0	Magic Effect=MagicEffect (1); Object=Object (1); Quest=Quest (1)
+INFO	SCHR	\Result Script\SCHR - Basic Script Data\Unused	Script.MetadataSummary.Unknown	same place	0	0	0	
+INFO	SCHR	\Result Script\SCHR - Basic Script Data\VariableCount	Script.MetadataSummary.VariableCount	same place	0	0	0	
+INFO	SCHD	\Result Script\SCHD - Basic Script Data	Script.MetadataSummaryOld	same subrecord	0	0	0	
+INFO	SCTX	\Result Script\SCTX - Result script source	Script.SourceCode	same subrecord	0	0	0	
+INFO	TPIC	\TPIC - Previous Topic	Topic	same subrecord	0	0	0	
+INFO	NAME	\Add Topics\NAME - Topic	Topics[*]	same subrecord	0	0	0	
+INFO		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+INGR	ENIT	\ENIT - Data	Data	same subrecord	0	0	0	
+INGR	ENIT	\ENIT - Data\Value	Data.Value	same place	0	0	0	
+INGR	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+INGR	EFIT	\Effects\Effect\EFIT	Effects[*].Data	same subrecord	0	0	0	
+INGR	EFIT	\Effects\Effect\EFIT\Actor Value	Effects[*].Data.ActorValue	same place	0	0	0	
+INGR	EFIT	\Effects\Effect\EFIT\Area	Effects[*].Data.Area	same place	0	0	0	
+INGR	EFIT	\Effects\Effect\EFIT\Duration	Effects[*].Data.Duration	same place	0	0	0	
+INGR	EFIT	\Effects\Effect\EFIT\Magic Effect Name	Effects[*].Data.MagicEffect	same place	0	0	0	
+INGR	EFIT	\Effects\Effect\EFIT\Magnitude	Effects[*].Data.Magnitude	same place	0	0	0	
+INGR	EFIT	\Effects\Effect\EFIT\Type	Effects[*].Data.Type	same place	0	0	0	
+INGR	EFID	\Effects\Effect\EFID - Magic Effect Name	Effects[*].EffectInitial	same subrecord	0	0	0	
+INGR	SCIT	\Effects\Effect\Script Effect\SCIT - Script Effect Data	Effects[*].ScriptEffect.Data	same subrecord	0	0	0	
+INGR	SCIT	\Effects\Effect\Script Effect\SCIT - Script Effect Data\Magic school	Effects[*].ScriptEffect.Data.MagicSchool	same place	0	0	0	Alteration=Alteration (1); Conjuration=Conjuration (1); Destruction=Destruction (1); Illusion=Illusion (1); Mysticism=Mysticism (1); Restoration=Restoration (1)
+INGR	SCIT	\Effects\Effect\Script Effect\SCIT - Script Effect Data\Script effect	Effects[*].ScriptEffect.Data.Script	same place	0	0	0	
+INGR	SCIT	\Effects\Effect\Script Effect\SCIT - Script Effect Data\Visual effect name	Effects[*].ScriptEffect.Data.VisualEffect	same place	0	0	0	
+INGR	FULL	\Effects\Effect\Script Effect\FULL - Name	Effects[*].ScriptEffect.Name	same subrecord	0	0	0	
+INGR		\Record Header\FormID	FormKey	record header	0	0	0	
+INGR	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
+INGR		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+INGR	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+INGR	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+INGR	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+INGR	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+INGR		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+INGR	DATA	\DATA - Weight	Weight	same subrecord	0	0	0	
+KEYM	DATA	\DATA - Data	Data	same subrecord	0	0	0	
+KEYM	DATA	\DATA - Data\Value	Data.Value	same place	0	0	0	
+KEYM	DATA	\DATA - Data\Weight	Data.Weight	same place	0	0	0	
+KEYM	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+KEYM		\Record Header\FormID	FormKey	record header	0	0	0	
+KEYM	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
+KEYM		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+KEYM	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+KEYM	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+KEYM	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+KEYM	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+KEYM		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+LAND	DATA	\DATA - Flags	DATA	same subrecord	0	0	0	
+LAND		\Record Header\FormID	FormKey	record header	0	0	0	
+LAND	BTXT	\Layers\Base Layer\BTXT - Base Layer	Layers[*].Header	same subrecord	0	0	0	
+LAND	BTXT	\Layers\Base Layer\BTXT - Base Layer\Layer	Layers[*].Header.LayerNumber	same place	0	0	0	
+LAND	BTXT	\Layers\Base Layer\BTXT - Base Layer\Texture	Layers[*].Header.Texture	same place	0	0	0	
+LAND		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+LAND	VTEX	\VTEX - Landscape Textures\Texture	Textures[*]	same subrecord	0	0	0	
+LAND		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+LAND	VCLR	\VCLR - Vertex Colors	VertexColors	same subrecord	0	0	0	
+LAND	VHGT	\VHGT - Vertex Height Map	VertexHeightMap	same subrecord	0	0	0	
+LAND	VNML	\VNML - Vertex Normals	VertexNormals	same subrecord	0	0	0	
+LIGH	DATA	\DATA - Data	Data	same subrecord	0	0	0	
+LIGH	DATA	\DATA - Data\Color	Data.Color	same place	0	0	0	
+LIGH	DATA	\DATA - Data\FOV	Data.FOV	same place	0	0	0	
+LIGH	DATA	\DATA - Data\Falloff Exponent	Data.FalloffExponent	same place	0	0	0	
+LIGH	DATA	\DATA - Data\Flags	Data.Flags	same place	0	0	0	
+LIGH	DATA	\DATA - Data\Flags\Can be Carried	Data.Flags.CanBeCarried	same bit	0	0	0	
+LIGH	DATA	\DATA - Data\Flags\Dynamic	Data.Flags.Dynamic	same bit	0	0	0	
+LIGH	DATA	\DATA - Data\Flags\Flicker	Data.Flags.Flicker	same bit	0	0	0	
+LIGH	DATA	\DATA - Data\Flags\Flicker Slow	Data.Flags.FlickerSlow	same bit	0	0	0	
+LIGH	DATA	\DATA - Data\Flags\Negative	Data.Flags.Negative	same bit	0	0	0	
+LIGH	DATA	\DATA - Data\Flags\Off By Default	Data.Flags.OffByDefault	same bit	0	0	0	
+LIGH	DATA	\DATA - Data\Flags\Pulse	Data.Flags.Pulse	same bit	0	0	0	
+LIGH	DATA	\DATA - Data\Flags\Pulse Slow	Data.Flags.PulseSlow	same bit	0	0	0	
+LIGH	DATA	\DATA - Data\Flags\Spot Light	Data.Flags.SpotLight	same bit	0	0	0	
+LIGH	DATA	\DATA - Data\Flags\Spot Shadow	Data.Flags.SpotShadow	same bit	0	0	0	
+LIGH	DATA	\DATA - Data\Radius	Data.Radius	same place	0	0	0	
+LIGH	DATA	\DATA - Data\Time	Data.Time	same place	0	0	0	
+LIGH	DATA	\DATA - Data\Value	Data.Value	same place	0	0	0	
+LIGH	DATA	\DATA - Data\Weight	Data.Weight	same place	0	0	0	
+LIGH	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+LIGH	FNAM	\FNAM - Fade value	Fade	same subrecord	0	0	0	
+LIGH		\Record Header\FormID	FormKey	record header	0	0	0	
+LIGH	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
+LIGH		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+LIGH	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+LIGH	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+LIGH	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+LIGH	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+LIGH	SNAM	\SNAM - Sound	Sound	same subrecord	0	0	0	
+LIGH		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+LSCR	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+LSCR		\Record Header\FormID	FormKey	record header	0	0	0	
+LSCR	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
+LSCR	LNAM	\Locations\LNAM - Location	Locations[*]	same subrecord	0	0	0	
+LSCR	LNAM	\Locations\LNAM - Location\Direct	Locations[*].Direct	same place	0	0	0	
+LSCR	LNAM	\Locations\LNAM - Location\Indirect\Grid	Locations[*].GridPoint	same place	0	0	0	
+LSCR	LNAM	\Locations\LNAM - Location\Indirect\Grid\Y	Locations[*].GridPoint.X	same place	0	0	0	
+LSCR	LNAM	\Locations\LNAM - Location\Indirect\Grid\X	Locations[*].GridPoint.Y	same place	0	0	0	
+LSCR	LNAM	\Locations\LNAM - Location\Indirect\World	Locations[*].Indirect	same place	0	0	0	
+LSCR		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+LSCR		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+LTEX		\Record Header\FormID	FormKey	record header	0	0	0	
+LTEX	HNAM	\HNAM - Havok Data	Havok	same subrecord	0	0	0	
+LTEX	HNAM	\HNAM - Havok Data\Friction	Havok.Friction	same place	0	0	0	
+LTEX	HNAM	\HNAM - Havok Data\Material Type	Havok.Material	same place	0	0	0	Chain=Chain (1); Chain Stairs=ChainStairs (1); Cloth=Cloth (1); Cloth Stairs=ClothStairs (1); Dirt=Dirt (1); Dirt Stairs=DirtStairs (1); Elevator=Elevator (1); Glass=Glass (1); Glass Stairs=GlassStairs (1); Grass=Grass (1); Grass Stairs=GrassStairs (1); Heavy Metal=HeavyMetal (1); Heavy Metal Stairs=HeavyMetalStairs (1); Heavy Stone=HeavyStone (1); Heavy Stone Stairs=HeavyStoneStairs (1); Heavy Wood=HeavyWood (1); Heavy Wood Stairs=HeavyWoodStairs (1); Metal=Metal (1); Metal Stairs=MetalStairs (1); Organic=Organic (1); Organic Stairs=OrganicStairs (1); Skin=Skin (1); Skin Stairs=SkinStairs (1); Snow=Snow (1); Snow Stairs=SnowStairs (1); Stone=Stone (1); Stone Stairs=StoneStairs (1); Water=Water (1); Water Stairs=WaterStairs (1); Wood=Wood (1); Wood Stairs=WoodStairs (1)
+LTEX	HNAM	\HNAM - Havok Data\Restitution	Havok.Restitution	same place	0	0	0	
+LTEX	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
+LTEX		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+LTEX	GNAM	\Grasses\GNAM - Grass	PotentialGrass[*]	same subrecord	0	0	0	
+LTEX	SNAM	\SNAM - Texture Specular Exponent	TextureSpecularExponent	same subrecord	0	0	0	
+LTEX		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+LVLC	LVLD	\LVLD - Chance none	ChanceNone	same subrecord	0	0	0	
+LVLC	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+LVLC	LVLO	\Leveled List Entries\LVLO	Entries[*]	same subrecord	0	0	0	
+LVLC	LVLF	\LVLF - Flags	Flags	same subrecord	0	0	0	
+LVLC	LVLF	\LVLF - Flags\Calculate for each item in count	Flags.CalculateForEachItemInCount	same bit	0	0	0	
+LVLC	LVLF	\LVLF - Flags\Calculate from all levels <= player's level	Flags.CalculateFromAllLevelsLessThanPlayers	same bit	0	0	0	
+LVLC		\Record Header\FormID	FormKey	record header	0	0	0	
+LVLC		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+LVLC	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+LVLC	TNAM	\TNAM - Creature template	Template	same subrecord	0	0	0	
+LVLC		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+LVLI	LVLD	\LVLD - Chance none	ChanceNone	same subrecord	0	0	0	
+LVLI	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+LVLI	LVLO	\Leveled List Entries\LVLO	Entries[*]	same subrecord	0	0	0	
+LVLI	LVLF	\LVLF - Flags	Flags	same subrecord	0	0	0	
+LVLI	LVLF	\LVLF - Flags\Calculate for each item in count	Flags.CalculateForEachItemInCount	same bit	0	0	0	
+LVLI	LVLF	\LVLF - Flags\Calculate from all levels <= player's level	Flags.CalculateFromAllLevelsLessThanPlayers	same bit	0	0	0	
+LVLI		\Record Header\FormID	FormKey	record header	0	0	0	
+LVLI		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+LVLI		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+LVLI	DATA	\DATA - Unused	Vestigial	same subrecord	0	0	0	
+LVSP	LVLD	\LVLD - Chance none	ChanceNone	same subrecord	0	0	0	
+LVSP	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+LVSP	LVLO	\Leveled List Entries\LVLO	Entries[*]	same subrecord	0	0	0	
+LVSP	LVLF	\LVLF - Flags	Flags	same subrecord	0	0	0	
+LVSP	LVLF	\LVLF - Flags\Calculate for each item in count	Flags.CalculateForEachItemInCount	same bit	0	0	0	
+LVSP	LVLF	\LVLF - Flags\Calculate from all levels <= player's level	Flags.CalculateFromAllLevelsLessThanPlayers	same bit	0	0	0	
+LVSP	LVLF	\LVLF - Flags\Use all spells	Flags.UseAll	same bit	0	0	0	
+LVSP		\Record Header\FormID	FormKey	record header	0	0	0	
+LVSP		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+LVSP		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+MGEF	ESCE	\ESCE - Counter Effects\Counter Effect Code	CounterEffects[*]	same subrecord	0	0	0	
+MGEF	DATA	\DATA - Data	Data	same subrecord	0	0	0	
+MGEF	DATA	\DATA - Data\Base cost	Data.BaseCost	same place	0	0	0	
+MGEF	DATA	\DATA - Data\Effect Shader	Data.EffectShader	same place	0	0	0	
+MGEF	DATA	\DATA - Data\Flags	Data.Flags	same place	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\Bolt projectile type	Data.Flags.BoltProjectile	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\Detrimental	Data.Flags.Detrimental	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\Enchanting	Data.Flags.Enchanting	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\FX persist	Data.Flags.FXPersist	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\Hostile	Data.Flags.Hostile	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\Magnitude %	Data.Flags.MagnitudePercent	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\No area	Data.Flags.NoArea	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\No duration	Data.Flags.NoDuration	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\No hit effect	Data.Flags.NoHitEffect	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\No Ingredient	Data.Flags.NoIngredient	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\No magnitude	Data.Flags.NoMagnitude	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\Recover	Data.Flags.Recover	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\Self	Data.Flags.Self	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\Spellmaking	Data.Flags.Spellmaking	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\Spray projectile type (or Fog if Bolt is specified as well)	Data.Flags.SprayProjectileOrFog	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\Target	Data.Flags.Target	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\Touch	Data.Flags.Touch	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\Use actor value	Data.Flags.UseActorValue	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\Use armor	Data.Flags.UseArmor	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\Use attribute	Data.Flags.UseAttribute	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\Use creature	Data.Flags.UseCreature	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\Use skill	Data.Flags.UseSkill	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Flags\Use weapon	Data.Flags.UseWeapon	same bit	0	0	0	
+MGEF	DATA	\DATA - Data\Light	Data.Light	same place	0	0	0	
+MGEF	DATA	\DATA - Data\Magic School	Data.MagicSchool	same place	0	0	0	Alteration=Alteration (1); Conjuration=Conjuration (1); Destruction=Destruction (1); Illusion=Illusion (1); Mysticism=Mysticism (1); Restoration=Restoration (1)
+MGEF	DATA	\DATA - Data\Projectile speed	Data.ProjectileSpeed	same place	0	0	0	
+MGEF	DATA	\DATA - Data\Resist value	Data.Resistance	same place	0	0	0	Resist Disease=ResistDisease (1); Resist Fire=ResistFire (1); Resist Frost=ResistFrost (1); Resist Magic=ResistMagic (1); Resist Normal Weapons=ResistNormalWeapons (1); Resist Paralysis=ResistParalysis (1); Resist Poison=ResistPoison (1); Resist Shock=ResistShock (1)
+MGEF	DATA	\DATA - Data\Area sound	Data.SubData.AreaSound	same place	0	0	0	
+MGEF	DATA	\DATA - Data\Bolt sound	Data.SubData.BoltSound	same place	0	0	0	
+MGEF	DATA	\DATA - Data\Casting sound	Data.SubData.CastingSound	same place	0	0	0	
+MGEF	DATA	\DATA - Data\Constant Effect barter factor	Data.SubData.ConstantEffectBarterFactor	same place	0	0	0	
+MGEF	DATA	\DATA - Data\Constant Effect enchantment factor	Data.SubData.ConstantEffectEnchantmentFactor	same place	0	0	0	
+MGEF	DATA	\DATA - Data\Enchant effect	Data.SubData.EnchantEffect	same place	0	0	0	
+MGEF	DATA	\DATA - Data\Hit sound	Data.SubData.HitSound	same place	0	0	0	
+MGEF	DATA	\DATA - Data\Assoc. Item	Data.Unused	same place	0	0	0	
+MGEF	EDID	\EDID - Magic Effect Code	EditorID	same subrecord	0	0	0	
+MGEF		\Record Header\FormID	FormKey	record header	0	0	0	
+MGEF	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
+MGEF		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+MGEF	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+MGEF	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+MGEF		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+MISC	DATA	\DATA	Data	same subrecord	0	0	0	
+MISC	DATA	\DATA\?	Data.Value	same place	0	0	0	
+MISC	DATA	\DATA\?	Data.Weight	same place	0	0	0	
+MISC	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+MISC		\Record Header\FormID	FormKey	record header	0	0	0	
+MISC	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
+MISC		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+MISC	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+MISC	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+MISC	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+MISC	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+MISC		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+NPC_	AIDT	\AIDT - AI Data	AIData	same subrecord	0	0	0	
+NPC_	AIDT	\AIDT - AI Data\Aggression	AIData.Aggression	same place	0	0	0	
+NPC_	AIDT	\AIDT - AI Data\Buys/Sells and Services	AIData.BuySellServices	same place	0	0	0	
+NPC_	AIDT	\AIDT - AI Data\Confidence	AIData.Confidence	same place	0	0	0	
+NPC_	AIDT	\AIDT - AI Data\Energy Level	AIData.EnergyLevel	same place	0	0	0	
+NPC_	AIDT	\AIDT - AI Data\Maximum training level	AIData.MaximumTrainingLevel	same place	0	0	0	
+NPC_	AIDT	\AIDT - AI Data\Responsibility	AIData.Responsibility	same place	0	0	0	
+NPC_	AIDT	\AIDT - AI Data\Teaches	AIData.Teaches	same place	0	0	0	Acrobatics=Acrobatics (1); Alchemy=Alchemy (1); Alteration=Alteration (1); Armorer=Armorer (1); Athletics=Athletics (1); Blade=Blade (1); Block=Block (1); Blunt=Blunt (1); Conjuration=Conjuration (1); Destruction=Destruction (1); Hand To Hand=HandToHand (1); Heavy Armor=HeavyArmor (1); Illusion=Illusion (1); Light Armor=LightArmor (1); Marksman=Marksman (1); Mercantile=Mercantile (1); Mysticism=Mysticism (1); Restoration=Restoration (1); Security=Security (1); Sneak=Sneak (1); Speechcraft=Speechraft (1)
+NPC_	AIDT	\AIDT - AI Data\Unused	AIData.Unused	same place	0	0	0	
+NPC_	PKID	\AI Packages\PKID - AI Package	AIPackages[*]	same subrecord	0	0	0	
+NPC_	KFFZ	\KFFZ - Animations\Animation	Animations[*]	same subrecord	0	0	0	
+NPC_	CNAM	\CNAM - Class	Class	same subrecord	0	0	0	
+NPC_	ZNAM	\ZNAM - Combat Style	CombatStyle	same subrecord	0	0	0	
+NPC_	ACBS	\ACBS - Configuration	Configuration	same subrecord	0	0	0	
+NPC_	ACBS	\ACBS - Configuration\Barter gold	Configuration.BarterGold	same place	0	0	0	
+NPC_	ACBS	\ACBS - Configuration\Base spell points	Configuration.BaseSpellPoints	same place	0	0	0	
+NPC_	ACBS	\ACBS - Configuration\Calc max	Configuration.CalcMax	same place	0	0	0	
+NPC_	ACBS	\ACBS - Configuration\Calc min	Configuration.CalcMin	same place	0	0	0	
+NPC_	ACBS	\ACBS - Configuration\Fatigue	Configuration.Fatigue	same place	0	0	0	
+NPC_	ACBS	\ACBS - Configuration\Flags	Configuration.Flags	same place	0	0	0	
+NPC_	ACBS	\ACBS - Configuration\Flags\Auto-calc stats	Configuration.Flags.AutoCalcStats	same bit	0	0	0	
+NPC_	ACBS	\ACBS - Configuration\Flags\Can Corpse Check	Configuration.Flags.CanCorpseCheck	same bit	0	0	0	
+NPC_	ACBS	\ACBS - Configuration\Flags\Essential	Configuration.Flags.Essential	same bit	0	0	0	
+NPC_	ACBS	\ACBS - Configuration\Flags\Female	Configuration.Flags.Female	same bit	0	0	0	
+NPC_	ACBS	\ACBS - Configuration\Flags\No Low Level Processing	Configuration.Flags.NoLowLevelProcessing	same bit	0	0	0	
+NPC_	ACBS	\ACBS - Configuration\Flags\No Persuasion	Configuration.Flags.NoPersuasion	same bit	0	0	0	
+NPC_	ACBS	\ACBS - Configuration\Flags\No Rumors	Configuration.Flags.NoRumors	same bit	0	0	0	
+NPC_	ACBS	\ACBS - Configuration\Flags\PC Level Offset	Configuration.Flags.PCLevelOffset	same bit	0	0	0	
+NPC_	ACBS	\ACBS - Configuration\Flags\Respawn	Configuration.Flags.Respawn	same bit	0	0	0	
+NPC_	ACBS	\ACBS - Configuration\Flags\Summonable	Configuration.Flags.Summonable	same bit	0	0	0	
+NPC_	ACBS	\ACBS - Configuration\Level (offset)	Configuration.LevelOffset	same place	0	0	0	
+NPC_	INAM	\INAM - Death item	DeathItem	same subrecord	0	0	0	
+NPC_	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+NPC_	ENAM	\ENAM - Eyes\Eyes	Eyes[*]	same subrecord	0	0	0	
+NPC_	FNAM	\FNAM - Unknown	FNAM	same subrecord	0	0	0	
+NPC_	FGGA	\Facegen Data\FGGA - Facegen Asymmetric Geometry	FaceGenGeometryAsymmetric	same subrecord	0	0	0	
+NPC_	FGGS	\Facegen Data\FGGS - Facegen Symmetric Geometry	FaceGenGeometrySymmetric	same subrecord	0	0	0	
+NPC_	FGTS	\Facegen Data\FGTS - Facegen Symmetric Texture	FaceGenTextureSymmetric	same subrecord	0	0	0	
+NPC_	SNAM	\Factions\SNAM - Faction	Factions[*]	same subrecord	0	0	0	
+NPC_	SNAM	\Factions\SNAM - Faction\Faction	Factions[*].Faction	same place	0	0	0	
+NPC_	SNAM	\Factions\SNAM - Faction\Rank	Factions[*].Rank	same place	0	0	0	
+NPC_	SNAM	\Factions\SNAM - Faction\Unused	Factions[*].Unused	same place	0	0	0	
+NPC_		\Record Header\FormID	FormKey	record header	0	0	0	
+NPC_	HNAM	\HNAM - Hair	Hair	same subrecord	0	0	0	
+NPC_	HCLR	\HCLR - Hair color	HairColor	same subrecord	0	0	0	
+NPC_	LNAM	\LNAM - Hair length	HairLength	same subrecord	0	0	0	
+NPC_	CNTO	\Items\CNTO - Item	Items[*]	same subrecord	0	0	0	
+NPC_	CNTO	\Items\CNTO - Item\Count	Items[*].Count	same place	0	0	0	
+NPC_	CNTO	\Items\CNTO - Item\Item	Items[*].Item	same place	0	0	0	
+NPC_		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+NPC_	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+NPC_	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+NPC_	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+NPC_	RNAM	\RNAM - Race	Race	same subrecord	0	0	0	
+NPC_	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+NPC_	SPLO	\Spells\SPLO - Spell	Spells[*]	same subrecord	0	0	0	
+NPC_	DATA	\DATA - Stats	Stats	same subrecord	0	0	0	
+NPC_	DATA	\DATA - Stats\Acrobatics	Stats.Acrobatics	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Agility	Stats.Agility	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Alchemy	Stats.Alchemy	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Alteration	Stats.Alteration	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Armorer	Stats.Armorer	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Athletics	Stats.Athletics	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Blade	Stats.Blade	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Block	Stats.Block	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Blunt	Stats.Blunt	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Conjuration	Stats.Conjuration	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Destruction	Stats.Destruction	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Endurance	Stats.Endurance	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Hand to Hand	Stats.HandToHand	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Heavy Armor	Stats.HeavyArmor	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Illusion	Stats.Illusion	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Intelligence	Stats.Intelligence	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Light Armor	Stats.LightArmor	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Luck	Stats.Luck	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Marksman	Stats.Marksman	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Mercantile	Stats.Mercantile	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Mysticism	Stats.Mysticism	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Personality	Stats.Personality	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Restoration	Stats.Restoration	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Security	Stats.Security	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Sneak	Stats.Sneak	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Speechcraft	Stats.Speechcraft	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Speed	Stats.Speed	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Strength	Stats.Strength	same place	0	0	0	
+NPC_	DATA	\DATA - Stats\Willpower	Stats.Willpower	same place	0	0	0	
+NPC_		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+PACK	CTDA	\Conditions\CTDA - Condition	Conditions[*]	same subrecord	0	0	0	
+PACK	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+PACK		\Record Header\FormID	FormKey	record header	0	0	0	
+PACK	PLDT	\PLDT - Location	Location	same subrecord	0	0	0	
+PACK	PLDT	\PLDT - Location\Location	Location.LocationReference	same place	0	0	0	
+PACK	PLDT	\PLDT - Location\Radius	Location.Radius	same place	0	0	0	
+PACK	PLDT	\PLDT - Location\Type	Location.Type	same place	0	0	0	In Cell=InCell (1); Near Current Location=NearCurrentLocation (1); Near Editor Location=NearEditorLocation (1); Near Reference=NearReference (1); Object ID=ObjectID (1); Object Type=ObjectType (1)
+PACK		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+PACK	PSDT	\PSDT - Schedule	Schedule	same subrecord	0	0	0	
+PACK	PSDT	\PSDT - Schedule\Date	Schedule.Day	same place	0	0	0	
+PACK	PSDT	\PSDT - Schedule\Day Of Week	Schedule.DayOfWeek	same place	0	0	0	
+PACK	PSDT	\PSDT - Schedule\Duration (Hours)	Schedule.Duration	same place	0	0	0	
+PACK	PSDT	\PSDT - Schedule\Month	Schedule.Month	same place	0	0	0	
+PACK	PSDT	\PSDT - Schedule\Time	Schedule.Time	same place	0	0	0	
+PACK	PTDT	\PTDT - Target	Target	same subrecord	0	0	0	
+PACK	PTDT	\PTDT - Target\Count	Target.Count	same place	0	0	0	
+PACK	PTDT	\PTDT - Target\Target	Target.Object	same place	0	0	0	
+PACK	PTDT	\PTDT - Target\Type	Target.ObjectType	same place	0	0	0	Object ID=ObjectID (1); Object Type=ObjectType (1); Specific Reference=SpecificReference (1)
+PACK		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+PGRD		\Record Header\FormID	FormKey	record header	0	0	0	
+PGRD	PGRI	\PGRI - Inter-Cell Connections	InterCellConnections	same subrecord	0	0	0	
+PGRD	PGRI	\PGRI - Inter-Cell Connections\Inter-Cell Connection	InterCellConnections[*]	same subrecord	0	0	0	
+PGRD	PGRI	\PGRI - Inter-Cell Connections\Inter-Cell Connection\X	InterCellConnections[*].Point.X	same place	0	0	0	
+PGRD	PGRI	\PGRI - Inter-Cell Connections\Inter-Cell Connection\Y	InterCellConnections[*].Point.Y	same place	0	0	0	
+PGRD	PGRI	\PGRI - Inter-Cell Connections\Inter-Cell Connection\Z	InterCellConnections[*].Point.Z	same place	0	0	0	
+PGRD		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+PGRD	PGAG	\PGAG - Auto-Generated Point Sets	PGAG	same subrecord	0	0	0	
+PGRD	DATA	\DATA - Point Count	PointToPointConnections[*]	same subrecord	0	0	0	
+PGRD	PGRL	\Point-to-Reference Mappings\PGRL - Point-to-Reference Mapping	PointToReferenceMappings[*]	same subrecord	0	0	0	
+PGRD	PGRL	\Point-to-Reference Mappings\PGRL - Point-to-Reference Mapping\Reference	PointToReferenceMappings[*].Reference	same place	0	0	0	
+PGRD		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+QUST	CTDA	\Conditions\CTDA - Condition	Conditions[*]	same subrecord	0	0	0	
+QUST	DATA	\DATA - General	Data	same subrecord	0	0	0	
+QUST	DATA	\DATA - General\Flags	Data.Flags	same place	0	0	0	
+QUST	DATA	\DATA - General\Flags\Allow repeated conversation topics	Data.Flags.AllowRepeatedConversationTopics	same bit	0	0	0	
+QUST	DATA	\DATA - General\Flags\Allow repeated stages	Data.Flags.AllowRepeatedStages	same bit	0	0	0	
+QUST	DATA	\DATA - General\Flags\Start game enabled	Data.Flags.StartGameEnabled	same bit	0	0	0	
+QUST	DATA	\DATA - General\Priority	Data.Priority	same place	0	0	0	
+QUST		\Record Header\FormID	FormKey	record header	0	0	0	
+QUST	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
+QUST		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+QUST	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+QUST	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+QUST	CTDA	\Stages\Stage\Log Entries\Log Entry\Conditions\CTDA - Condition	Stages[*].LogEntries[*].Conditions[*]	same subrecord	0	0	0	
+QUST	CNAM	\Stages\Stage\Log Entries\Log Entry\CNAM - Log Entry	Stages[*].LogEntries[*].Entry	same subrecord	0	0	0	
+QUST	QSDT	\Stages\Stage\Log Entries\Log Entry\QSDT - Complete Quest	Stages[*].LogEntries[*].Flags	same subrecord	0	0	0	
+QUST	SCDA	\Stages\Stage\Log Entries\Log Entry\Result Script\SCDA - Compiled result script	Stages[*].LogEntries[*].ResultScript.CompiledScript	same subrecord	0	0	0	
+QUST	SCHR	\Stages\Stage\Log Entries\Log Entry\Result Script\SCHR - Basic Script Data	Stages[*].LogEntries[*].ResultScript.MetadataSummary	same subrecord	0	0	0	
+QUST	SCHR	\Stages\Stage\Log Entries\Log Entry\Result Script\SCHR - Basic Script Data\CompiledSize	Stages[*].LogEntries[*].ResultScript.MetadataSummary.CompiledSize	same place	0	0	0	
+QUST	SCHR	\Stages\Stage\Log Entries\Log Entry\Result Script\SCHR - Basic Script Data\RefCount	Stages[*].LogEntries[*].ResultScript.MetadataSummary.RefCount	same place	0	0	0	
+QUST	SCHR	\Stages\Stage\Log Entries\Log Entry\Result Script\SCHR - Basic Script Data\Type	Stages[*].LogEntries[*].ResultScript.MetadataSummary.Type	same place	0	0	0	Magic Effect=MagicEffect (1); Object=Object (1); Quest=Quest (1)
+QUST	SCHR	\Stages\Stage\Log Entries\Log Entry\Result Script\SCHR - Basic Script Data\Unused	Stages[*].LogEntries[*].ResultScript.MetadataSummary.Unknown	same place	0	0	0	
+QUST	SCHR	\Stages\Stage\Log Entries\Log Entry\Result Script\SCHR - Basic Script Data\VariableCount	Stages[*].LogEntries[*].ResultScript.MetadataSummary.VariableCount	same place	0	0	0	
+QUST	SCHD	\Stages\Stage\Log Entries\Log Entry\Result Script\SCHD - Basic Script Data	Stages[*].LogEntries[*].ResultScript.MetadataSummaryOld	same subrecord	0	0	0	
+QUST	SCTX	\Stages\Stage\Log Entries\Log Entry\Result Script\SCTX - Result script source	Stages[*].LogEntries[*].ResultScript.SourceCode	same subrecord	0	0	0	
+QUST	INDX	\Stages\Stage\INDX - Stage index	Stages[*].Stage	same subrecord	0	0	0	
+QUST	CTDA	\Targets\Target\Conditions\CTDA - Condition	Targets[*].Conditions[*]	same subrecord	0	0	0	
+QUST	QSTA	\Targets\Target\QSTA - Target	Targets[*].Data	same subrecord	0	0	0	
+QUST	QSTA	\Targets\Target\QSTA - Target\Target	Targets[*].Data.Target	same place	0	0	0	
+QUST		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+RACE	ICON	\Female Body Data\Parts\Part\ICON - Icon Filename	BodyData.Female.BodyParts[*].Icon	same subrecord	0	0	0	
+RACE	INDX	\Female Body Data\Parts\Part\INDX - Index	BodyData.Female.BodyParts[*].Index	same subrecord	0	0	0	
+RACE	MODB	\Female Body Data\Model\MODB - Model Information	BodyData.Female.Model.BoundRadius	same subrecord	0	0	0	
+RACE	MODL	\Female Body Data\Model\MODL - Model Filename	BodyData.Female.Model.File	same subrecord	0	0	0	
+RACE	ICON	\Male Body Data\Parts\Part\ICON - Icon Filename	BodyData.Male.BodyParts[*].Icon	same subrecord	0	0	0	
+RACE	INDX	\Male Body Data\Parts\Part\INDX - Index	BodyData.Male.BodyParts[*].Index	same subrecord	0	0	0	
+RACE	MODB	\Male Body Data\Model\MODB - Model Information	BodyData.Male.Model.BoundRadius	same subrecord	0	0	0	
+RACE	MODL	\Male Body Data\Model\MODL - Model Filename	BodyData.Male.Model.File	same subrecord	0	0	0	
+RACE	DATA	\DATA	Data	same subrecord	0	0	0	
+RACE	DATA	\DATA\Playable	Data.Flags	same place	0	0	0	
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #0	Data.SkillBoost0	same place	0	0	0	
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #0\Boost	Data.SkillBoost0.Boost	same place	0	0	0	
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #0\Skill	Data.SkillBoost0.Skill	same place	0	0	0	Acrobatics=Acrobatics (1); Alchemy=Alchemy (1); Alteration=Alteration (1); Armorer=Armorer (1); Athletics=Athletics (1); Blade=Blade (1); Block=Block (1); Blunt=Blunt (1); Conjuration=Conjuration (1); Destruction=Destruction (1); Hand To Hand=HandToHand (1); Heavy Armor=HeavyArmor (1); Illusion=Illusion (1); Light Armor=LightArmor (1); Marksman=Marksman (1); Mercantile=Mercantile (1); Mysticism=Mysticism (1); Restoration=Restoration (1); Security=Security (1); Sneak=Sneak (1); Speechcraft=Speechraft (1)
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #1	Data.SkillBoost1	same place	0	0	0	
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #1\Boost	Data.SkillBoost1.Boost	same place	0	0	0	
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #1\Skill	Data.SkillBoost1.Skill	same place	0	0	0	Acrobatics=Acrobatics (1); Alchemy=Alchemy (1); Alteration=Alteration (1); Armorer=Armorer (1); Athletics=Athletics (1); Blade=Blade (1); Block=Block (1); Blunt=Blunt (1); Conjuration=Conjuration (1); Destruction=Destruction (1); Hand To Hand=HandToHand (1); Heavy Armor=HeavyArmor (1); Illusion=Illusion (1); Light Armor=LightArmor (1); Marksman=Marksman (1); Mercantile=Mercantile (1); Mysticism=Mysticism (1); Restoration=Restoration (1); Security=Security (1); Sneak=Sneak (1); Speechcraft=Speechraft (1)
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #2	Data.SkillBoost2	same place	0	0	0	
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #2\Boost	Data.SkillBoost2.Boost	same place	0	0	0	
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #2\Skill	Data.SkillBoost2.Skill	same place	0	0	0	Acrobatics=Acrobatics (1); Alchemy=Alchemy (1); Alteration=Alteration (1); Armorer=Armorer (1); Athletics=Athletics (1); Blade=Blade (1); Block=Block (1); Blunt=Blunt (1); Conjuration=Conjuration (1); Destruction=Destruction (1); Hand To Hand=HandToHand (1); Heavy Armor=HeavyArmor (1); Illusion=Illusion (1); Light Armor=LightArmor (1); Marksman=Marksman (1); Mercantile=Mercantile (1); Mysticism=Mysticism (1); Restoration=Restoration (1); Security=Security (1); Sneak=Sneak (1); Speechcraft=Speechraft (1)
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #3	Data.SkillBoost3	same place	0	0	0	
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #3\Boost	Data.SkillBoost3.Boost	same place	0	0	0	
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #3\Skill	Data.SkillBoost3.Skill	same place	0	0	0	Acrobatics=Acrobatics (1); Alchemy=Alchemy (1); Alteration=Alteration (1); Armorer=Armorer (1); Athletics=Athletics (1); Blade=Blade (1); Block=Block (1); Blunt=Blunt (1); Conjuration=Conjuration (1); Destruction=Destruction (1); Hand To Hand=HandToHand (1); Heavy Armor=HeavyArmor (1); Illusion=Illusion (1); Light Armor=LightArmor (1); Marksman=Marksman (1); Mercantile=Mercantile (1); Mysticism=Mysticism (1); Restoration=Restoration (1); Security=Security (1); Sneak=Sneak (1); Speechcraft=Speechraft (1)
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #4	Data.SkillBoost4	same place	0	0	0	
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #4\Boost	Data.SkillBoost4.Boost	same place	0	0	0	
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #4\Skill	Data.SkillBoost4.Skill	same place	0	0	0	Acrobatics=Acrobatics (1); Alchemy=Alchemy (1); Alteration=Alteration (1); Armorer=Armorer (1); Athletics=Athletics (1); Blade=Blade (1); Block=Block (1); Blunt=Blunt (1); Conjuration=Conjuration (1); Destruction=Destruction (1); Hand To Hand=HandToHand (1); Heavy Armor=HeavyArmor (1); Illusion=Illusion (1); Light Armor=LightArmor (1); Marksman=Marksman (1); Mercantile=Mercantile (1); Mysticism=Mysticism (1); Restoration=Restoration (1); Security=Security (1); Sneak=Sneak (1); Speechcraft=Speechraft (1)
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #5	Data.SkillBoost5	same place	0	0	0	
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #5\Boost	Data.SkillBoost5.Boost	same place	0	0	0	
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #5\Skill	Data.SkillBoost5.Skill	same place	0	0	0	Acrobatics=Acrobatics (1); Alchemy=Alchemy (1); Alteration=Alteration (1); Armorer=Armorer (1); Athletics=Athletics (1); Blade=Blade (1); Block=Block (1); Blunt=Blunt (1); Conjuration=Conjuration (1); Destruction=Destruction (1); Hand To Hand=HandToHand (1); Heavy Armor=HeavyArmor (1); Illusion=Illusion (1); Light Armor=LightArmor (1); Marksman=Marksman (1); Mercantile=Mercantile (1); Mysticism=Mysticism (1); Restoration=Restoration (1); Security=Security (1); Sneak=Sneak (1); Speechcraft=Speechraft (1)
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #6	Data.SkillBoost6	same place	0	0	0	
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #6\Boost	Data.SkillBoost6.Boost	same place	0	0	0	
+RACE	DATA	\DATA\Skill Boosts\Skill Boost #6\Skill	Data.SkillBoost6.Skill	same place	0	0	0	Acrobatics=Acrobatics (1); Alchemy=Alchemy (1); Alteration=Alteration (1); Armorer=Armorer (1); Athletics=Athletics (1); Blade=Blade (1); Block=Block (1); Blunt=Blunt (1); Conjuration=Conjuration (1); Destruction=Destruction (1); Hand To Hand=HandToHand (1); Heavy Armor=HeavyArmor (1); Illusion=Illusion (1); Light Armor=LightArmor (1); Marksman=Marksman (1); Mercantile=Mercantile (1); Mysticism=Mysticism (1); Restoration=Restoration (1); Security=Security (1); Sneak=Sneak (1); Speechcraft=Speechraft (1)
+RACE	DATA	\DATA\Unused	Data.Unused	same place	0	0	0	
+RACE	CNAM	\CNAM - Default Hair Color	DefaultHairColor	same subrecord	0	0	0	
+RACE	ENAM	\ENAM - Eyes\Eye	Eyes[*]	same subrecord	0	0	0	
+RACE	ICON	\Male Body Data\Parts\Part\ICON - Icon Filename	FaceData[*].Icon	same subrecord	0	0	0	
+RACE	INDX	\Male Body Data\Parts\Part\INDX - Index	FaceData[*].Index	same subrecord	0	0	0	
+RACE	MODB	\Male Body Data\Model\MODB - Model Information	FaceData[*].Model.BoundRadius	same subrecord	0	0	0	
+RACE	MODL	\Male Body Data\Model\MODL - Model Filename	FaceData[*].Model.File	same subrecord	0	0	0	
+RACE	FGGA	\Facegen Data\FGGA - Facegen Asymmetric Geometry	FaceGenData.AsymmetricGeometry	same subrecord	0	0	0	
+RACE	FGGS	\Facegen Data\FGGS - Facegen Symmetric Geometry	FaceGenData.SymmetricGeometry	same subrecord	0	0	0	
+RACE	FGTS	\Facegen Data\FGTS - Facegen Symmetric Texture	FaceGenData.SymmetricTexture	same subrecord	0	0	0	
+RACE	UNAM	\UNAM - FaceGen - Face clamp	FaceGenFaceClamp	same subrecord	0	0	0	
+RACE	PNAM	\PNAM - FaceGen - Main clamp	FaceGenMainClamp	same subrecord	0	0	0	
+RACE		\Record Header\FormID	FormKey	record header	0	0	0	
+RACE	HNAM	\HNAM - Hairs\Hair	Hairs[*]	same subrecord	0	0	0	
+RACE		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+RACE	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Male\Agility	RaceStats.Female.Agility	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Male\Endurance	RaceStats.Female.Endurance	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Male\Intelligence	RaceStats.Female.Intelligence	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Male\Luck	RaceStats.Female.Luck	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Male\Personality	RaceStats.Female.Personality	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Male\Speed	RaceStats.Female.Speed	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Male\Strength	RaceStats.Female.Strength	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Male\Willpower	RaceStats.Female.Willpower	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Male\Agility	RaceStats.Male.Agility	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Male\Endurance	RaceStats.Male.Endurance	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Male\Intelligence	RaceStats.Male.Intelligence	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Male\Luck	RaceStats.Male.Luck	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Male\Personality	RaceStats.Male.Personality	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Male\Speed	RaceStats.Male.Speed	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Male\Strength	RaceStats.Male.Strength	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Male\Willpower	RaceStats.Male.Willpower	same place	0	0	0	
+RACE	XNAM	\Relations\XNAM - Relation	Relations[*]	same subrecord	0	0	0	
+RACE	XNAM	\Relations\XNAM - Relation\Modifier	Relations[*].Modifier	same place	0	0	0	
+RACE	XNAM	\Relations\XNAM - Relation\Faction	Relations[*].Race	same place	0	0	0	
+RACE	SNAM	\SNAM - Unknown	SNAM	same subrecord	0	0	0	
+RACE	SPLO	\Spells\SPLO - Spell	Spells[*]	same subrecord	0	0	0	
+RACE		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+REFR	XACT	\XACT - Action Flag	ActionFlags	same subrecord	0	0	0	
+REFR	XACT	\XACT - Action Flag\Activate	ActionFlags.Activate	same bit	0	0	0	
+REFR	XACT	\XACT - Action Flag\Open	ActionFlags.Open	same bit	0	0	0	
+REFR	XACT	\XACT - Action Flag\Open by Default	ActionFlags.OpenByDefault	same bit	0	0	0	
+REFR	XACT	\XACT - Action Flag\Use Default	ActionFlags.UseDefault	same bit	0	0	0	
+REFR	NAME	\NAME - Base	Base	same subrecord	0	0	0	
+REFR	XCHG	\XCHG - Charge	Charge	same subrecord	0	0	0	
+REFR	XSOL	\XSOL - Contained Soul	ContainedSoul	same subrecord	0	0	0	
+REFR	XCNT	\XCNT - Count	Count	same subrecord	0	0	0	
+REFR	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+REFR	XESP	\XESP - Enable Parent	EnableParent	same subrecord	0	0	0	
+REFR	XESP	\XESP - Enable Parent\Reference	EnableParent.Reference	same place	0	0	0	
+REFR	FULL	\Unused\FULL - Unused	FULLFluff	same subrecord	0	0	0	
+REFR	XRNK	\Ownership\XRNK - Faction rank	FactionRank	same subrecord	0	0	0	
+REFR		\Record Header\FormID	FormKey	record header	0	0	0	
+REFR	XGLB	\Ownership\XGLB - Global	GlobalVariable	same subrecord	0	0	0	
+REFR	XHLT	\XHLT - Health	Health	same subrecord	0	0	0	
+REFR	XLCM	\XLCM - Level Modifier	LevelModifier	same subrecord	0	0	0	
+REFR	DATA	\DATA - Position/Rotation	Location	same subrecord	0	0	0	
+REFR	DATA	\DATA - Position/Rotation\Position	Location.Position	same place	0	0	0	
+REFR	DATA	\DATA - Position/Rotation\Position\X	Location.Position.X	same place	0	0	0	
+REFR	DATA	\DATA - Position/Rotation\Position\Y	Location.Position.Y	same place	0	0	0	
+REFR	DATA	\DATA - Position/Rotation\Position\Z	Location.Position.Z	same place	0	0	0	
+REFR	DATA	\DATA - Position/Rotation\Rotation	Location.Rotation	same place	0	0	0	
+REFR	DATA	\DATA - Position/Rotation\Rotation\X	Location.Rotation.X	same place	0	0	0	
+REFR	DATA	\DATA - Position/Rotation\Rotation\Y	Location.Rotation.Y	same place	0	0	0	
+REFR	DATA	\DATA - Position/Rotation\Rotation\Z	Location.Rotation.Z	same place	0	0	0	
+REFR	XLOC	\XLOC - Lock information	Lock	same subrecord	0	0	0	
+REFR	XLOC	\XLOC - Lock information\Key	Lock.Key	same place	0	0	0	
+REFR	XLOC	\XLOC - Lock information\Lock Level	Lock.LockLevel	same place	0	0	0	
+REFR	XLOC	\XLOC - Lock information\Unused	Lock.Unused	same place	0	0	0	
+REFR		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+REFR	FNAM	\Map Marker\FNAM - Map Flags	MapMarker.Flags	same subrecord	0	0	0	
+REFR	FNAM	\Map Marker\FNAM - Map Flags\Can Travel To	MapMarker.Flags.CanTravelTo	same bit	0	0	0	
+REFR	FNAM	\Map Marker\FNAM - Map Flags\Visible	MapMarker.Flags.Visible	same bit	0	0	0	
+REFR	FULL	\Map Marker\FULL - Name	MapMarker.Name	same subrecord	0	0	0	
+REFR	XOWN	\Ownership\XOWN - Owner	Owner	same subrecord	0	0	0	
+REFR	XRGD	\Ragdoll Data\XRGD - Bones	RagdollData	same subrecord	0	0	0	
+REFR	XSCL	\XSCL - Scale	Scale	same subrecord	0	0	0	
+REFR	XTRG	\XTRG - Target	Target	same subrecord	0	0	0	
+REFR	XTEL	\XTEL - Teleport Destination	TeleportDestination	same subrecord	0	0	0	
+REFR	XTEL	\XTEL - Teleport Destination\Door	TeleportDestination.Destination	same place	0	0	0	
+REFR		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+REFR	XPCI	\Unused\XPCI - Unused	XPCIFluff	same subrecord	0	0	0	
+REFR	XRTM	\XRTM - Reference Teleport Marker	XRTM	same subrecord	0	0	0	
+REGN	RPLI	\Region Areas\Region Area\RPLI - Edge Fall-off	Areas[*].EdgeFallOff	same subrecord	0	0	0	
+REGN		\Record Header\FormID	FormKey	record header	0	0	0	
+REGN	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
+REGN		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+REGN	RCLR	\RCLR - Map Color	MapColor	same subrecord	0	0	0	
+REGN	RDMP	\Region Data Entries\Region Data Entry\RDMP - Map Name	MapName.Map	same subrecord	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects	Objects.Objects	same subrecord	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object	Objects.Objects[*]	same subrecord	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Clustering	Objects.Objects[*].Clustering	same place	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Density	Objects.Objects[*].Density	same place	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Flags	Objects.Objects[*].Flags	same place	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Flags\Conform to slope	Objects.Objects[*].Flags.ConformToSlope	same bit	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Flags\Huge Rock	Objects.Objects[*].Flags.HugeRock	same bit	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Flags\Paint Vertices	Objects.Objects[*].Flags.PaintVertices	same bit	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Flags\Size Variance +/-	Objects.Objects[*].Flags.SizeVariance	same bit	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Flags\Tree	Objects.Objects[*].Flags.Tree	same bit	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Flags\X +/-	Objects.Objects[*].Flags.X	same bit	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Flags\Y +/-	Objects.Objects[*].Flags.Y	same bit	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Flags\Z +/-	Objects.Objects[*].Flags.Z	same bit	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Max Height	Objects.Objects[*].MaxHeight	same place	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Max Slope	Objects.Objects[*].MaxSlope	same place	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Min Height	Objects.Objects[*].MinHeight	same place	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Min Slope	Objects.Objects[*].MinSlope	same place	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Object	Objects.Objects[*].Object	same place	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Parent Index	Objects.Objects[*].ParentIndex	same place	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Radius	Objects.Objects[*].Radius	same place	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Radius wrt Parent	Objects.Objects[*].RadiusWrtPercent	same place	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Sink	Objects.Objects[*].Sink	same place	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Sink Variance	Objects.Objects[*].SinkVariance	same place	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Size Variance	Objects.Objects[*].SizeVariance	same place	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Unused	Objects.Objects[*].Unknown	same place	0	0	0	
+REGN	RDMD	\Region Data Entries\Region Data Entry\RDMD - Music Type	Sounds.MusicType	same subrecord	0	0	0	
+REGN		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+REGN	RDWT	\Region Data Entries\Region Data Entry\RDWT - Weather Types	Weather.Weathers	same subrecord	0	0	0	
+REGN	RDWT	\Region Data Entries\Region Data Entry\RDWT - Weather Types\Weather Type	Weather.Weathers[*]	same subrecord	0	0	0	
+REGN	RDWT	\Region Data Entries\Region Data Entry\RDWT - Weather Types\Weather Type\Chance	Weather.Weathers[*].Chance	same place	0	0	0	
+REGN	RDWT	\Region Data Entries\Region Data Entry\RDWT - Weather Types\Weather Type\Weather	Weather.Weathers[*].Weather	same place	0	0	0	
+REGN	WNAM	\WNAM - Worldspace	Worldspace	same subrecord	0	0	0	
+ROAD		\Record Header\FormID	FormKey	record header	0	0	0	
+ROAD		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+ROAD		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+SBSP	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+SBSP		\Record Header\FormID	FormKey	record header	0	0	0	
+SBSP		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+SBSP	DNAM	\DNAM - Bounds	Point	same subrecord	0	0	0	
+SBSP		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+SCPT	SCDA	\SCDA - Compiled Script	Fields.CompiledScript	same subrecord	0	0	0	
+SCPT	SLSD	\Local Variables\Local Variable\SLSD - Local Variable Data	Fields.LocalVariables[*].Data	same subrecord	0	0	0	
+SCPT	SLSD	\Local Variables\Local Variable\SLSD - Local Variable Data\Index	Fields.LocalVariables[*].Data.Index	same place	0	0	0	
+SCPT	SLSD	\Local Variables\Local Variable\SLSD - Local Variable Data\Unused	Fields.LocalVariables[*].Data.Unknown	same place	0	0	0	
+SCPT	SCVR	\Local Variables\Local Variable\SCVR - Name	Fields.LocalVariables[*].Name	same subrecord	0	0	0	
+SCPT	SCHD	\SCHD - Unknown (Script Header?)	Fields.MetadataSummaryOld	same subrecord	0	0	0	
+SCPT	SCTX	\SCTX - Script Source	Fields.SourceCode	same subrecord	0	0	0	
+SCPT		\Record Header\FormID	FormKey	record header	0	0	0	
+SCPT		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+SCPT		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+SGST	DATA	\DATA - Data	Data	same subrecord	0	0	0	
+SGST	DATA	\DATA - Data\Uses 	Data.Uses	same place	0	0	0	
+SGST	DATA	\DATA - Data\Value	Data.Value	same place	0	0	0	
+SGST	DATA	\DATA - Data\Weight	Data.Weight	same place	0	0	0	
+SGST	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+SGST		\Record Header\FormID	FormKey	record header	0	0	0	
+SGST	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
+SGST		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+SGST	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+SGST	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+SGST	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+SGST	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+SGST		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+SKIL	ANAM	\ANAM - Apprentice Text	ApprenticeText	same subrecord	0	0	0	
+SKIL	DATA	\DATA - Skill Data	Data	same subrecord	0	0	0	
+SKIL	DATA	\DATA - Skill Data\Action	Data.Action	same place	0	0	0	Acrobatics=Acrobatics (1); Alchemy=Alchemy (1); Alteration=Alteration (1); Armorer=Armorer (1); Athletics=Athletics (1); Blade=Blade (1); Block=Block (1); Blunt=Blunt (1); Conjuration=Conjuration (1); Destruction=Destruction (1); Hand To Hand=HandToHand (1); Heavy Armor=HeavyArmor (1); Illusion=Illusion (1); Light Armor=LightArmor (1); Marksman=Marksman (1); Mercantile=Mercantile (1); Mysticism=Mysticism (1); Restoration=Restoration (1); Security=Security (1); Sneak=Sneak (1); Speechcraft=Speechraft (1)
+SKIL	DATA	\DATA - Skill Data\Attribute	Data.Attribute	same place	0	0	0	Agility=Agility (1); Endurance=Endurance (1); Intelligence=Intelligence (1); Luck=Luck (1); Personality=Personality (1); Speed=Speed (1); Strength=Strength (1); Willpower=Willpower (1)
+SKIL	DATA	\DATA - Skill Data\Specialization	Data.Specialization	same place	0	0	0	Combat=Combat (1); Magic=Magic (1); Stealth=Stealth (1)
+SKIL	DATA	\DATA - Skill Data\Use Values\Use Value #0	Data.UseValueFirst	same place	0	0	0	
+SKIL	DATA	\DATA - Skill Data\Use Values\Use Value #1	Data.UseValueSecond	same place	0	0	0	
+SKIL	ENAM	\ENAM - Expert Text	ExpertText	same subrecord	0	0	0	
+SKIL		\Record Header\FormID	FormKey	record header	0	0	0	
+SKIL	JNAM	\JNAM - Journeyman Text	JourneymanText	same subrecord	0	0	0	
+SKIL		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+SKIL	MNAM	\MNAM - Master Text	MasterText	same subrecord	0	0	0	
+SKIL	INDX	\INDX - Skill	Skill	same subrecord	0	0	0	Acrobatics=Acrobatics (1); Alchemy=Alchemy (1); Alteration=Alteration (1); Armorer=Armorer (1); Athletics=Athletics (1); Blade=Blade (1); Block=Block (1); Blunt=Blunt (1); Conjuration=Conjuration (1); Destruction=Destruction (1); Hand To Hand=HandToHand (1); Heavy Armor=HeavyArmor (1); Illusion=Illusion (1); Light Armor=LightArmor (1); Marksman=Marksman (1); Mercantile=Mercantile (1); Mysticism=Mysticism (1); Restoration=Restoration (1); Security=Security (1); Sneak=Sneak (1); Speechcraft=Speechraft (1)
+SKIL		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+SLGM	SOUL	\SOUL - Contained Soul	ContainedSoul	same subrecord	0	0	0	
+SLGM	DATA	\DATA - Data	Data	same subrecord	0	0	0	
+SLGM	DATA	\DATA - Data\Value	Data.Value	same place	0	0	0	
+SLGM	DATA	\DATA - Data\Weight	Data.Weight	same place	0	0	0	
+SLGM	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+SLGM		\Record Header\FormID	FormKey	record header	0	0	0	
+SLGM	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
+SLGM		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+SLGM	SLCP	\SLCP - Maximum Capacity	MaximumCapacity	same subrecord	0	0	0	
+SLGM	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+SLGM	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+SLGM	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+SLGM	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+SLGM		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+SOUN	SNDD	\SNDD - Sound Data	Data	same subrecord	0	0	0	
+SOUN	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+SOUN	FNAM	\FNAM - Sound Filename	File	same subrecord	0	0	0	
+SOUN		\Record Header\FormID	FormKey	record header	0	0	0	
+SOUN		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+SOUN		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+SPEL	SPIT	\SPIT - Data	Data	same subrecord	0	0	0	
+SPEL	SPIT	\SPIT - Data\Cost	Data.Cost	same place	0	0	0	
+SPEL	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+SPEL		\Record Header\FormID	FormKey	record header	0	0	0	
+SPEL		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+SPEL	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+SPEL		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+STAT	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+STAT		\Record Header\FormID	FormKey	record header	0	0	0	
+STAT		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+STAT	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+STAT	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+STAT		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+TES4	CNAM	\CNAM - Author	Author	same subrecord	0	0	0	
+TES4	DELE	\DELE - Version Control (Unused)	Deleted	same subrecord	0	0	0	
+TES4	SNAM	\SNAM - Description	Description	same subrecord	0	0	0	
+TES4	DATA	\Master Files\Master File\DATA - Unused	MasterReferences[*].FileSize	same subrecord	0	0	0	
+TES4	MAST	\Master Files\Master File\MAST - Filename	MasterReferences[*].Master	same subrecord	0	0	0	
+TES4	HEDR	\HEDR - Header	Stats	same subrecord	0	0	0	
+TES4	HEDR	\HEDR - Header\Next Object ID	Stats.NextFormID	same place	0	0	0	
+TES4	HEDR	\HEDR - Header\Number of Records	Stats.NumRecords	same place	0	0	0	
+TES4	HEDR	\HEDR - Header\Version	Stats.Version	same place	0	0	0	
+TES4	OFST	\OFST - Offset Load Order	TypeOffsets	same subrecord	0	0	0	
+TREE	BNAM	\BNAM - Billboard Dimensions	BillboardDimensions	same subrecord	0	0	0	
+TREE	BNAM	\BNAM - Billboard Dimensions\Height	BillboardDimensions.Height	same place	0	0	0	
+TREE	BNAM	\BNAM - Billboard Dimensions\Width	BillboardDimensions.Width	same place	0	0	0	
+TREE	CNAM	\CNAM - Tree Data	Data	same subrecord	0	0	0	
+TREE	CNAM	\CNAM - Tree Data\Branch Dimming Value	Data.BranchDimmingValue	same place	0	0	0	
+TREE	CNAM	\CNAM - Tree Data\Leaf Curvature	Data.LeafCurvature	same place	0	0	0	
+TREE	CNAM	\CNAM - Tree Data\Leaf Dimming Value	Data.LeafDimmingValue	same place	0	0	0	
+TREE	CNAM	\CNAM - Tree Data\Maximum Leaf Angle	Data.MaximumLeafAngle	same place	0	0	0	
+TREE	CNAM	\CNAM - Tree Data\Minimum Leaf Angle	Data.MinimumLeafAngle	same place	0	0	0	
+TREE	CNAM	\CNAM - Tree Data\Rock Speed	Data.RockingSpeed	same place	0	0	0	
+TREE	CNAM	\CNAM - Tree Data\Rustle Speed	Data.RustleSpeed	same place	0	0	0	
+TREE	CNAM	\CNAM - Tree Data\Shadow Radius	Data.ShadowRadius	same place	0	0	0	
+TREE	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+TREE		\Record Header\FormID	FormKey	record header	0	0	0	
+TREE	ICON	\ICON - Leaf Texture	Icon	same subrecord	0	0	0	
+TREE		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+TREE	MODB	\SPT File\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+TREE	MODL	\SPT File\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+TREE	SNAM	\SNAM - SpeedTree Seeds\SpeedTree Seed	SpeedTreeSeeds[*]	same subrecord	0	0	0	
+TREE		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+WATR	DATA	\DATA - Data	Data	same subrecord	0	0	0	
+WATR	DATA	\DATA - Data\Fog Distance\Near	Data.FogDistanceNearPlane	same place	0	0	0	
+WATR	DATA	\DATA - Data\Fresnel Amount	Data.FresnelAmount	same place	0	0	0	
+WATR	DATA	\DATA - Data\Reflectivity Amount	Data.ReflectivityAmount	same place	0	0	0	
+WATR	DATA	\DATA - Data\Scroll X Speed	Data.ScrollXSpeed	same place	0	0	0	
+WATR	DATA	\DATA - Data\Scroll Y Speed	Data.ScrollYSpeed	same place	0	0	0	
+WATR	DATA	\DATA - Data\Sun Power	Data.SunPower	same place	0	0	0	
+WATR	DATA	\DATA - Data\Wave Amplitude	Data.WaveAmplitude	same place	0	0	0	
+WATR	DATA	\DATA - Data\Wave Frequency	Data.WaveFrequency	same place	0	0	0	
+WATR	DATA	\DATA - Data\Wind Direction	Data.WindDirection	same place	0	0	0	
+WATR	DATA	\DATA - Data\Wind Velocity	Data.WindVelocity	same place	0	0	0	
+WATR	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+WATR	FNAM	\FNAM - Flags	Flags	same subrecord	0	0	0	
+WATR	FNAM	\FNAM - Flags\Causes Damage	Flags.CausesDamage	same bit	0	0	0	
+WATR	FNAM	\FNAM - Flags\Reflective	Flags.Reflective	same bit	0	0	0	
+WATR		\Record Header\FormID	FormKey	record header	0	0	0	
+WATR		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+WATR	MNAM	\MNAM - Material ID	MaterialID	same subrecord	0	0	0	
+WATR	ANAM	\ANAM - Opacity	Opacity	same subrecord	0	0	0	
+WATR	GNAM	\GNAM - Related Waters	RelatedWaters	same subrecord	0	0	0	
+WATR	GNAM	\GNAM - Related Waters\Daytime	RelatedWaters.RelatedWaterDaytime	same place	0	0	0	
+WATR	GNAM	\GNAM - Related Waters\Nighttime	RelatedWaters.RelatedWaterNighttime	same place	0	0	0	
+WATR	GNAM	\GNAM - Related Waters\Underwater	RelatedWaters.RelatedWaterUnderwater	same place	0	0	0	
+WATR	SNAM	\SNAM - Sound	Sound	same subrecord	0	0	0	
+WATR	TNAM	\TNAM - Texture	Texture	same subrecord	0	0	0	
+WATR		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+WEAP	DATA	\DATA - Data	Data	same subrecord	0	0	0	
+WEAP	DATA	\DATA - Data\Damage	Data.Damage	same place	0	0	0	
+WEAP	DATA	\DATA - Data\Ignores Normal Weapon Resistance	Data.Flags	same place	0	0	0	
+WEAP	DATA	\DATA - Data\Health	Data.Health	same place	0	0	0	
+WEAP	DATA	\DATA - Data\Reach	Data.Reach	same place	0	0	0	
+WEAP	DATA	\DATA - Data\Speed	Data.Speed	same place	0	0	0	
+WEAP	DATA	\DATA - Data\Value	Data.Value	same place	0	0	0	
+WEAP	DATA	\DATA - Data\Weight	Data.Weight	same place	0	0	0	
+WEAP	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
+WEAP		\Record Header\FormID	FormKey	record header	0	0	0	
+WEAP	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
+WEAP		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+WEAP	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+WEAP	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+WEAP	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+WEAP	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
+WEAP		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+WRLD	CNAM	\CNAM - Climate	Climate	same subrecord	0	0	0	
+WRLD	DATA	\DATA - Flags	Flags	same subrecord	0	0	0	
+WRLD	DATA	\DATA - Flags\Can't fast travel	Flags.CantFastTravel	same bit	0	0	0	
+WRLD	DATA	\DATA - Flags\No LOD water	Flags.NoLODWater	same bit	0	0	0	
+WRLD	DATA	\DATA - Flags\Oblivion worldspace	Flags.OblivionWorldspace	same bit	0	0	0	
+WRLD	DATA	\DATA - Flags\Small world	Flags.SmallWorld	same bit	0	0	0	
+WRLD		\Record Header\FormID	FormKey	record header	0	0	0	
+WRLD	ICON	\ICON - Map Image	Icon	same subrecord	0	0	0	
+WRLD		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+WRLD	MNAM	\MNAM - World Map Data	MapData	same subrecord	0	0	0	
+WRLD	MNAM	\MNAM - World Map Data\Cell Coordinates\NW Cell	MapData.CellCoordinatesNWCell	same place	0	0	0	
+WRLD	MNAM	\MNAM - World Map Data\Cell Coordinates\NW Cell\X	MapData.CellCoordinatesNWCell.X	same place	0	0	0	
+WRLD	MNAM	\MNAM - World Map Data\Cell Coordinates\NW Cell\Y	MapData.CellCoordinatesNWCell.Y	same place	0	0	0	
+WRLD	MNAM	\MNAM - World Map Data\Cell Coordinates\SE Cell	MapData.CellCoordinatesSECell	same place	0	0	0	
+WRLD	MNAM	\MNAM - World Map Data\Cell Coordinates\SE Cell\X	MapData.CellCoordinatesSECell.X	same place	0	0	0	
+WRLD	MNAM	\MNAM - World Map Data\Cell Coordinates\SE Cell\Y	MapData.CellCoordinatesSECell.Y	same place	0	0	0	
+WRLD	MNAM	\MNAM - World Map Data\Usable Dimensions	MapData.UsableDimensions	same place	0	0	0	
+WRLD	MNAM	\MNAM - World Map Data\Usable Dimensions\X	MapData.UsableDimensions.X	same place	0	0	0	
+WRLD	MNAM	\MNAM - World Map Data\Usable Dimensions\Y	MapData.UsableDimensions.Y	same place	0	0	0	
+WRLD	SNAM	\SNAM - Music	Music	same subrecord	0	0	0	
+WRLD	FULL	\FULL - Name	Name	same subrecord	0	0	0	
+WRLD	NAM9	\Worldspace Bounds\NAM9 - Max	ObjectBoundsMax	same subrecord	0	0	0	
+WRLD	NAM0	\Worldspace Bounds\NAM0 - Min	ObjectBoundsMin	same subrecord	0	0	0	
+WRLD	OFST	\OFST - Offsets	OffsetData	same subrecord	0	0	0	
+WRLD	WNAM	\WNAM - Parent Worldspace	Parent	same subrecord	0	0	0	
+WRLD		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
+WRLD	NAM2	\NAM2 - Water	Water	same subrecord	0	0	0	
+WTHR	NAM0	\NAM0 - Weather Colors	Colors[*]	same subrecord	0	0	0	
+WTHR	DATA	\DATA - Data	Data	same subrecord	0	0	0	
+WTHR	DATA	\DATA - Data\Flags 	Data.Classification	same place	0	0	0	
+WTHR	DATA	\DATA - Data\Cloud Speed (Lower)	Data.CloudSpeedLower	same place	0	0	0	
+WTHR	DATA	\DATA - Data\Cloud Speed (Upper)	Data.CloudSpeedUpper	same place	0	0	0	
+WTHR	DATA	\DATA - Data\Lightning Color	Data.LightningColor	same place	0	0	0	
+WTHR	DATA	\DATA - Data\Precipitation - Begin Fade In	Data.PrecipitationBeginFadeIn	same place	0	0	0	
+WTHR	DATA	\DATA - Data\Precipitation - End Fade Out	Data.PrecipitationEndFadeOut	same place	0	0	0	
+WTHR	DATA	\DATA - Data\Sun Damage	Data.SunDamage	same place	0	0	0	
+WTHR	DATA	\DATA - Data\Sun Glare	Data.SunGlare	same place	0	0	0	
+WTHR	DATA	\DATA - Data\Thunder/Lightning - Begin Fade In	Data.ThunderLightningBeginFadeIn	same place	0	0	0	
+WTHR	DATA	\DATA - Data\Thunder/Lightning - End Fade Out	Data.ThunderLightningEndFadeOut	same place	0	0	0	
+WTHR	DATA	\DATA - Data\Thunder/Lightning - Frequency	Data.ThunderLightningFrequency	same place	0	0	0	
+WTHR	DATA	\DATA - Data\Trans Delta	Data.TransDelta	same place	0	0	0	
+WTHR	DATA	\DATA - Data\Wind Speed	Data.WindSpeed	same place	0	0	0	
+WTHR	FNAM	\FNAM - Fog Distance	FogDistance	same subrecord	0	0	0	
+WTHR	FNAM	\FNAM - Fog Distance\Day - Far	FogDistance.DayFar	same place	0	0	0	
+WTHR	FNAM	\FNAM - Fog Distance\Day - Near	FogDistance.DayNear	same place	0	0	0	
+WTHR	FNAM	\FNAM - Fog Distance\Night - Far	FogDistance.NightFar	same place	0	0	0	
+WTHR	FNAM	\FNAM - Fog Distance\Night - Near	FogDistance.NightNear	same place	0	0	0	
+WTHR		\Record Header\FormID	FormKey	record header	0	0	0	
+WTHR	HNAM	\HNAM - HDR Data	HDRData	same subrecord	0	0	0	
+WTHR	HNAM	\HNAM - HDR Data\Blur Passes	HDRData.BlurPasses	same place	0	0	0	
+WTHR	HNAM	\HNAM - HDR Data\Blur Radius	HDRData.BlurRadius	same place	0	0	0	
+WTHR	HNAM	\HNAM - HDR Data\Bright Clamp	HDRData.BrightClamp	same place	0	0	0	
+WTHR	HNAM	\HNAM - HDR Data\Bright Scale	HDRData.BrightScale	same place	0	0	0	
+WTHR	HNAM	\HNAM - HDR Data\Emissive Mult	HDRData.EmissiveMult	same place	0	0	0	
+WTHR	HNAM	\HNAM - HDR Data\Eye Adapt Speed	HDRData.EyeAdaptSpeed	same place	0	0	0	
+WTHR	HNAM	\HNAM - HDR Data\Grass Dimmer	HDRData.GrassDimmer	same place	0	0	0	
+WTHR	HNAM	\HNAM - HDR Data\LUM Ramp Max	HDRData.LumRampMax	same place	0	0	0	
+WTHR	HNAM	\HNAM - HDR Data\LUM Ramp Min	HDRData.LumRampMin	same place	0	0	0	
+WTHR	HNAM	\HNAM - HDR Data\LUM Ramp No Tex	HDRData.LumRampNoTex	same place	0	0	0	
+WTHR	HNAM	\HNAM - HDR Data\Sunlight Dimmer	HDRData.SunlightDimmer	same place	0	0	0	
+WTHR	HNAM	\HNAM - HDR Data\Target LUM	HDRData.TargetLum	same place	0	0	0	
+WTHR	HNAM	\HNAM - HDR Data\Tree Dimmer	HDRData.TreeDimmer	same place	0	0	0	
+WTHR	HNAM	\HNAM - HDR Data\Upper LUM Clamp	HDRData.UpperLumClamp	same place	0	0	0	
+WTHR		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
+WTHR	MODB	\Precipitation Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+WTHR	MODL	\Precipitation Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
+WTHR	SNAM	\Sounds\SNAM - Sound	Sounds[*]	same subrecord	0	0	0	
+WTHR	SNAM	\Sounds\SNAM - Sound\Sound	Sounds[*].Sound	same place	0	0	0	
+WTHR	SNAM	\Sounds\SNAM - Sound\Type	Sounds[*].Type	same place	0	0	0	Default=Default (1); Precipitation=Precip (1); Thunder=Thunder (1); Wind=Wind (1)
+WTHR	CNAM	\CNAM - Cloud Texture Lower Layer	TextureLowerLayer	same subrecord	0	0	0	
+WTHR	DNAM	\DNAM - Cloud Texture Upper Layer	TextureUpperLayer	same subrecord	0	0	0	
+WTHR		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	

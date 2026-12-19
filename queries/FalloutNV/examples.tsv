@@ -1,0 +1,18 @@
+broken-links	plugin=DeadMoney.esm all=1
+counts	plugin=DeadMoney.esm
+find	plugin=FalloutNV.esm pattern=VarmintRifle
+links-to	plugin=DeadMoney.esm target=Stimpak
+overrides	plugin=DeadMoney.esm type=DialogTopic
+placed	plugin=DeadMoney.esm record=Stimpak
+flst	plugin=FalloutNV.esm
+flst	plugin=FalloutNV.esm pattern=Weapon
+item-sources	record=WeapNVVarmintRifle
+items	plugin=FalloutNV.esm
+leveled-adds	plugin=DeadMoney.esm
+leveled-list	record=VendorMiscItems
+weapon-ammo	plugin=FalloutNV.esm ammo=10mm
+zero-bounds	plugin=FalloutNV.esm
+new	plugin=FalloutNV.esm type=Weapon
+npc-template	record=LvlGecko part=Factions
+npc-template	pattern=Fiend1Gun* part=Inventory
+unused	plugin=DeadMoney.esm

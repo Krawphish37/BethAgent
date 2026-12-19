@@ -1,0 +1,2 @@
+Object	Field	Unit	Remark
+LeveledItemEntryData	ChanceNone	percent	On a record with a form version under 69 the byte is left over from an older layout: it is read as 0 where it holds more than 100 (96 entries in the game's own plugins), and xEdit shows 0 for all of them

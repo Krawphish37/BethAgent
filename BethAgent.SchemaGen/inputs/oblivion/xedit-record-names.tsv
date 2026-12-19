@@ -1,0 +1,67 @@
+# xEdit's record type names for Oblivion: xEdit source, Core\wbDefinitionsTES4.pas (build\xedit_names.py)
+Sig	Name
+ACHR	Placed NPC
+ACRE	Placed Creature
+ACTI	Activator
+ALCH	Potion
+AMMO	Ammunition
+ANIO	Animated Object
+APPA	Apparatus
+ARMO	Armor
+BOOK	Book
+BSGN	Birthsign
+CELL	Cell
+CLAS	Class
+CLMT	Climate
+CLOT	Clothing
+CONT	Container
+CREA	Creature
+CSTY	Combat Style
+DIAL	Dialog Topic
+DOOR	Door
+EFSH	Effect Shader
+ENCH	Enchantment
+EYES	Eyes
+FACT	Faction
+FLOR	Flora
+FURN	Furniture
+GLOB	Global
+GMST	Game Setting
+GRAS	Grass
+HAIR	Hair
+IDLE	Idle Animation
+INFO	Dialog response
+INGR	Ingredient
+KEYM	Key
+LAND	Landscape
+LIGH	Light
+LSCR	Load Screen
+LTEX	Landscape Texture
+LVLC	Leveled Creature
+LVLI	Leveled Item
+LVSP	Leveled Spell
+MGEF	Magic Effect
+MISC	Misc. Item
+NPC_	Non-Player Character
+PACK	Package
+PGRD	Path Grid
+PLYR	Player Reference
+QUST	Quest
+RACE	Race
+REFR	Placed Object
+REGN	Region
+ROAD	Road
+SBSP	Subspace
+SCPT	Script
+SGST	Sigil Stone
+SKIL	Skill
+SLGM	Soul Gem
+SOUN	Sound
+SPEL	Spell
+STAT	Static
+TES4	Main File Header
+TREE	Tree
+WATR	Water
+WEAP	Weapon
+WRLD	Worldspace
+WTHR	Weather

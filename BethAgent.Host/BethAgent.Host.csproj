@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The part every program shares and no game is in: the home and its folders, the service (the coordinator that
+       queues work and watches memory), the messages between its parts, the settings, and where the game packs are.
+       It references nothing of Mutagen: the engine (BethAgent.exe) is this plus a command line, and a game pack's
+       program uses it to be a worker. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>BethAgent</RootNamespace>
+    <Version>$(BethAgentVersion)</Version>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- A game pack's program (the worker) and the engine use the coordinator's internals -->
+    <InternalsVisibleTo Include="BethAgent.Pack" />
+    <InternalsVisibleTo Include="BethAgent" />
+  </ItemGroup>
+
+</Project>

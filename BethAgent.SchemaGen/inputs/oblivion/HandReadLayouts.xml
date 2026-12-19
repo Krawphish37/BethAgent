@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Oblivion: the layouts Mutagen (Mutagen.Bethesda.Oblivion, 0.55.0-plain.3) reads with hand-written code. The language is
+  the one Starfield's file documents in its header comment (Mutagen.Bethesda.Starfield\Layouts\HandReadLayouts.xml);
+  nothing here changes what an element means. The record header is 20 bytes (no form version). Each entry names the
+  hand-written code it describes; build\layout-check.py holds each layout against Mutagen's own values.
+
+  Not laid out, because the language can't say what Mutagen's code does (those fields stay with Mutagen's own parse):
+    - Climate TNAM: the four times (a byte of tens of minutes: no such encoding), Phase and PhaseLength (one byte cut at
+      bit 6: Phase = byte / 64, PhaseLength = byte % 64; Bit takes one bit, drop:N clears one).
+    - Sound SNDD: the attenuation distances (byte * 5, byte * 100) and SoundDataExtended's StartTime and StopTime
+      (byte * 1440 / 256): the language divides, it doesn't multiply.
+    - Leveled lists, LVLD and LVLF: ChanceNone is the low 7 bits over 100, and Flags is LVLF ORed with LVLD's top bit:
+      two encodings on one value, and one field from two subrecords.
+    - Global FLTV: GlobalInt's and GlobalShort's Data are the stored float cut to a whole number; FNAM's character picks
+      the class (a Char field).
+    - Condition CTDA's first byte (compare operator in the top 4 bits, flags in the low 4): CompareOperator and Flags.
+      An older condition's CTDT isn't laid out: a package that holds one goes to Mutagen (see Define Condition).
+    - DIAL's QSTI after a QSTR (Mutagen's FillBinaryQuestsCustom adds them to the same list): the language's SubRepeat
+      takes one run, so such a topic goes to Mutagen (see Record DIAL).
+    - PGRD's PGRR connections and NumConnections (see Record PGRD).
+    - Water DATA (2, 42, 62, 86 or 102 bytes; the last 2 are the damage at every length) and CombatStyle CSTD's Flags
+      (the byte at 0x50 ORed with the int32 at 0x78 shifted left 8): a length the language can't choose by, a value
+      from two places.
+    - Effect EFID (a check that EFIT names the same effect, no value of its own) and a cell's, worldspace's and
+      topic's children and timestamps (group data, not a record's bytes).
+-->
+<HandReadLayouts game="Oblivion">
+  <!-- The record header: 20 bytes. MajorRecordFlagsRaw, FormKey and VersionControl: MajorRecordBinaryCreateTranslation.
+       FillBinaryStructs (Mutagen.Bethesda.Core); the rest are views of the flags. -->
+  <Header object="OblivionMajorRecord">
+    <Bytes length="4" why="the record's signature" />
+    <U32 why="the size of the record's data, as stored (compressed: the compressed size)" />
+    <I32 field="MajorRecordFlagsRaw" name="flags" />
+    <Bit of="flags" index="5" field="IsDeleted" />
+    <Bit of="flags" index="18" field="IsCompressed" />
+    <View of="flags" field="OblivionMajorRecordFlags" />
+    <View of="flags" field="MajorFlags" optional="true" />
+    <FormID field="FormKey" />
+    <U32 field="VersionControl" />
+  </Header>
+
+  <!-- The plugin header, TES4: its 20-byte record header (OblivionModHeader's own fields, the generated FillBinaryStructs;
+       the version stands where other records keep their version control), then the master list
+       (FillBinaryMasterReferencesCustom: from the first MAST, each item MasterReference's generated reader, MAST then
+       DATA, the master's file size). -->
+  <Header sig="TES4" object="OblivionModHeader">
+    <Bytes length="4" expect="54455334" why="the signature, TES4" />
+    <U32 why="the size of the header's data" />
+    <U32 field="Flags" />
+    <U32 field="FormID" />
+    <I32 field="Version" />
+  </Header>
+  <Record sig="TES4" object="OblivionModHeader">
+    <Segments start="MAST" field="MasterReferences" reader="generated">
+      <Sub sig="MAST"><ZString field="Master" /></Sub>
+      <Sub sig="DATA" optional="true"><U64 field="FileSize" /></Sub>
+    </Segments>
+  </Record>
+
+  <!-- ARMO DATA: the armor rating is a uint16 of hundredths (ArmorDataBinaryCreateTranslation.FillBinaryArmorValueCustom:
+       the number / 100f); value, health and weight follow, read by the generated reader. -->
+  <Record sig="ARMO" object="Armor">
+    <Sub sig="DATA" optional="true" field="Data">
+      <U16 field="ArmorValue" encoding="div:100" />
+      <U32 field="Value" />
+      <U32 field="Health" />
+      <F32 field="Weight" />
+    </Sub>
+  </Record>
+
+  <!-- PACK (Records/Major Records/AIPackage.cs, AIPackageTarget.cs):
+       - PKDT (AIPackageDataBinaryCreateTranslation.FillBinaryFlagsCustom): in 8 bytes the flags a uint32, the type a
+         byte, three bytes after it; in 4 bytes (561 packages of Oblivion.esm) the flags a uint16, the type the byte at
+         2. A Switch on the subrecord's length (#length, 2026-12-19); any other length Mutagen refuses;
+       - PTDT: the target's object type, then by it (AIPackageTarget.IsRecord: 0 a specific reference, 1 an object ID) a
+         FormID (ObjectRecord; Object stays 0) or a number (Object; ObjectRecord null), then the count
+         (AIPackageTargetBinaryCreateTranslation.FillBinaryObjectCustom). -->
+  <Record sig="PACK" object="AIPackage">
+    <Sub sig="PKDT" optional="true" field="Data">
+      <Switch on="#length">
+        <Case value="4">
+          <U16 field="Flags" />
+          <U8 field="Type" />
+          <Bytes length="1" why="the byte after the type" />
+        </Case>
+        <Case value="8">
+          <U32 field="Flags" />
+          <U8 field="Type" />
+          <Bytes length="3" why="filler after the type; Mutagen writes zeros" />
+        </Case>
+      </Switch>
+    </Sub>
+    <Sub sig="PTDT" optional="true" field="Target">
+      <I32 field="ObjectType" name="objectType" />
+      <Switch on="objectType">
+        <Case value="0,1"><FormID field="ObjectRecord" /><Const field="Object" value="0" /></Case>
+        <Default><I32 field="Object" /><Null field="ObjectRecord" /></Default>
+      </Switch>
+      <I32 field="Count" />
+    </Sub>
+    <SubRepeat sig="CTDA" field="Conditions"><Use name="Condition" /><I32 field="ThirdParameter" /></SubRepeat>
+  </Record>
+
+  <!-- A condition, CTDA (Records/Common Subrecords/Condition.cs, ConditionParameters.cs): the first byte holds the compare
+       operator (its top 4 bits) and the flags (its low 4: ConditionBinaryCreateTranslation.FillBinaryInitialParserCustom),
+       which the language can't cut into two values, so neither is laid out; the flag UseGlobal (0x04) makes the comparison
+       a global's FormID (ComparisonGlobal; ComparisonValue 0), else a float; the function (its low 16 bits:
+       Condition.FirstParameterIsRecord and SecondParameterIsRecord) makes each parameter a FormID (…Record; the number 0)
+       or an int32 (FillBinaryFirstParameterCustom, FillBinarySecondParameterCustom); a CTDA then holds ThirdParameter. An
+       older CTDT is the same 20 bytes without it: Mutagen reads it as a CTDA whose ThirdParameter is 0
+       (Condition.CustomRecordTypeTrigger), in the same list. Only CTDA is laid out (the Record's SubRepeat adds
+       ThirdParameter): BethAgent's list reads find a record by CTDT too (the subrecords Mutagen's reader of a list's
+       entries takes that the schema has no field for, RawList.ForeignSigs) and send it to Mutagen. A Segments
+       start="CTDA,CTDT" with a Switch on the start would lay CTDT out too, but the value walk reads a Segments' items as
+       runs cut for Mutagen's generated reader of the item, and sent every package to Mutagen. -->
+  <Define name="Condition">
+    <U8 name="first" why="the compare operator (top 4 bits) and the flags (low 4 bits)" />
+    <Bytes length="3" field="Fluff" />
+    <Switch on="first" mask="0x04">
+      <Case value="4"><FormID field="ComparisonGlobal" /><Const field="ComparisonValue" value="0" /></Case>
+      <Default><F32 field="ComparisonValue" /><Null field="ComparisonGlobal" /></Default>
+    </Switch>
+    <U32 field="Function" name="function" />
+    <Switch on="function" mask="0xFFFF">
+      <Case value="1,27,32,42,43,44,45,47,53,56,58,59,60,66,67,68,69,71,72,73,74,76,79,84,99,122,129,130,132,136,149,161,162,163,172,180,182,193,195,197,199,201,214,223,224,228,230,246,278,280,288,310,1107,1122,2213,2214,2215,2216,2217,2218,2219,2220,2221,2222,2223,2224,2225,2226,2227,2228,2229,2230,2231,2232,2233">
+        <FormID field="FirstParameterRecord" /><Const field="FirstParameter" value="0" />
+      </Case>
+      <Default><I32 field="FirstParameter" /><Null field="FirstParameterRecord" /></Default>
+    </Switch>
+    <Switch on="function" mask="0xFFFF">
+      <Case value="60,230,280,1124"><FormID field="SecondParameterRecord" /><Const field="SecondParameter" value="0" /></Case>
+      <Default><I32 field="SecondParameter" /><Null field="SecondParameterRecord" /></Default>
+    </Switch>
+  </Define>
+
+  <!-- DIAL (Records/Major Records/DialogTopic.cs, FillBinaryQuestsCustom): the quests, one QSTI each. Mutagen takes
+       every QSTI of the record into the list, also those after a QSTR; the SubRepeat takes the first run, and a record
+       with a QSTI after the run goes to Mutagen (the value walk: a subrecord of a signature the layout takes at its top
+       that no layout read). The topic's children and timestamp are its group's, not the record's bytes. -->
+  <Record sig="DIAL" object="DialogTopic">
+    <SubRepeat sig="QSTI" field="Quests"><FormID field="FormKey" /></SubRepeat>
+  </Record>
+
+  <!-- PGRD (Records/Major Records/PathGrid.cs, PathGridBinaryCreateTranslation.FillBinaryPointToPointConnections): DATA
+       the number of points; PGRP the points, 16 bytes each (as many as fit: Mutagen counts PGRP's bytes and refuses a
+       count that differs), each a P3Float, its number of connections and three bytes; then PGAG and PGRR in either
+       order: PGAG kept as bytes, PGRR the int16 connections of every point in turn, as many as each point's count. The
+       language can't hand each point its own count from another subrecord, so the connections aren't laid out. -->
+  <Record sig="PGRD" object="PathGrid">
+    <Sub sig="DATA"><U16 why="the number of points; Mutagen counts PGRP's points" /></Sub>
+    <Sub sig="PGRP">
+      <Repeat count="end" field="PointToPointConnections">
+        <P3F32 field="Point" />
+        <U8 why="NumConnections, the point's number of connections in PGRR: Mutagen's overlay reads it, its class reader (PathGridBinaryCreateTranslation.ReadPathGridPoint) cuts the connections by it but leaves NumConnections 0, and BethAgent's Mutagen route gives 0, so it isn't laid out" />
+        <Bytes length="3" field="Unused" />
+      </Repeat>
+    </Sub>
+    <Sub sig="PGAG" optional="true"><Bytes field="PGAG" /></Sub>
+  </Record>
+
+  <!-- REFR (Records/Major Records/PlacedObject.cs): XSED's first byte is the SpeedTree seed, any bytes after it Unknown
+       (FillBinarySpeedTreeSeedCustom; 573 of Oblivion.esm's XSED are 4 bytes); an ONAM, whatever it holds, makes
+       OpenByDefault true (FillBinaryOpenByDefaultCustom; the overlay keeps only where it is). -->
+  <Record sig="REFR" object="PlacedObject">
+    <Sub sig="XSED" optional="true">
+      <U8 field="SpeedTreeSeed" />
+      <IfMore><Bytes field="Unknown" /></IfMore>
+    </Sub>
+    <Sub sig="ONAM" optional="true"><Const field="OpenByDefault" value="True" /></Sub>
+  </Record>
+
+  <!-- SCPT SCHR (ScriptMetaSummary): CompiledSize is the int32 at 8, which the overlay reads where it is
+       (ScriptMetaSummaryBinaryOverlay.GetCompiledSizeCustom; the class reader passes over it and takes the compiled
+       script's length). The rest is the generated reader's. -->
+  <Record sig="SCPT" object="Script">
+    <Sub sig="SCHR" optional="true" field="Fields.MetadataSummary">
+      <I32 field="Unknown" />
+      <U32 field="RefCount" />
+      <I32 field="CompiledSize" />
+      <U32 field="VariableCount" />
+      <U32 field="Type" />
+    </Sub>
+  </Record>
+
+  <!-- REGN (Records/Major Records/Region.cs, RegionData.cs): ICON after the EditorID (FillBinaryIconCustom); then each
+       RDAT starts a data block: its uint32 picks the block (2 objects, 3 weather, 4 map, 5 icon, 6 grasses, 7 sounds),
+       then the block's flags (a byte), priority (a byte) and two bytes (RegionDataBinaryCreateTranslation.
+       FillBinaryHeaderLogicCustom); the block's generated reader reads on from the RDAT (RDOT, RDWT, RDMP, RDGS, RDMD and
+       RDSD). The icon block is followed by the record's ICON (ParseRegionData). -->
+  <Record sig="REGN" object="Region">
+    <Generated sigs="EDID" />
+    <Sub sig="ICON" optional="true" at="cursor"><ZString field="Icon" /></Sub>
+    <Segments start="RDAT">
+      <Sub sig="RDAT">
+        <U32 name="type" />
+        <Switch on="type">
+          <Case value="2"><Object field="Objects"><Use name="RegionDataHeader" /></Object></Case>
+          <Case value="3"><Object field="Weather"><Use name="RegionDataHeader" /></Object></Case>
+          <Case value="4"><Object field="MapName"><Use name="RegionDataHeader" /></Object></Case>
+          <Case value="5"><Object field="IconData"><Use name="RegionDataHeader" /></Object></Case>
+          <Case value="6"><Object field="Grasses"><Use name="RegionDataHeader" /></Object></Case>
+          <Case value="7"><Object field="Sounds"><Use name="RegionDataHeader" /></Object></Case>
+        </Switch>
+      </Sub>
+      <Switch on="type">
+        <Case value="2"><Object field="Objects" reader="generated"><Generated sigs="RDOT" /></Object></Case>
+        <Case value="3"><Object field="Weather" reader="generated"><Generated sigs="RDWT" /></Object></Case>
+        <Case value="4"><Object field="MapName" reader="generated"><Generated sigs="RDMP" /></Object></Case>
+        <Case value="5"><Sub sig="ICON" optional="true" at="cursor"><ZString field="Icon" /></Sub></Case>
+        <Case value="6"><Object field="Grasses" reader="generated"><Generated sigs="RDGS" /></Object></Case>
+        <Case value="7"><Object field="Sounds" reader="generated"><Generated sigs="RDMD,RDSD" /></Object></Case>
+      </Switch>
+    </Segments>
+  </Record>
+  <!-- A region data block's header after its type (RegionData's FillBinaryHeaderLogicCustom) -->
+  <Define name="RegionDataHeader">
+    <U8 field="Flags" />
+    <U8 field="Priority" />
+    <Bytes length="2" why="padding, written as zeros" />
+  </Define>
+</HandReadLayouts>

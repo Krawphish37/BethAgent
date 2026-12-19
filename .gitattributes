@@ -1,0 +1,2 @@
+# Shell scripts keep Unix line ends on every PC: bash stops on a Windows line end.
+*.sh text eol=lf

@@ -1,0 +1,13 @@
+arma	plugin=Skyrim.esm pattern=ArmorIron
+broken-links	plugin=Dawnguard.esm all=1
+counts	plugin=Dawnguard.esm
+find	plugin=Skyrim.esm pattern=Sword type=WEAP
+links-to	plugin=Dawnguard.esm target=SilverSword
+overrides	plugin=Dawnguard.esm type=Npc
+placed	plugin=Dawnguard.esm record=BlackPlane01
+keyword-users	plugin=Skyrim.esm keyword=WeapTypeSword
+kw	plugin=Skyrim.esm record=IronSword
+scripts-used	plugin=Skyrim.esm type=Container
+vmad	plugin=Skyrim.esm type=Armor
+vmad	plugin=Skyrim.esm record=MQ101
+new	plugin=Skyrim.esm type=Weapon

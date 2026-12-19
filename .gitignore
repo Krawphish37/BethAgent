@@ -1,0 +1,31 @@
+# build output
+bin/
+obj/
+dist/
+
+# BethAgent's own databases and run-time files, and anything from a game or mod: never commit these
+Cache/
+BethAgent.Pack/Service/data/
+BethAgent.Pack/Service/logs/
+BethAgent.Pack/Service/results/
+BethAgent.Pack/Service/tmp/
+BethAgent.Pack/Service/usage.txt
+BethAgent.Pack/tools/
+scratch/
+BethAgent.Pack/kept/
+BethAgent.Pack/indexes/
+BethAgent.Pack/state/
+*.db
+*.db-wal
+*.db-shm
+*.esm
+*.esp
+*.esl
+*.ba2
+*.bak
+BethAgent.Pack/extensions/
+# Your settings: BethAgent writes a commented default on first start; edits stay yours across updates
+BethAgent.Pack/bethagent.json
+
+# BethAgent as it is laid out to run (build\make.sh)
+out/

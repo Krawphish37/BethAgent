@@ -1,0 +1,63 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Generates schema.db from Mutagen's own record definitions. See design/agent-first/notes/M1.md. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>schemagen</AssemblyName>
+    <RootNamespace>BethAgent.SchemaGen</RootNamespace>
+    <!-- Built once, the same for every platform: without this, publishing BethAgent for one platform (-r win-x64) builds
+         the generator a second time for that platform and stops on the duplicate files (NETSDK1152). -->
+    <IsRidAgnostic>true</IsRidAgnostic>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The Mutagen build the schema is made for. Its record definitions (the Loqui XML under loqui\, in the package
+         since fixes.14, C182) are read from the restored package, and Core's (MajorRecord, MasterReference, since
+         fixes.18, C49) from the Core package beside it. The build fails when the package's nuspec doesn't name the
+         compiled assembly's version and commit, or when an XML file differs from its package's .nupkg. -->
+    <!-- NuGetPackageRoot ends in a slash only when NUGET_PACKAGES (or the default) does: add one when it doesn't -->
+    <SchemaPackageDir>$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))$(GamePackageLower)\$(MutagenVersion)</SchemaPackageDir>
+    <!-- Core's package, which carries MajorRecord.xml and MasterReference.xml since fixes.18 (C49): the version the
+         Starfield package depends on, the same as MutagenVersion -->
+    <SchemaCorePackageDir>$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))mutagen.bethesda.core\$(MutagenVersion)</SchemaCorePackageDir>
+    <SchemaPairs>$(MSBuildProjectDirectory)\inputs\xedit-pairs-2026-11-29.tsv</SchemaPairs>
+    <!-- xEdit's record type names (GAPS S98), copied by schemagen import from the coverage project's inventory -->
+    <SchemaRecordNames>$(MSBuildProjectDirectory)/inputs/xedit-record-names-2026-11-15.tsv</SchemaRecordNames>
+    <SchemaEvidence>$(MSBuildProjectDirectory)\inputs\unknown-fields-r4-2026-11-10.tsv</SchemaEvidence>
+    <SchemaAnnotations>$(MSBuildProjectDirectory)\annotations.tsv</SchemaAnnotations>
+    <SchemaReport>$(MSBuildProjectDirectory)\reports\unmatched-pairs.tsv</SchemaReport>
+    <!-- The Creation Kit's names (to-do F30, GAPS S41): display names, tooltips, ranges, Hidden flags of the engine's
+         reflected classes, fields and enum members, kept in the repo. `schemagen ck-import <dump.json> inputs` makes
+         the file from a new CK dump (see the README); the dump itself isn't read by the build. -->
+    <SchemaCkNames>$(MSBuildProjectDirectory)\inputs\ck-names-1.16.244.0.tsv</SchemaCkNames>
+  </PropertyGroup>
+
+  <!-- A game other than Starfield takes its inputs from inputs\<game>\ (the trial: empty tables, and the record header's layout). -->
+  <PropertyGroup Condition="'$(Game)' != 'Starfield'">
+    <SchemaGameInputs>$(MSBuildProjectDirectory)\inputs\$(Game.ToLowerInvariant())</SchemaGameInputs>
+    <SchemaPairs>$(SchemaGameInputs)\xedit-pairs.tsv</SchemaPairs>
+    <SchemaRecordNames>$(SchemaGameInputs)\xedit-record-names.tsv</SchemaRecordNames>
+    <SchemaEvidence>$(SchemaGameInputs)\unknown-fields.tsv</SchemaEvidence>
+    <SchemaAnnotations>$(SchemaGameInputs)\annotations.tsv</SchemaAnnotations>
+    <SchemaCkNames>none</SchemaCkNames>
+    <!-- Each game's report is a file of its own: a build of one game never rewrites another game's -->
+    <SchemaReport>$(MSBuildProjectDirectory)\reports\unmatched-pairs.$(Game.ToLowerInvariant()).tsv</SchemaReport>
+    <SchemaLayoutsArg>--layouts &quot;$(SchemaGameInputs)\HandReadLayouts.xml&quot; </SchemaLayoutsArg>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="$(GamePackage)" Version="[$(MutagenVersion)]" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
+    <InternalsVisibleTo Include="BethAgent.SchemaGen.Tests" />
+  </ItemGroup>
+
+  <!-- schema.db is a product of the build: made right after compiling, beside the program. -->
+  <ItemGroup>
+    <SchemaInput Include="$(SchemaPackageDir)\loqui\**\*.xml;$(SchemaCorePackageDir)\loqui\**\*.xml;$(SchemaPackageDir)\$(GamePackageLower).nuspec;$(SchemaPairs);$(SchemaRecordNames);$(SchemaEvidence);$(SchemaAnnotations);$(SchemaCkNames)" />
+  </ItemGroup>
+  <Target Name="GenerateSchema" AfterTargets="Build" Inputs="@(SchemaInput);$(TargetPath)" Outputs="$(OutDir)schema.db">
+    <Exec Command="dotnet &quot;$(TargetPath)&quot; build --package &quot;$(SchemaPackageDir)&quot; --pairs &quot;$(SchemaPairs)&quot; --record-names &quot;$(SchemaRecordNames)&quot; --evidence &quot;$(SchemaEvidence)&quot; --annotations &quot;$(SchemaAnnotations)&quot; --ck-names &quot;$(SchemaCkNames)&quot; $(SchemaLayoutsArg)--report &quot;$(SchemaReport)&quot; --out &quot;$(OutDir)schema.db&quot;" />
+  </Target>
+
+</Project>
