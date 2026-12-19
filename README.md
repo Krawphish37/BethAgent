@@ -264,10 +264,11 @@ Version `1.0.0`: the first release. Checked on one PC (Steam installs):
 - **Read from the bytes where it can:** most fields a query names are read straight from the records' bytes, which is what makes a question fast. Every such field was compared with Mutagen's reading of the same record on each game's main file (Starfield on one expansion file): 9.7 million values, none different.
 - **Starfield:** the same records and values as SFSearch reads on one expansion file (65,496 records), under official Mutagen's field names where SFSearch's differ.
 - **The other five games:** read once across a mod collection each (see "The games"), and the faults that showed were fixed.
+- **The VR editions:** Skyrim VR and Fallout 4 VR answer with their base files: the load order, records, and each edition's own plugin (`SkyrimVR.esm`, `Fallout4_VR.esm`) read whole.
 - **The download:** before a release it is built from a clean copy, unpacked into a folder with spaces in its name, set up and asked, with no .NET of the PC used (`build/release-check.sh`).
 - **The numbers in "What the first question costs" and "What is on disk"** were measured with SFSearch 2.6.2 on a 370-plugin Starfield setup; BethAgent reads Starfield the same way.
 
-Not tested yet: another PC; GOG and Game Pass installs; the VR editions since the move to one Mutagen build; a plugin Mutagen can't read is reported, not read around. Found a problem? Open an issue with the output of `beth.cmd version` and the command you ran.
+Not tested yet: another PC; GOG and Game Pass installs; a VR edition with mods (its `plugins.txt`); a plugin Mutagen can't read is reported, not read around. Found a problem? Open an issue with the output of `beth.cmd version` and the command you ran.
 
 ## License
 GPL-3.0, because Mutagen and the libraries around it are. See `LICENSE` and `THIRD_PARTY_NOTICES.md`.
