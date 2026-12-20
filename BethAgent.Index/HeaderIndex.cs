@@ -78,6 +78,9 @@ public sealed class PluginProblems
     public IReadOnlyList<int> OverridesOfNothing { get; internal set; } = Array.Empty<int>();
     public int Unresolved { get; internal set; }
     public int Duplicates { get; internal set; }
+    /// <summary>Entries of this plugin that override the same record of a light or Medium master as an earlier entry
+    /// of it, written with another ID (0044EA and 0004EA): the game reads both as one record and keeps one (S219).</summary>
+    public IReadOnlyList<int> SameRecordTwice { get; internal set; } = Array.Empty<int>();
     public bool BothSizeFlags { get; internal set; }
     /// <summary>Why the plugin has no segment (not a plugin, can't be walked, changed while it was read).</summary>
     public string? ReadError { get; internal set; }
@@ -90,7 +93,11 @@ public sealed class PluginProblems
     /// plugin whose master was dropped is dropped too").</summary>
     public string? MasterUnreadable { get; internal set; }
 
-    public bool Any => MissingMasters.Count + MastersNotLoaded.Count + MastersLoadedAfter.Count + TypeMismatches.Count + OverridesOfNothing.Count + Unresolved + Duplicates > 0 || BothSizeFlags || ReadError != null || Refused != null || MasterRefused != null || MasterUnreadable != null;
+    public bool Any => MissingMasters.Count + MastersNotLoaded.Count + MastersLoadedAfter.Count + TypeMismatches.Count + OverridesOfNothing.Count + SameRecordTwice.Count + Unresolved + Duplicates > 0 || BothSizeFlags || ReadError != null || Refused != null || MasterRefused != null || MasterUnreadable != null;
+
+    /// <summary>True when something is wrong. Records a plugin holds under a master's IDs that the master doesn't hold
+    /// (<see cref="OverridesOfNothing"/>) are no fault by themselves: plugins add records that way on purpose (S219).</summary>
+    public bool AnyFault => MissingMasters.Count + MastersNotLoaded.Count + MastersLoadedAfter.Count + TypeMismatches.Count + SameRecordTwice.Count + Unresolved + Duplicates > 0 || BothSizeFlags || ReadError != null || Refused != null || MasterRefused != null || MasterUnreadable != null;
 
     public IEnumerable<string> Lines()
     {
@@ -103,8 +110,9 @@ public sealed class PluginProblems
         if (MastersNotLoaded.Count > 0) yield return $"master(s) not loaded: {string.Join(", ", MastersNotLoaded)}";
         if (MastersLoadedAfter.Count > 0) yield return $"master(s) load after it: {string.Join(", ", MastersLoadedAfter)}";
         if (TypeMismatches.Count > 0) yield return $"{TypeMismatches.Count:N0} override(s) of a different type than their base: built for an older version of a master?";
-        if (OverridesOfNothing.Count > 0) yield return $"{OverridesOfNothing.Count:N0} override(s) of a record their master doesn't have";
+        if (OverridesOfNothing.Count > 0) yield return $"{OverridesOfNothing.Count:N0} record(s) under a master's IDs that the master doesn't hold: added there by this plugin (injected), or built for another version of it. Not a fault by itself";
         if (Duplicates > 0) yield return $"{Duplicates:N0} record(s) repeat a FormKey the plugin already holds";
+        if (SameRecordTwice.Count > 0) yield return $"{SameRecordTwice.Count:N0} override(s) are the same record of a light or Medium master as an earlier one of this plugin, written with another ID: the game reads both as one";
         if (BothSizeFlags) yield return "the header has both the Light (Small) and the Medium flag; read as Light";
     }
 }
@@ -628,12 +636,13 @@ public sealed class HeaderIndex : IDisposable
             {
                 int owner = p.OwnerToPlugin[entries[i].Owner];
                 if (owner < 0 || owner == p.Id) continue;
-                list.Add(((ulong)owner << 24 | entries[i].LocalId, p.Rank, new RecordRef(p.Id, i)));
+                list.Add(((ulong)owner << 24 | SeenId(_plugins[owner], entries[i].LocalId), p.Rank, new RecordRef(p.Id, i)));
             }
         }
         list.Sort((a, b) => a.Key != b.Key ? a.Key.CompareTo(b.Key) : a.Rank != b.Rank ? a.Rank.CompareTo(b.Rank) : a.Ref.Entry.CompareTo(b.Ref.Entry));
         var keys = new List<ulong>(); var start = new List<int>(); var holders = new RecordRef[list.Count];
         var mismatch = _plugins.Select(_ => new List<int>()).ToArray(); var noBase = _plugins.Select(_ => new List<int>()).ToArray();
+        var twice = _plugins.Select(_ => new List<int>()).ToArray();
         for (int i = 0; i < list.Count; i++)
         {
             if (i == 0 || list[i].Key != list[i - 1].Key) { keys.Add(list[i].Key); start.Add(i); }
@@ -652,6 +661,10 @@ public sealed class HeaderIndex : IDisposable
             for (int h = _ovStart[g]; h < _ovStart[g + 1]; h++)
             {
                 var r = _ovHolders[h];
+                // The same plugin again in one group, under another written ID: one record to the game (a group is in
+                // load order, then file order, so a plugin's entries are next to each other)
+                if (h > _ovStart[g] && _ovHolders[h - 1].Plugin == r.Plugin
+                    && _plugins[r.Plugin].Segment![r.Entry].LocalId != _plugins[r.Plugin].Segment![_ovHolders[h - 1].Entry].LocalId) twice[r.Plugin].Add(r.Entry);
                 if (baseSig == null) noBase[r.Plugin].Add(r.Entry);
                 else if (_plugins[r.Plugin].Segment!.SignatureOf(_plugins[r.Plugin].Segment![r.Entry]) != baseSig) mismatch[r.Plugin].Add(r.Entry);
             }
@@ -666,7 +679,7 @@ public sealed class HeaderIndex : IDisposable
                 MissingMasters = masters.Where(m => !_byName.TryGetValue(m, out var mp) || mp.Header == null).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
                 MastersNotLoaded = !p.Order.Enabled ? Array.Empty<string>() : masters.Where(m => _byName.TryGetValue(m, out var mp) && mp.Header != null && !mp.Order.Enabled).ToArray(),
                 MastersLoadedAfter = !p.Order.Enabled ? Array.Empty<string>() : masters.Where(m => _byName.TryGetValue(m, out var mp) && mp.Order.Enabled && mp.Order.Position > p.Order.Position).ToArray(),
-                TypeMismatches = mismatch[p.Id], OverridesOfNothing = noBase[p.Id],
+                TypeMismatches = mismatch[p.Id], OverridesOfNothing = noBase[p.Id], SameRecordTwice = twice[p.Id],
                 Unresolved = p.Segment?.Unresolved ?? 0, Duplicates = p.Segment?.Duplicates ?? 0,
             };
             if (_refusals.TryGetValue(p.Name, out var refused) && refused.Content == p.ContentKey) pr.Refused = refused.Error;
@@ -713,6 +726,7 @@ public sealed class HeaderIndex : IDisposable
     public RecordVersions? Versions(string plugin, uint localId)
     {
         if (!_byName.TryGetValue(plugin, out var origin)) return null;
+        localId = SeenId(origin, localId);
         var holders = new List<RecordRef>();
         int own = origin.Segment?.Find(origin.Segment.SelfOwner, localId) ?? -1;
         if (own >= 0) holders.Add(new RecordRef(origin.Id, own));
@@ -790,7 +804,86 @@ public sealed class HeaderIndex : IDisposable
 
     string FormKeyText(IndexedPlugin p, int owner, uint localId) =>
         owner >= Entry.UnresolvedOwner ? $"{(uint)(owner & 0xFF) << 24 | localId:X8}:(unresolved in {p.Name})"
-        : $"{localId:X6}:{(p.OwnerToPlugin[owner] >= 0 ? _plugins[p.OwnerToPlugin[owner]].Name : p.Segment!.Names[owner])}";
+        : p.OwnerToPlugin[owner] is >= 0 and var o ? $"{(o == p.Id ? localId : SeenId(_plugins[o], localId)):X6}:{_plugins[o].Name}"
+        : $"{localId:X6}:{p.Segment!.Names[owner]}";
+
+    /// <summary>The ID the game reads when another plugin names a record of this one. A light plugin's IDs are the low
+    /// 12 bits and a Medium one's the low 16: the game drops what a file writes above them, so 0044EA of a light master
+    /// is its record 0004EA (S219). An ID the plugin holds as written stays as it is.</summary>
+    public static uint SeenId(IndexedPlugin origin, uint localId)
+    {
+        // Where a file numbers each size of master by itself (Starfield) no file can write such an ID: nothing is cut
+        if (PluginHeader.SeparatedMasters || origin.Header == null || origin.Segment == null) return localId;
+        uint mask = IdMask(origin);
+        // FFFFFF is what FFFFFFFF (a field's "none") reads as: no record's ID, so it is never cut to FFF
+        if (localId <= mask || localId == 0xFFFFFF || origin.Segment.Find(origin.Segment.SelfOwner, localId) >= 0) return localId;
+        return localId & mask;
+    }
+
+    /// <summary>The bits of an ID the game keeps for a record of this plugin: 0xFFF for a light plugin (an .esl by its
+    /// name too), 0xFFFF for a Medium one, else all 24.</summary>
+    public static uint IdMask(IndexedPlugin origin) => IdMask(origin.Name, origin.Header?.Style ?? MasterStyle.Full);
+
+    public static uint IdMask(string name, MasterStyle style) =>
+        (name.EndsWith(".esl", StringComparison.OrdinalIgnoreCase) ? MasterStyle.Small : style) switch { MasterStyle.Small => 0xFFF, MasterStyle.Medium => 0xFFFF, _ => 0xFFFFFF };
+
+    /// <summary>The same for a key that is already in that form (a link's target as Mutagen writes it): the string
+    /// itself unless the game reads another ID.</summary>
+    /// <summary>
+    /// The entry of a plugin that the game reads as this record of one of its masters: the entry written with that ID,
+    /// or else one written with digits above the master's size (S219: 0044EA for 0004EA). -1: the plugin holds none.
+    /// <paramref name="owner"/> is the master's place in the plugin's own list; <paramref name="origin"/> is that
+    /// master in the index (null: not there, so only the ID as written can be looked up).
+    /// </summary>
+    public static int FindRead(IndexedPlugin p, IndexedPlugin? origin, int owner, uint localId)
+    {
+        var seg = p.Segment;
+        if (seg == null) return -1;
+        int at = seg.Find(owner, localId);
+        if (at >= 0 || origin == null || PluginHeader.SeparatedMasters) return at;
+        uint mask = IdMask(origin);
+        if (mask >= 0xFFFFFF) return -1;
+        // The ID asked may itself be written long (a link's target): the record is the one the game reads it as
+        uint seen = SeenId(origin, localId);
+        if (seen != localId && (at = seg.Find(owner, seen)) >= 0) return at;
+        if (owner == seg.SelfOwner || seen > mask) return -1;
+        for (int i = seg.LowerBound(owner, mask + 1); i < seg.FirstUnresolved && seg[i].Owner == owner; i++)
+            if ((seg[i].LocalId & mask) == seen && SeenId(origin, seg[i].LocalId) == seen) return i;
+        return -1;
+    }
+
+    /// <summary>A line for the answer when the game reads an asked FormKey as another ID (the asked ID is above a
+    /// light or Medium plugin's size and the plugin holds no such record). Null when it is read as asked.</summary>
+    public string? CutNote(string plugin, uint localId)
+    {
+        if (!_byName.TryGetValue(plugin, out var origin)) return null;
+        uint seen = SeenId(origin, localId);
+        return seen == localId ? null
+            : $"{localId:X6}:{origin.Name} was read as {seen:X6}:{origin.Name}: {origin.Name} is a light or Medium plugin and holds no record {localId:X6}, and the game cuts such an ID to the plugin's size.";
+    }
+
+    public string SeenKeyOrSame(string formKey)
+    {
+        if (!TryParseFormKey(formKey, out var plugin, out var id) || id <= 0xFFF || !_byName.TryGetValue(plugin, out var origin)) return formKey;
+        uint seen = SeenId(origin, id);
+        return seen == id ? formKey : $"{seen:X6}:{plugin}";
+    }
+
+    /// <summary>"0004EA:Mod.esp" for "0044EA:Mod.esp" when Mod.esp is light: a FormKey as written, with the ID the game
+    /// reads (<see cref="SeenId"/>), six upper-case digits. A plugin that isn't in Data keeps the ID as written.</summary>
+    public string SeenKey(string formKey)
+    {
+        if (!TryParseFormKey(formKey, out var plugin, out var id)) return formKey;
+        return _byName.TryGetValue(plugin, out var origin) ? $"{SeenId(origin, id):X6}:{plugin}" : $"{id:X6}:{plugin}";
+    }
+
+    /// <summary>The ID an override's file writes, when the game reads another one (<see cref="SeenId"/>); else null.</summary>
+    public uint? WrittenId(RecordRef r)
+    {
+        var p = _plugins[r.Plugin]; var e = p.Segment![r.Entry];
+        if (e.IsUnresolved || p.OwnerToPlugin[e.Owner] is not (>= 0 and var o) || o == p.Id) return null;
+        return SeenId(_plugins[o], e.LocalId) != e.LocalId ? e.LocalId : null;
+    }
 
     /// <summary>A record's FormKey as Describe writes it, alone: for a caller that reads millions of records and keeps
     /// only that (the SQL layer's columns read from the records' bytes, J30).</summary>

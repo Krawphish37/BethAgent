@@ -111,7 +111,7 @@ namespace BethAgent.Engine
                 var eng = EngineIndex.Get();
                 var v = eng.Check();
                 var ix = eng.Index;
-                answer.Line($"Header index: complete. {ix.Plugins.Count:N0} plugins in Data ({ix.LoadOrderEntries.Count(e => e.Enabled):N0} loaded), {ix.TotalRecords:N0} records, {Mb(ix.TotalSegmentBytes)} of segments; checked against the files in {v.Ms:N0} ms. {ix.Plugins.Count(p => p.Problems.Any):N0} plugin(s) have problems (loadorder problems lists them).");
+                answer.Line($"Header index: complete. {ix.Plugins.Count:N0} plugins in Data ({ix.LoadOrderEntries.Count(e => e.Enabled):N0} loaded), {ix.TotalRecords:N0} records, {Mb(ix.TotalSegmentBytes)} of segments; checked against the files in {v.Ms:N0} ms. {ix.Plugins.Count(p => p.Problems.AnyFault):N0} plugin(s) have problems (loadorder problems lists them).");
                 var (have, could, links, bytes, names) = EngineLinks.Totals(ix);
                 string linksLine = have >= could
                     ? $"Link index: complete. {have:N0} of {could:N0} plugins have a link file: {links:N0} links, {names:N0} in-game names, {Mb(bytes)}."

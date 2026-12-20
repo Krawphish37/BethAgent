@@ -300,7 +300,8 @@ public sealed partial class CompareSession : IDisposable
         if (seg == null) return null;
         int o = seg.OwnerOf(owner);
         if (o < 0) return null;
-        int at = seg.Find(o, localId);
+        // The record as this plugin holds it: under that ID, or written with digits above a light master's size (S219)
+        int at = HeaderIndex.FindRead(p!, index.Plugin(owner), o, localId);
         return at < 0 ? null : new RecordRef(p!.Id, at);
     }
 

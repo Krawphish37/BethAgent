@@ -118,7 +118,7 @@ Every answer below is real, cut with "…" where long. The examples are written 
 | `type(fk)`, `sig(fk)` | Its record type (`Weapon`) and signature (`WEAP`) |
 | `winner(fk)` | The plugin whose version the game uses |
 | `versions(fk)` | The loaded plugins that hold it, in load order, as a JSON list. NULL when no plugin in Data has the record |
-| `formkey(text)` | The FormKey a text stands for: itself when it is a FormKey, else the FormKey of the record with that EditorID |
+| `formkey(text)` | The FormKey a text stands for: itself when it is a FormKey, else the FormKey of the record with that EditorID. A link column shows an ID as the file writes it; where a file writes a light master's record with extra digits (`0029A4` for `0009A4`), `formkey(column)` gives the ID the game reads, as `Links.ToKey` does |
 | `formid(fk)`, `formkey(number, plugin)` | A FormKey's own number as a whole number (`formid('07A120:Starfield.esm')` is 500000), and the FormKey of a number in a plugin (`formkey(500000, 'Starfield.esm')`): for holding a field of whole numbers against a plugin's records, or counting the records of a range |
 | `text(value, 'de')` | A translated value in another language |
 | `display(text)` | A text without the Creation Kit's tag |

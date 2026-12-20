@@ -211,6 +211,7 @@ namespace BethAgent.Engine
                 owner = op.Name; localId = fid; nothing = true;
                 targetLabel = $"[no such record] ({fid:X6}:{op.Name})";
                 answer.Note($"No plugin holds {fid:X6}:{op.Name}: a link to it points at nothing. Links to it are searched all the same.");
+                if (main.CutNote(op.Name, fid) is { } cutNote) answer.Note(cutNote);
             }
             else
             {
@@ -220,6 +221,8 @@ namespace BethAgent.Engine
                 targetLabel = ProblemNotes.Label(pick.Info);
                 if (!ProblemNotes.Add(answer, new[] { (pick.Ix, pick.Plugin, pick.ByPath ? (string?)pick.Plugin.Path : null) }, required: true)) return;
             }
+            // The ID the game reads: a light or Medium plugin's record named with bits above its size is the record below them (S219)
+            if (main.Plugin(owner) is { } seenIn) localId = HeaderIndex.SeenId(seenIn, localId);
 
             var uses = new List<(RecordEngine Engine, SessionUse Use)>();
             RecordEngine EngineFor(HeaderIndex ix) => EngineRecords.For(eng, ix);
@@ -321,6 +324,12 @@ namespace BethAgent.Engine
                 var byteSearched = new List<int>();
                 // Each place's target as its own segment numbers it (owner << 24 | local ID), for the world records' byte readers
                 var keyOf = new ulong[places.Count];
+                // A light or Medium owner's record is also what a file writes with bits above the owner's size (S219: 0044EA
+                // for 0004EA): the bits the game keeps for the owner, and whether it reads a written ID as the target's
+                var origin = main.Plugin(owner);
+                uint idMask = origin == null ? 0xFFFFFF : HeaderIndex.IdMask(origin);
+                bool Reads(uint id) => id == localId || origin != null && idMask < 0xFFFFFF && (id & idMask) == localId && HeaderIndex.SeenId(origin, id) == localId;
+                Func<uint, bool>? reads = origin == null ? null : Reads;
                 for (int place = 0; place < places.Count; place++)
                 {
                     var (ix, p, byPath) = places[place];
@@ -342,16 +351,16 @@ namespace BethAgent.Engine
                     {
                         searched.IndexPlugins++;
                         searched.IndexRecords += lf.Walked - lf.UnreadCount;
-                        var (first, end) = lf.Range(key);
                         var links = lf.Links;
-                        for (int i = first; i < end;)
-                        {
-                            int j = i + 1;
-                            while (j < end && links[j].From == links[i].From && links[j].Field == links[i].Field) j++;
-                            int entry = (int)links[i].From;
-                            if (typeMask == null || typeMask[seg[entry].Signature]) inHits.Add(new InHit(place, entry, lf.Fields[(int)links[i].Field], j - i, false));
-                            i = j;
-                        }
+                        foreach (var (first, end) in lf.Ranges(key, idMask, reads))
+                            for (int i = first; i < end;)
+                            {
+                                int j = i + 1;
+                                while (j < end && links[j].From == links[i].From && links[j].Field == links[i].Field) j++;
+                                int entry = (int)links[i].From;
+                                if (typeMask == null || typeMask[seg[entry].Signature]) inHits.Add(new InHit(place, entry, lf.Fields[(int)links[i].Field], j - i, false));
+                                i = j;
+                            }
                         if (lf.UnreadCount > 0)
                         {
                             // Records the walk couldn't read through Mutagen: their bytes are searched, so nothing is left out unsaid
@@ -372,14 +381,14 @@ namespace BethAgent.Engine
                         // The world link index: the records, fields and counts, read from the file; no byte search
                         searched.WorldIndexPlugins++;
                         searched.WorldIndexRecords += wf.Records - wf.UnreadCount;
-                        var (first, end) = wf.Range(key);
                         var postings = wf.Postings;
-                        for (int i = first; i < end; i++)
-                        {
-                            int entry = (int)postings[i].From;
-                            if (typeMask == null || typeMask[seg[entry].Signature])
-                                inHits.Add(new InHit(place, entry, wf.Fields[postings[i].Field], (int)Math.Min(int.MaxValue, wf.CountAt(i)), false));
-                        }
+                        foreach (var (first, end) in wf.Ranges(key, idMask, reads))
+                            for (int i = first; i < end; i++)
+                            {
+                                int entry = (int)postings[i].From;
+                                if (typeMask == null || typeMask[seg[entry].Signature])
+                                    inHits.Add(new InHit(place, entry, wf.Fields[postings[i].Field], (int)Math.Min(int.MaxValue, wf.CountAt(i)), false));
+                            }
                         if (wf.UnreadCount > 0)
                         {
                             // World records the build couldn't read: their bytes are searched, so nothing is left out unsaid
@@ -487,7 +496,7 @@ namespace BethAgent.Engine
                                     Dictionary<string, int>? hit = null;
                                     foreach (var row in rows)
                                     {
-                                        if (row.Target != keyOf[place]) continue;
+                                        if (row.Target != keyOf[place] && !(row.Target >> 24 == keyOf[place] >> 24 && Reads((uint)row.Target & 0xFFFFFF))) continue;
                                         string f; lock (worldFields) f = worldFields[row.Field];
                                         hit ??= new Dictionary<string, int>(StringComparer.Ordinal);
                                         hit[f] = hit.GetValueOrDefault(f) + (int)Math.Min(int.MaxValue, row.Count);
@@ -501,14 +510,14 @@ namespace BethAgent.Engine
                                 {
                                     bool listed = false;
                                     foreach (var l in rec.Record.EnumerateFormLinks())
-                                        if (l.FormKey.ID == localId && l.FormKey.ModKey == targetModKey) { listed = true; break; }
+                                        if (Reads(l.FormKey.ID) && l.FormKey.ModKey == targetModKey) { listed = true; break; }
                                     if (!listed) { output.Add(new Confirmed(place, phase, r.EntryIndex, null, null)); return; }
                                 }
                                 var sink = sinks.Value!;
                                 RecordLinks.Walk(rec.Record, sink);
                                 var found = new Dictionary<string, int>(StringComparer.Ordinal);
                                 foreach (var (field, target) in sink.Links)
-                                    if (target.ID == localId && target.ModKey.FileName.String.Equals(owner, StringComparison.OrdinalIgnoreCase))
+                                    if (Reads(target.ID) && target.ModKey.FileName.String.Equals(owner, StringComparison.OrdinalIgnoreCase))
                                         found[sink.Paths[field]] = found.GetValueOrDefault(sink.Paths[field]) + 1;
                                 output.Add(new Confirmed(place, phase, r.EntryIndex, found.Count == 0 ? null : found, null));
                             }

@@ -429,7 +429,7 @@ public sealed partial class RecordEngine
         if (problems.TypeMismatches.Contains(rec.Ref.Entry))
             card.Notes.Add($"This {info.Signature} overrides a record of another type in its master: {info.Plugin} was probably built for an older version of that master.");
         if (problems.OverridesOfNothing.Contains(rec.Ref.Entry))
-            card.Notes.Add($"This record's FormKey belongs to a master that has no such record.");
+            card.Notes.Add($"This record's FormKey belongs to a master that has no such record: {info.Plugin} adds it under that master's IDs (injected), or was built for another version of the master.");
         if (withDefaults) CardDefaults.Add(Schema, rec.Type, card);
         return card;
     }

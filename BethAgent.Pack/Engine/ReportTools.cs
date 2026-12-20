@@ -1000,6 +1000,7 @@ namespace BethAgent.Engine
     public sealed class LinkIndexBackLinks : IBackLinks
     {
         readonly ReadScope _scope;
+        readonly ReportSession _s;
         readonly List<(RecordEngine Engine, IndexedPlugin Plugin, LinkFile File)> _indexed = new();
         readonly ByteBackLinks? _bytes;
         readonly List<string> _plugins;
@@ -1032,7 +1033,7 @@ namespace BethAgent.Engine
 
         public LinkIndexBackLinks(ReportSession session, ReadScope scope, IReadOnlyList<(RecordEngine Engine, IndexedPlugin Plugin)> plugins)
         {
-            _scope = scope; _links = new HolderLinks(session);
+            _scope = scope; _s = session; _links = new HolderLinks(session);
             _plugins = plugins.Select(p => p.Plugin.Name).ToList();
             var rest = new List<(RecordEngine Engine, IndexedPlugin Plugin)>();
             foreach (var (engine, p) in plugins)
@@ -1160,7 +1161,7 @@ namespace BethAgent.Engine
 
         public IReadOnlyList<BackLink> Into(string formKey)
         {
-            string key = ReportSession.Canon(formKey);
+            string key = _s.Index.SeenKey(formKey);
             if (_answers.TryGetValue(key, out var have)) return have;
             var placedHolders = PreparePlaced();
             var result = new List<BackLink>();
@@ -1168,6 +1169,10 @@ namespace BethAgent.Engine
             {
                 var clock = Stopwatch.StartNew();
                 _lookups++;
+                // A light or Medium owner's record is also what a file writes with bits above the owner's size (S219)
+                var origin = _s.Index.Plugin(owner);
+                uint idMask = origin == null ? 0xFFFFFF : HeaderIndex.IdMask(origin);
+                Func<uint, bool>? reads = origin == null ? null : id => HeaderIndex.SeenId(origin, id) == localId;
                 // The placed references that hold the target's FormID, by their bytes
                 var placedHits = placedHolders.Of(key);
                 for (int pi = 0; pi < _indexed.Count; pi++)
@@ -1177,20 +1182,20 @@ namespace BethAgent.Engine
                     int o = seg.OwnerOf(owner);
                     if (o < 0) continue; // the plugin doesn't know the target's plugin, so it can't point at it
                     var holders = new List<int>();
-                    var (first, end) = file.Range((ulong)o << 24 | localId);
                     var links = file.Links;
-                    for (int i = first; i < end; i++) { int entry = (int)links[i].From; if (holders.Count == 0 || holders[^1] != entry) holders.Add(entry); }
+                    foreach (var (first, end) in file.Ranges((ulong)o << 24 | localId, idMask, reads))
+                        for (int i = first; i < end; i++) { int entry = (int)links[i].From; if (holders.Count == 0 || holders[^1] != entry) holders.Add(entry); }
                     // Placed copies from the plugin's world link index (J32, GAPS S96): the placed references that link to the record
                     if (_world[pi] is { } wf)
                     {
-                        var (wfirst, wend) = wf.Range((ulong)o << 24 | localId);
                         var postings = wf.Postings;
                         int before = holders.Count;
-                        for (int i = wfirst; i < wend; i++)
-                        {
-                            int entry = (int)postings[i].From;
-                            if (Placed.Contains(seg.SignatureOf(seg[entry]))) holders.Add(entry);
-                        }
+                        foreach (var (wfirst, wend) in wf.Ranges((ulong)o << 24 | localId, idMask, reads))
+                            for (int i = wfirst; i < wend; i++)
+                            {
+                                int entry = (int)postings[i].From;
+                                if (Placed.Contains(seg.SignatureOf(seg[entry]))) holders.Add(entry);
+                            }
                         _worldHits += holders.Count - before;
                     }
                     // Records the link walk couldn't read through Mutagen can't be read here either: the scan counts them as not read

@@ -81,6 +81,8 @@ namespace BethAgent.Engine
                 // A plugin that was named and can't be read is an error: nothing is mapped by guess (trap 14)
                 if (ProblemNotes.Blocking(named.Value.Plugin) is { } block) { answer.Fail(block.What, block.Fix); return null; }
             }
+            // An ID above a light plugin's size that the plugin doesn't hold is read as the game reads it: said, not silent (S219)
+            else if (HeaderIndex.TryParseFormKey(text, out var cutOwner, out var cutId) && main.CutNote(cutOwner, cutId) is { } cutNote) answer.Note(cutNote);
 
             // ---- With a plugin named: its own entries
             if (named is { } np)
@@ -90,7 +92,7 @@ namespace BethAgent.Engine
                 if (HeaderIndex.TryParseFormKey(text, out var owner, out var id) && LooksLikePlugin(owner))
                 {
                     int o = seg.OwnerOf(owner);
-                    if (o >= 0) Copies(seg, seg.Find(o, id), hits);
+                    if (o >= 0) Copies(seg, HeaderIndex.FindRead(np.Plugin, main.Plugin(owner), o, id), hits);
                     if (hits.Count == 0)
                     {
                         var v = main.Plugin(owner) != null ? main.Versions(owner, id) : null;
@@ -111,7 +113,7 @@ namespace BethAgent.Engine
                     var fk = Runtime(main, text, answer);
                     if (fk == null) return null;
                     int o = seg.OwnerOf(fk.Value.Owner);
-                    if (o >= 0) Copies(seg, seg.Find(o, fk.Value.Id), hits);
+                    if (o >= 0) Copies(seg, HeaderIndex.FindRead(np.Plugin, main.Plugin(fk.Value.Owner), o, fk.Value.Id), hits);
                     if (hits.Count == 0) { answer.Fail($"{text} is {fk.Value.Id:X6}:{fk.Value.Owner} in today's load order, and {np.Plugin.Name} doesn't hold it", "leave plugin out to read the version the game uses"); return null; }
                 }
                 else

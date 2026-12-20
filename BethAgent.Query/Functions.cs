@@ -269,15 +269,16 @@ sealed class Functions
     }
 
     /// <summary>
-    /// The FormKey a text stands for: the text itself when it is a FormKey, otherwise the FormKey of the record with
-    /// that EditorID. Null when no plugin in Data has such a record. When several records share the EditorID, the one
+    /// The FormKey a text stands for: the text itself when it is a FormKey (with the ID the game reads, when a file
+    /// writes a light or Medium master's record with digits above its size: S219), otherwise the FormKey of the record
+    /// with that EditorID. Null when no plugin in Data has such a record. When several records share the EditorID, the one
     /// of the first plugin in the header index's order: pass the FormKey to be exact.
     /// </summary>
     public string? FormKeyOf(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
         text = text.Trim();
-        if (HeaderIndex.TryParseFormKey(text, out _, out _)) return text;
+        if (HeaderIndex.TryParseFormKey(text, out _, out _)) return _index.SeenKeyOrSame(text);
         RecordRef? first = null;
         foreach (var r in _index.FindEditorId(text))
             if (first is not { } f || r.Plugin < f.Plugin || r.Plugin == f.Plugin && r.Entry < f.Entry) first = r;

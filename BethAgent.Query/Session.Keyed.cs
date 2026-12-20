@@ -171,7 +171,7 @@ public sealed partial class QueryEngine
                             if (forLinks && row.Links != null)
                                 foreach (var (field, idx, path, to) in LinkWalker.Lines(row.Links))
                                 {
-                                    lnk.Text(1, row.FormKey); lnk.Text(2, row.Type); lnk.Text(3, field); lnk.Int(4, idx); lnk.Text(5, to); lnk.Text(6, path);
+                                    lnk.Text(1, row.FormKey); lnk.Text(2, row.Type); lnk.Text(3, field); lnk.Int(4, idx); lnk.Text(5, _e._index.SeenKeyOrSame(to)); lnk.Text(6, path);
                                     lnk.Text(7, file.IsSet ? plugin.Name : null); lnk.Int(8, file.IsSet ? (row.IsWinner ? 1 : 0) : null);
                                     lnk.Step();
                                     links++;

@@ -209,6 +209,9 @@ public sealed partial class QueryEngine
                 else if (col.Equals("ToKey", StringComparison.OrdinalIgnoreCase) && links && probed.Views.Count == 0)
                 {
                     narrowed = true;
+                    // ToKey holds the ID the game reads: an ID asked with digits above a light plugin's size matches no row (S219)
+                    if (Index.SeenKeyOrSame(value) is var seenKey && !seenKey.Equals(value, StringComparison.OrdinalIgnoreCase))
+                        Note($"Links WHERE ToKey = '{value}' matches no row: Links.ToKey holds the ID the game reads, and it reads {value} as {seenKey} (a light or Medium plugin's IDs are cut to its size). Ask for ToKey = '{seenKey}'.");
                     LinkTarget(value);
                 }
             }

@@ -256,7 +256,8 @@ namespace BethAgent.Engine
             var target = Resolve(eng, a.Text("plugins"), a.Text("scope"), english, answer, "query");
             if (target == null) return;
             if (!ProblemNotes.Add(answer, target.ReadFrom, required: true)) return;
-            target.Engine.LinkIndex ??= LinkHolders;
+            ProblemNotes.LongLinkNote(answer, target.ReadFrom, sql);
+            target.Engine.LinkIndex ??= (p, key) => LinkHolders(eng.Index, p, key);
 
             var request = new QueryRequest
             {
@@ -291,16 +292,21 @@ namespace BethAgent.Engine
         /// and the signatures it doesn't cover (world data, records the walk couldn't read). Null when the plugin has no
         /// link file yet. The SQL layer reads those types first for a query over Links WHERE ToKey = '…'.
         /// </summary>
-        static BethAgent.Query.LinkHolders? LinkHolders(IndexedPlugin p, string formKey)
+        static BethAgent.Query.LinkHolders? LinkHolders(HeaderIndex index, IndexedPlugin p, string formKey)
         {
+            // A light or Medium owner's record is also what a file writes with bits above the owner's size (S219)
+            formKey = index.SeenKey(formKey);
+            var origin = HeaderIndex.TryParseFormKey(formKey, out var originName, out var seenId) ? index.Plugin(originName) : null;
+            uint idMask = origin == null ? 0xFFFFFF : HeaderIndex.IdMask(origin);
+            Func<uint, bool>? reads = origin == null ? null : id => HeaderIndex.SeenId(origin, id) == seenId;
             var seg = p.Segment;
             if (seg == null || EngineLinks.For(p) is not { } file) return null;
             var sigs = new HashSet<string>(StringComparer.Ordinal);
             if (HeaderIndex.TryParseFormKey(formKey, out var owner, out var localId) && seg.OwnerOf(owner) is int o && o >= 0)
             {
-                var (first, end) = file.Range((ulong)o << 24 | localId);
                 var links = file.Links;
-                for (int i = first; i < end; i++) sigs.Add(seg.Signatures[seg[(int)links[i].From].Signature].Signature);
+                foreach (var (first, end) in file.Ranges((ulong)o << 24 | localId, idMask, reads))
+                    for (int i = first; i < end; i++) sigs.Add(seg.Signatures[seg[(int)links[i].From].Signature].Signature);
             }
             var notIndexed = new HashSet<string>(StringComparer.Ordinal);
             var world = WorldTypes.Of(seg);
@@ -312,9 +318,9 @@ namespace BethAgent.Engine
                 worldEntries = new List<int>();
                 if (HeaderIndex.TryParseFormKey(formKey, out var wo, out var wid) && seg.OwnerOf(wo) is int wOwner && wOwner >= 0)
                 {
-                    var (first, end) = wf.Range((ulong)wOwner << 24 | wid);
                     var postings = wf.Postings;
-                    for (int i = first; i < end; i++) worldEntries.Add((int)postings[i].From);
+                    foreach (var (first, end) in wf.Ranges((ulong)wOwner << 24 | wid, idMask, reads))
+                        for (int i = first; i < end; i++) worldEntries.Add((int)postings[i].From);
                     worldEntries = worldEntries.Distinct().OrderBy(e => e).ToList();
                 }
                 foreach (int entry in wf.Unread) notIndexed.Add(seg.Signatures[seg[entry].Signature].Signature);

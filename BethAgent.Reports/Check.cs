@@ -292,7 +292,7 @@ public sealed class CheckReport
             var fKind = Add(answer, "links-kind", "Links point at the right kind of record", CheckLevel.Error, "the schema says which record types a field may name (a keyword list holds keywords)");
             var fForeign = Add(answer, "links-masters", "Links stay inside the plugin and its masters", CheckLevel.Error, "a link to a plugin that isn't a master can't be written to the file as that record");
             var fTypes = Add(answer, "override-type", "Overrides keep their base record's type", CheckLevel.Error, "a different type means the plugin was built for an older version of a master");
-            var fNothing = Add(answer, "override-nothing", "Overrides have a record to override", CheckLevel.Warn, "the FormKey belongs to a master that has no such record: the game adds it as a new record under the master's name");
+            var fNothing = Add(answer, "override-nothing", "No records under a master's IDs that the master doesn't hold", CheckLevel.Warn, "the game adds such a record as a new one under the master's name. Plugins do this on purpose (injected records), so it is no fault by itself; it is one when the plugin was built for another version of the master");
             var fRepeat = Add(answer, "formkey-repeat", "No FormKey is used twice", CheckLevel.Error, "two records with one FormKey: the game and Mutagen keep one");
             var fDeleted = Add(answer, "deleted", "No deleted records", CheckLevel.Warn, "a deleted placed reference can crash the game when another mod still uses it; xEdit's \"Undelete and Disable\" is the safe way");
             var fDupe = Add(answer, "editorid-unique", "EditorIDs are unique in the plugin", CheckLevel.Warn, "scripts and the console find records by EditorID");
@@ -320,6 +320,9 @@ public sealed class CheckReport
                 fTypes.Rows.Add(Row(i, theirs is { } t ? $"is a {t.Signature} in {owner}" : $"is of another type in {owner}"));
             }
             foreach (int i in p.Problems.OverridesOfNothing) fNothing.Rows.Add(Row(i, $"{seg.Names[seg[i].Owner]} has no record with this ID"));
+            // Two overrides the game reads as one record of a light or Medium master (S219: written 0044EA and 0004EA)
+            foreach (int i in p.Problems.SameRecordTwice)
+                fRepeat.Rows.Add(Row(i, $"the same record of {seg.Names[seg[i].Owner]} as an earlier override of this plugin, written with another ID ({seg[i].LocalId:X6}): the game cuts both to the master's size"));
 
             // The FormID as the file writes it, for the records that share a FormKey: one of two such records is often
             // written with a FormID past the plugin's masters (which reads as the plugin's own)

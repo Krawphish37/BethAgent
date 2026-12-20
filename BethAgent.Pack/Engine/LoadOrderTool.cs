@@ -294,14 +294,14 @@ namespace BethAgent.Engine
                 if (one == null) { answer.Fail($"{ask.Plugin} isn't in Data ({ix.Plugins.Count} plugins are there)", "check the name; the order view lists the plugins"); return; }
                 plugins = new[] { one };
             }
-            var rows = new List<string>();
+            var rows = new List<string>(); var added = new List<string>();
             var sizes = new SizeWords();
-            int with = 0;
+            int with = 0, onlyAdded = 0;
             foreach (var p in plugins)
             {
                 var pr = p.Problems;
                 if (!pr.Any) continue;
-                with++;
+                if (pr.AnyFault) with++; else onlyAdded++;
                 void Row(string problem, string examples = "") => rows.Add($"| {p.Name} | {problem} | {examples.Replace("|", "\\|")} |");
                 if (pr.ReadError != null) Row("can't be read", pr.ReadError);
                 if (pr.Refused != null) Row("refused by Mutagen: left out of queries and of the winners (record and check still read it)", pr.Refused);
@@ -322,9 +322,9 @@ namespace BethAgent.Engine
                     }
                     Row($"{N(pr.TypeMismatches.Count)} override(s) of a different type than their base: built for an older version of a master", string.Join("; ", ex));
                 }
+                // Listed after the faults: a plugin adds records under a master's IDs on purpose too (S219)
                 if (pr.OverridesOfNothing.Count > 0)
-                    Row($"{N(pr.OverridesOfNothing.Count)} override(s) of a record their master doesn't have",
-                        string.Join("; ", pr.OverridesOfNothing.Take(3).Select(e => { var r = ix.Describe(new RecordRef(p.Id, e)); return $"{r.Signature} {ProblemNotes.Label(r)}"; })));
+                    added.Add($"| {p.Name} | {N(pr.OverridesOfNothing.Count)} record(s) under a master's IDs that the master doesn't hold: added there by this plugin (injected), or built for another version of it. Not a fault by itself | {string.Join("; ", pr.OverridesOfNothing.Take(3).Select(e => { var r = ix.Describe(new RecordRef(p.Id, e)); return $"{r.Signature} {ProblemNotes.Label(r)}"; })).Replace("|", "\\|")} |");
                 if (pr.Duplicates > 0 && p.Segment is { } seg)
                 {
                     var ex = new List<string>();
@@ -336,6 +336,16 @@ namespace BethAgent.Engine
                         }
                     Row($"{N(pr.Duplicates)} record(s) repeat a FormKey the plugin already holds", string.Join("; ", ex));
                 }
+                if (pr.SameRecordTwice.Count > 0 && p.Segment is { } twiceSeg)
+                {
+                    var ex = new List<string>();
+                    foreach (int e in pr.SameRecordTwice.Take(3))
+                    {
+                        var r = ix.Describe(new RecordRef(p.Id, e));
+                        ex.Add($"{r.Signature} {ProblemNotes.Label(r)}, written {twiceSeg[e].LocalId:X6}");
+                    }
+                    Row($"{N(pr.SameRecordTwice.Count)} override(s) are the same record of a light or Medium master as an earlier one of this plugin, written with another ID: the game reads both as one", string.Join("; ", ex));
+                }
                 if (pr.BothSizeFlags) Row($"the header has both the {sizes.Name("Small")} and the Medium flag; read as {sizes.Name("Small")}");
             }
             if (ask.Plugin == null)
@@ -343,6 +353,8 @@ namespace BethAgent.Engine
                 foreach (var e in ix.LoadOrderEntries.Where(e => !e.InData)) rows.Add($"| {e.Name} | listed in plugins.txt but not in Data |  |");
                 foreach (var bad in ix.BadLoadOrderLines) rows.Add($"| (plugins.txt) | a line names no plugin | {bad.Replace("|", "\\|")} |");
             }
+            int faults = rows.Count;
+            rows.AddRange(added);
             answer.Source(eng.LoadOrderSource());
             answer.Source(ask.Plugin == null ? eng.AllSource() : EngineIndex.Source(plugins.First()));
             // What is wrong now is here; what went wrong since a patch was built is in the changes view
@@ -355,8 +367,8 @@ namespace BethAgent.Engine
                 return;
             }
             answer.Line(ask.Plugin == null
-                ? $"{with} of {ix.Plugins.Count} plugins have problems the header index can see ({rows.Count} rows)."
-                : $"{plugins.First().Name}: {rows.Count} problem(s) the header index can see.");
+                ? $"{with} of {ix.Plugins.Count} plugins have problems the header index can see ({faults} rows)." + (added.Count > 0 ? $" {added.Count} more row(s), listed last, are plugins that hold records under a master's IDs that the master doesn't hold: no fault by itself ({onlyAdded} of those plugins have nothing else)." : "")
+                : $"{plugins.First().Name}: {faults} problem(s) the header index can see{(added.Count > 0 ? ", and records under a master's IDs that the master doesn't hold (the last row: no fault by itself)" : "")}.");
             answer.Line("| Plugin | Problem | Examples |");
             answer.Line("| :--- | :--- | :--- |");
             answer.HeaderLines = 3;

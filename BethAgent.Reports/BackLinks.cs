@@ -99,7 +99,7 @@ public sealed class ScanBackLinks : IBackLinks
                 _walker.Walk(view.Type, view.Json, link =>
                 {
                     _links++;
-                    string key = ReportSession.Canon(link.FormKey);
+                    string key = _s.Seen(link.FormKey);
                     if (!_byTarget.TryGetValue(key, out var list)) _byTarget[key] = list = new List<long>(1);
                     if (list.Count == 0 || list[^1] != from) list.Add(from);
                 });
@@ -113,7 +113,7 @@ public sealed class ScanBackLinks : IBackLinks
 
     public IReadOnlyList<BackLink> Into(string formKey)
     {
-        string key = ReportSession.Canon(formKey);
+        string key = _s.Seen(formKey);
         if (_answers.TryGetValue(key, out var have)) return have;
         Build();
         var result = new List<BackLink>();
@@ -126,7 +126,7 @@ public sealed class ScanBackLinks : IBackLinks
                 var info = view.Info;
                 _walker.Walk(view.Type, view.Json, link =>
                 {
-                    if (!ReportSession.Canon(link.FormKey).Equals(key, StringComparison.OrdinalIgnoreCase)) return;
+                    if (!_s.Seen(link.FormKey).Equals(key, StringComparison.OrdinalIgnoreCase)) return;
                     result.Add(new BackLink
                     {
                         From = hit, FromKey = ReportSession.Canon(info.FormKey), Signature = info.Signature, Type = view.Type, EditorId = info.EditorId,
@@ -150,6 +150,7 @@ public sealed class ScanBackLinks : IBackLinks
 public sealed class ByteBackLinks : IBackLinks
 {
     readonly ReadScope _scope;
+    readonly ReportSession _s;
     readonly List<(RecordEngine Engine, IndexedPlugin Plugin)> _plugins;
     readonly List<string> _notes = new();
     readonly Dictionary<string, IReadOnlyList<BackLink>> _answers = new(StringComparer.OrdinalIgnoreCase);
@@ -163,7 +164,7 @@ public sealed class ByteBackLinks : IBackLinks
 
     public ByteBackLinks(ReportSession session, ReadScope scope, IEnumerable<(RecordEngine Engine, IndexedPlugin Plugin)> plugins)
     {
-        _scope = scope; _plugins = plugins.ToList(); _links = new HolderLinks(session);
+        _scope = scope; _s = session; _plugins = plugins.ToList(); _links = new HolderLinks(session);
     }
 
     public IReadOnlyList<string> Plugins => _plugins.Select(p => p.Plugin.Name).ToList();
@@ -211,11 +212,11 @@ public sealed class ByteBackLinks : IBackLinks
     }
 
     /// <summary>The records asked about next are searched for together, in one pass over each plugin.</summary>
-    public void Prefetch(IEnumerable<string> formKeys) => Prepare().Prefetch(formKeys.Where(k => !_answers.ContainsKey(ReportSession.Canon(k))));
+    public void Prefetch(IEnumerable<string> formKeys) => Prepare().Prefetch(formKeys.Select(_s.Seen).Where(k => !_answers.ContainsKey(k)));
 
     public IReadOnlyList<BackLink> Into(string formKey)
     {
-        string key = ReportSession.Canon(formKey);
+        string key = _s.Seen(formKey);
         if (_answers.TryGetValue(key, out var have)) return have;
         var hits = Prepare().Of(key);
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -289,7 +290,7 @@ public sealed class HolderLinks
         var view = _s.Compare.View(engine, hit.Ref);
         var info = view.Info;
         var links = new List<(string, string)>();
-        _walker.Walk(view.Type, view.Json, link => links.Add((ReportSession.Canon(link.FormKey), link.Path)));
+        _walker.Walk(view.Type, view.Json, link => links.Add((_s.Seen(link.FormKey), link.Path)));
         return new Walked(new BackLink
         {
             From = hit, FromKey = ReportSession.Canon(info.FormKey), Signature = info.Signature, Type = view.Type, EditorId = info.EditorId,
@@ -433,6 +434,10 @@ public sealed unsafe class ByteHolders
     sealed class Hashed : Matcher
     {
         readonly Dictionary<uint, List<int>> _exact = new(), _own = new();
+        // S219: a light (12 bits) or Medium (16) owner's record written with bits above its size, by top byte and low bits;
+        // the plugin's own records the same way (_ownMask: the bits the game keeps for it; 0: all)
+        readonly Dictionary<uint, List<int>> _wide12 = new(), _wide16 = new();
+        readonly uint _ownMask;
         readonly bool[] _low = new bool[4096];
         readonly int _full, _medium, _small;
 
@@ -451,6 +456,17 @@ public sealed unsafe class ByteHolders
                 if (!into.TryGetValue(value, out var list)) into[value] = list = new List<int>(1);
                 list.Add(k);
                 _low[value & 0xFFF] = true;
+                if (FormIdPattern.For(plugin, t.Owner, t.Local) is { IsWide: true } wide)
+                {
+                    if (wide.WideTop < 0) _ownMask = wide.WideMask;
+                    else
+                    {
+                        var w = wide.WideMask == 0xFFF ? _wide12 : _wide16;
+                        uint wk = (uint)wide.WideTop << 24 | t.Local;
+                        if (!w.TryGetValue(wk, out var wl)) w[wk] = wl = new List<int>(1);
+                        wl.Add(k);
+                    }
+                }
             }
         }
 
@@ -462,10 +478,15 @@ public sealed unsafe class ByteHolders
                 uint v = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(data[at..]);
                 if (!_low[v & 0xFFF]) continue;
                 if (_exact.Count > 0 && _exact.TryGetValue(v, out var exact)) into.AddRange(exact);
+                if (_wide12.Count > 0 && (v & 0xFFF000) != 0 && _wide12.TryGetValue(v & 0xFF000FFF, out var w12)) into.AddRange(w12);
+                if (_wide16.Count > 0 && (v & 0xFF0000) != 0 && _wide16.TryGetValue(v & 0xFF00FFFF, out var w16)) into.AddRange(w16);
                 if (_own.Count == 0) continue;
                 uint top = v >> 24;
                 List<int>? own = null;
-                if (top < 0xFD) { if (top >= _full) _own.TryGetValue(v & 0xFFFFFF, out own); }
+                if (top < 0xFD)
+                {
+                    if (top >= _full && !_own.TryGetValue(v & 0xFFFFFF, out own) && _ownMask != 0 && top == _full && (v & 0xFFFFFF) > _ownMask) _own.TryGetValue(v & _ownMask, out own);
+                }
                 else if (top == 0xFD) { if (((v >> 16) & 0xFF) >= _medium) _own.TryGetValue(v & 0xFFFF, out own); }
                 else if (top == 0xFE) { if (((v >> 12) & 0xFFF) >= _small) _own.TryGetValue(v & 0xFFF, out own); }
                 if (own != null) into.AddRange(own);

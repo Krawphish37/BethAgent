@@ -100,7 +100,7 @@ public sealed partial class RecordEngine : IDisposable
         {
             int o = seg.OwnerOf(owner);
             if (o < 0) throw new RecordException($"{p.Name} has no record of {owner}: {owner} isn't {p.Name} or one of its masters ({string.Join(", ", seg.Names)}).");
-            Copies(seg, seg.Find(o, localId), hits);
+            Copies(seg, HeaderIndex.FindRead(p, Index.Plugin(owner), o, localId), hits);
         }
         else if (text.Length is > 0 and <= 8 && text.All(Uri.IsHexDigit))
         {
@@ -321,7 +321,7 @@ public sealed partial class RecordEngine : IDisposable
         if (problems.TypeMismatches.Contains(rec.Ref.Entry))
             card.Notes.Add($"This {info.Signature} overrides a record of another type in its master: {info.Plugin} was probably built for an older version of that master.");
         if (problems.OverridesOfNothing.Contains(rec.Ref.Entry))
-            card.Notes.Add($"This record's FormKey belongs to a master that has no such record.");
+            card.Notes.Add($"This record's FormKey belongs to a master that has no such record: {info.Plugin} adds it under that master's IDs (injected), or was built for another version of the master.");
         if (withDefaults) CardDefaults.Add(Schema, rec.Type, card);
         return card;
     }

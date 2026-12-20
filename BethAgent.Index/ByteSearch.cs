@@ -34,7 +34,32 @@ namespace BethAgent.Index
         FormIdPattern(uint? exact, uint local, int full, int medium, int small) { _exact = exact; _local = local; _full = full; _medium = medium; _small = small; }
 
         /// <summary>Null when the plugin can't write that FormID at all (the owner isn't one of its masters, or the local ID doesn't fit the owner's size).</summary>
-        public static FormIdPattern? For(IndexedPlugin plugin, int owner, uint localId) => For(plugin.FormIds, owner, localId);
+        public static FormIdPattern? For(IndexedPlugin plugin, int owner, uint localId)
+        {
+            var ids = plugin.FormIds;
+            var pattern = For(ids, owner, localId);
+            // Where a file numbers every master by the top byte, it can write a light or Medium owner's record with bits
+            // above the owner's size (0044EA for 0004EA): the game drops them, so those forms are the record too (S219)
+            if (pattern == null || PluginHeader.SeparatedMasters) return pattern;
+            bool own = owner == ids.SelfOwner;
+            var masters = plugin.Header?.Masters;
+            if (!own && (masters == null || owner >= masters.Count || owner >= plugin.MasterStyles.Count)) return pattern;
+            uint mask = own ? HeaderIndex.IdMask(plugin) : HeaderIndex.IdMask(masters![owner], plugin.MasterStyles[owner]);
+            if (mask >= 0xFFFFFF || localId > mask) return pattern;
+            if (own) return new FormIdPattern(pattern._exact, localId, pattern._full, pattern._medium, pattern._small) { _wideMask = mask, _wideTop = -1 };
+            return pattern._exact is { } raw && raw >> 24 < 0xFD ? new FormIdPattern(raw, localId, 0, 0, 0) { _wideMask = mask, _wideTop = (int)(raw >> 24) } : pattern;
+        }
+
+        // The wide forms (S219): the same low bits (_wideMask), something above them, and the owner's top byte
+        // (_wideTop; -1: the plugin's own, the index right after its masters: the looser "any index past them" would
+        // match one in 4,096 of all four bytes with such a top byte). 0: none.
+        uint _wideMask; int _wideTop;
+
+        /// <summary>True when the pattern also matches IDs written with bits above a light or Medium owner's size.</summary>
+        public bool IsWide => _wideMask != 0;
+        /// <summary>The bits the game keeps (0xFFF, 0xFFFF; 0: not wide), and the owner's top byte (-1: the plugin's own).</summary>
+        public uint WideMask => _wideMask;
+        public int WideTop => _wideTop;
 
         /// <summary>The same for a plugin's resolver.</summary>
         public static FormIdPattern? For(FormIdResolver ids, int owner, uint localId)
@@ -51,6 +76,26 @@ namespace BethAgent.Index
         public int Next(ReadOnlySpan<byte> data, int from)
         {
             if (from < 0) from = 0;
+            int best = NextPlain(data, from);
+            if (_wideMask == 0) return best;
+            // Before the plain match (or to the end): the ID's low byte first, which the whole of a wide form shares
+            int stop = Math.Min(best >= 0 ? best : data.Length - 3, data.Length - 3);
+            byte low = (byte)_local;
+            for (int at = from; at < stop;)
+            {
+                int i = data[at..stop].IndexOf(low);
+                if (i < 0) break;
+                at += i;
+                uint v = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(data[at..]);
+                uint id = v & 0xFFFFFF;
+                if ((v & _wideMask) == _local && id > _wideMask && id != 0xFFFFFF && v >> 24 == (uint)(_wideTop >= 0 ? _wideTop : _full)) return at;
+                at++;
+            }
+            return best;
+        }
+
+        int NextPlain(ReadOnlySpan<byte> data, int from)
+        {
             Span<byte> n = stackalloc byte[4];
             if (_exact is { } exact)
             {

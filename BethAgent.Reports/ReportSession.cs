@@ -274,6 +274,10 @@ public sealed class ReportSession : IDisposable
     }
 
     /// <summary>"0003C2:darkstar.esm": six upper-case digits, then the plugin.</summary>
+    /// <summary>The same with the ID the game reads: a light or Medium plugin's record written with bits above its size
+    /// is the record below them (S219, <see cref="HeaderIndex.SeenKey"/>). For a link's target, and for a record asked about.</summary>
+    public string Seen(string formKey) => Index.SeenKey(formKey);
+
     public static string Canon(string formKey) =>
         HeaderIndex.TryParseFormKey(formKey, out var plugin, out var id) ? $"{id:X6}:{plugin}" : formKey;
 

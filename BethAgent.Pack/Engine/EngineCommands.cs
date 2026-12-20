@@ -156,7 +156,7 @@ namespace BethAgent.Engine
                 Console.WriteLine($"header index: {ix.Plugins.Count} plugins, {ix.TotalRecords:N0} records, {EngineIndex.Mb(ix.TotalSegmentBytes)} of segments in {eng.Folder}. "
                     + $"This {sub}: {v.Ms:N0} ms, {r.PassesRun.Count} header pass(es), {r.Hashed.Count} file(s) hashed, {r.SegmentsReused.Count} segment(s) already there, "
                     + $"{r.ContentChanged.Count} changed, {r.Added.Count} added, {r.Removed.Count} removed, {r.Rekeyed.Count} re-keyed{(r.LoadOrderChanged ? ", load order changed" : "")}. "
-                    + $"{ix.LoadOrderEntries.Count(e => e.Enabled)} loaded; {ix.Plugins.Count(p => p.Problems.Any)} plugin(s) with problems.{removed} This program holds {mem} MB.");
+                    + $"{ix.LoadOrderEntries.Count(e => e.Enabled)} loaded; {ix.Plugins.Count(p => p.Problems.AnyFault)} plugin(s) with problems.{removed} This program holds {mem} MB.");
                 foreach (var n in v.Notes) Console.WriteLine("  " + n);
                 // The service asks for a look at the history too (2026-11-13, fix S11): changes can then say what changed
                 // since the service last looked, each change dated near when it happened, not only since the last call

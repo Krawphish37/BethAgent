@@ -99,7 +99,7 @@ Every tool answers in the same parts. A real call and its answer:
 1. **Write every record as `EditorID (FormID:plugin)`,** as the tools print it. Never a bare FormID in a reply or a note. A record that has no EditorID is printed `[no EditorID] (FormID:plugin)`; a link to one of the game's own built-in forms as `PlayerRef [built into the game] (000014:Starfield.esm)`.
 2. **Don't guess field names.** `beth_describe` gives the name SQL, `beth_record` and the cards use. A wrong name is answered with the nearest real ones.
 3. **Read `[notes]`.**
-4. **Links are FormKeys** (`0476C4:Starfield.esm`). To match a link by name in SQL, write `edid(column) = 'TheEditorID'`.
+4. **Links are FormKeys** (`0476C4:Starfield.esm`). To match a link by name in SQL, write `edid(column) = 'TheEditorID'`. In Fallout 4 and Skyrim a file may write a light master's ID with extra digits (`0029A4` for `0009A4`): `find`, `refs`, the winners and `Links.ToKey` use the ID the game reads, a record's own fields show it as written, and `formkey(column)` turns a field into the ID the game reads (use it when holding a link column against `FormKey`).
 5. **Say whose version you read.** `beth_record` reads the version the game uses unless `plugin` names another, and its third line says which. A plugin that isn't loaded never wins.
 6. **A plugin is a file name in Data or the full path of a file elsewhere.** A record is a FormKey, an EditorID, or a FormID with its plugin.
 7. **`bethagent.json` in the BethAgent folder is the user's.** Change it only when asked.

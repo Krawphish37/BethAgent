@@ -178,6 +178,26 @@ namespace BethAgent.Engine
             return ((int)_targets[lo].First, (int)(_targets[lo].First + _targets[lo].Count));
         }
 
+        /// <summary>The same, and the postings of targets written with bits above a light or Medium owner's size that the
+        /// game reads as the target (S219), as <see cref="LinkFile.Ranges"/>.</summary>
+        public List<(int From, int To)> Ranges(ulong target, uint mask, Func<uint, bool>? reads)
+        {
+            var list = new List<(int, int)>(1);
+            var exact = Range(target);
+            if (exact.To > exact.From) list.Add(exact);
+            uint local = (uint)target & 0xFFFFFF;
+            if (reads == null || mask >= 0xFFFFFF || local > mask) return list;
+            ulong owner = target & ~0xFFFFFFUL, first = owner | (mask + 1), last = owner | 0xFFFFFF;
+            int lo = 0, hi = TargetCount;
+            while (lo < hi) { int mid = (int)(((uint)lo + (uint)hi) >> 1); if (_targets[mid].Target < first) lo = mid + 1; else hi = mid; }
+            for (int i = lo; i < TargetCount && _targets[i].Target <= last; i++)
+            {
+                uint id = (uint)_targets[i].Target & 0xFFFFFF;
+                if ((id & mask) == local && reads(id)) list.Add(((int)_targets[i].First, (int)(_targets[i].First + _targets[i].Count)));
+            }
+            return list;
+        }
+
         /// <summary>How many times the posting's record holds the target in its field.</summary>
         public long CountAt(int posting)
         {

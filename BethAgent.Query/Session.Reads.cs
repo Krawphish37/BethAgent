@@ -515,7 +515,7 @@ public sealed partial class QueryEngine
                     long? winner = r.IsDBNull(3) ? null : r.GetInt64(3);
                     foreach (var (field, idx, path, to) in LinkWalker.Lines((byte[])r.GetValue(4)))
                     {
-                        ins.Text(1, from); ins.Text(2, type); ins.Text(3, field); ins.Int(4, idx); ins.Text(5, to); ins.Text(6, path); ins.Text(7, plugin); ins.Int(8, winner);
+                        ins.Text(1, from); ins.Text(2, type); ins.Text(3, field); ins.Int(4, idx); ins.Text(5, _e._index.SeenKeyOrSame(to)); ins.Text(6, path); ins.Text(7, plugin); ins.Int(8, winner);
                         ins.Step();
                         links++;
                     }

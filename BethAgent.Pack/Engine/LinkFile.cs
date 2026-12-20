@@ -147,6 +147,30 @@ namespace BethAgent.Engine
             return (lo, end);
         }
 
+        /// <summary>The same, and the links written with bits above a light or Medium owner's size that the game reads as
+        /// the target (S219: 0044EA for 0004EA). <paramref name="mask"/>: the bits the game keeps for the owner
+        /// (<see cref="HeaderIndex.IdMask(IndexedPlugin)"/>); <paramref name="reads"/>: true when the game reads that
+        /// written ID as the target's.</summary>
+        public List<(int From, int To)> Ranges(ulong target, uint mask, Func<uint, bool>? reads)
+        {
+            var list = new List<(int, int)>(1);
+            var exact = Range(target);
+            if (exact.To > exact.From) list.Add(exact);
+            uint local = (uint)target & 0xFFFFFF;
+            if (reads == null || mask >= 0xFFFFFF || local > mask) return list;
+            ulong owner = target & ~0xFFFFFFUL, last = owner | 0xFFFFFF;
+            for (int i = Range(owner | (mask + 1)).From; i < Count && _links[i].Target <= last;)
+            {
+                ulong t = _links[i].Target;
+                int j = i + 1;
+                while (j < Count && _links[j].Target == t) j++;
+                uint id = (uint)t & 0xFFFFFF;
+                if ((id & mask) == local && reads(id)) list.Add((i, j));
+                i = j;
+            }
+            return list;
+        }
+
         /// <summary>The in-game name the walk noted for an entry, or null.</summary>
         public string? NameOf(int entry)
         {

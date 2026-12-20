@@ -433,6 +433,7 @@ namespace BethAgent.Engine
                 else if (!p.Order.Enabled) notes.Add("not loaded");
                 else if (p.LeftOutShort != null) notes.Add($"{p.LeftOutShort}: left out of queries and of the winners");
                 notes.Add(d.IsOverride ? "an override" : "its own record");
+                if (ix.WrittenId(r) is { } written) notes.Add($"written as {written:X6} in the file: the game reads {d.FormKey[..6]}, since a light or Medium master's IDs are cut to its size");
                 if (baseSig != null && d.Signature != baseSig) notes.Add($"a different type than its base ({baseSig}): built for an older version of a master");
                 if (!d.IsOverride) baseSig ??= d.Signature;
                 if ((d.Flags & 0x20) != 0) notes.Add("marked deleted");

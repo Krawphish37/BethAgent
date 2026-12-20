@@ -369,6 +369,7 @@ namespace BethAgent.Engine
             foreach (var t in tokens)
             {
                 var hits = Lookup(eng, scope, t, sigs, out string nothing, out var otherTypes);
+                if (t.Kind == Kind.FormKey && scope.All && eng.Index.CutNote(t.Plugin, t.LocalId) is { } cutNote) answer.Note(cutNote);
                 if (t.Kind is Kind.Id or Kind.Runtime && IsShellNumber(t.Text))
                 {
                     // An ID made of decimal digits only may be what a shell left of an unquoted FormID (trap 1)
@@ -984,10 +985,10 @@ namespace BethAgent.Engine
                 if (sigs != null && !sigs.Contains(seg.SignatureOf(e)))
                 {
                     // Counted once per record, however many plugins hold it
-                    if (otherSeen.Add((owner.ToLowerInvariant(), e.LocalId))) otherTypes.Add(seg.SignatureOf(e));
+                    if (otherSeen.Add((owner.ToLowerInvariant(), SeenLocal(sp, e)))) otherTypes.Add(seg.SignatureOf(e));
                     continue;
                 }
-                if (!seen.Add((owner.ToLowerInvariant(), e.LocalId))) continue;
+                if (!seen.Add((owner.ToLowerInvariant(), SeenLocal(sp, e)))) continue;
                 // A plugin that holds a FormKey twice (MissionsGalore.esm) shows both records
                 int first = c.Entry;
                 while (first > 0 && seg[first - 1].Key == e.Key) first--;
@@ -1072,8 +1073,12 @@ namespace BethAgent.Engine
             var seg = sp.P.Segment!;
             var e = seg[h.Entry];
             string owner = (e.Owner < sp.Owners.Length ? sp.Owners[e.Owner]?.Name : null) ?? (e.Owner < seg.Names.Count ? seg.Names[e.Owner] : "?");
-            return (owner.ToLowerInvariant(), e.LocalId);
+            return (owner.ToLowerInvariant(), SeenLocal(sp, e));
         }
+
+        /// <summary>An entry's ID as the game reads it: a light or Medium master's IDs lose what the file writes above them (S219).</summary>
+        static uint SeenLocal(Scoped sp, Entry e) =>
+            e.Owner < sp.Owners.Length - 1 && sp.Owners[e.Owner] is { } o ? HeaderIndex.SeenId(o, e.LocalId) : e.LocalId;
 
         /// <summary>
         /// The records whose in-game name holds every word (whole words, letter case aside), or fits the pattern.
@@ -1226,7 +1231,9 @@ namespace BethAgent.Engine
                 if (seg == null) continue;
                 int owner = seg.OwnerOf(plugin);
                 if (owner < 0) continue;
-                for (int at = seg.Find(owner, id); at >= 0 && at < seg.FirstUnresolved && seg[at].Owner == owner && seg[at].LocalId == id; at++)
+                // The record as this plugin holds it: under the ID asked, or written with digits above a light master's size (S219)
+                int first = HeaderIndex.FindRead(scope.Plugins[place].P, eng.Index.Plugin(plugin), owner, id);
+                for (int at = first; at >= 0 && at < seg.FirstUnresolved && seg[at].Key == seg[first].Key; at++)
                     into.Add(new Hit(place, at));
             }
         }
