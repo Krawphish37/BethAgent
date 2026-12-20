@@ -18,7 +18,7 @@
 //  - SubRepeat at="cursor"; Generated at the subrecord level passes over the subrecords it names where the walk stands;
 //  - an Object with reader="generated" is read by Mutagen's generated reader from the subrecords its children pass over,
 //    kept as its run (Runs); a TypeSwitch at the subrecord level;
-//  - P3F32, P3I16, F16, Null (Mutagen's field is null here), NotLast (on the last item its fields are null);
+//  - P2F32 (two floats: a P2Float), P3F32, P3I16, F16, Null (Mutagen's field is null here), NotLast (on the last item its fields are null);
 //  - Repeat count="fit" (while a whole item fits) and endsAtZeros="N" (an item starting with N zero bytes isn't one);
 //  - encodings drop:N and length (Bytes: the field is the number of bytes); name on a ZString keeps its text;
 //  - a Const of a list's Count is held against Mutagen's count;
@@ -562,9 +562,9 @@ internal sealed class HandLayoutWalk
             {
                 case "Note": break;
                 case "Use": Content(Define(e).Elements(), c, path, vars, selector); break;
-                case "U8" or "I8" or "U16" or "I16" or "U32" or "I32" or "F32" or "FormID" or "Color" or "F16" or "P3F32" or "P3I16" or "U64" or "Guid":
+                case "U8" or "I8" or "U16" or "I16" or "U32" or "I32" or "F32" or "FormID" or "Color" or "F16" or "P2F32" or "P3F32" or "P3I16" or "U64" or "Guid":
                 {
-                    int size = n switch { "U8" or "I8" or "U16" or "I16" or "F16" => n is "U8" or "I8" ? 1 : 2, "P3F32" => 12, "P3I16" => 6, "U64" => 8, "Guid" => 16, _ => 4 };
+                    int size = n switch { "U8" or "I8" or "U16" or "I16" or "F16" => n is "U8" or "I8" ? 1 : 2, "P3F32" => 12, "P3I16" => 6, "U64" or "P2F32" => 8, "Guid" => 16, _ => 4 };
                     Need(c, size, Join(path, field ?? name ?? n));
                     var b = Bytes(c, c.P, size);
                     if (A(e, "expect") is { } ex && !b.SequenceEqual(Convert.FromHexString(ex))) throw new Stop($"{Join(path, field ?? n)}: offset {c.P} of {Sig(c.Sub)} holds {Convert.ToHexString(b)}, the layout expects {ex}");

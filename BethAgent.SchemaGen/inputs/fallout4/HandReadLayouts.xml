@@ -293,6 +293,20 @@
   <!-- FURN ENAM and NAM0 (Records/Major Records/Furniture.cs, ParseBinaryEnabledEntryPointsCustom): ENAM is -1 (any
        other Mutagen refuses), NAM0 right after it two zero bytes (the same) and the enabled entry points (a uint16);
        then the object templates. -->
+  <!-- WRLD (Records/Major Records/Worldspace.cs): ONAM, NAM0 and NAM9 are read by hand so that a partial form (record
+       flag 0x4000) can be without them (AmericaRising2.esm, WRLD 00003C and 000F94: no ONAM; mfc2026_endalz_archive.esm,
+       WRLD 00003C: only its EDID). ONAM: the world map's offset scale, and from 16 bytes on the cell offset
+       (FillBinaryWorldMapOffsetScaleCustom). NAM0 and NAM9: the object bounds, two floats each, kept as the stored
+       number / 4096 (FillBinaryObjectBoundsMinCustom, FillBinaryObjectBoundsMaxCustom). P2F32: two floats, a P2Float;
+       encoding="div:N" on a float: the stored number over N. -->
+  <Record sig="WRLD" object="Worldspace">
+    <Sub sig="ONAM" optional="true">
+      <F32 field="WorldMapOffsetScale" />
+      <IfMore><P3F32 field="WorldMapCellOffset" /></IfMore>
+    </Sub>
+    <Sub sig="NAM0" optional="true"><P2F32 field="ObjectBoundsMin" encoding="div:4096" /></Sub>
+    <Sub sig="NAM9" optional="true"><P2F32 field="ObjectBoundsMax" encoding="div:4096" /></Sub>
+  </Record>
   <Record sig="FURN" object="Furniture">
     <Sub sig="ENAM" optional="true"><Bytes length="4" expect="FFFFFFFF" why="the entry point index, -1" /></Sub>
     <Sub sig="NAM0" optional="true" at="cursor">

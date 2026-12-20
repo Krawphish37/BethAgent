@@ -29,7 +29,7 @@ public static class HandLayouts
     public static readonly HashSet<string> Known = new(StringComparer.Ordinal)
     {
         "Sub", "SubRepeat", "AnyOrder", "Segments", "Generated", "Object", "Switch", "Case", "Default",
-        "U8", "I8", "U16", "I16", "U32", "I32", "U64", "F32", "F16", "Guid", "View", "P3F32", "P3I16", "I32String", "FormID", "Color", "ZString", "LString", "Const", "WString", "Bytes",
+        "U8", "I8", "U16", "I16", "U32", "I32", "U64", "F32", "F16", "Guid", "View", "P2F32", "P3F32", "P3I16", "I32String", "FormID", "Color", "ZString", "LString", "Const", "WString", "Bytes",
         "Repeat", "Bit", "IfMore", "NotLast", "Peek", "TypeSwitch", "Use", "Note", "Null",
         // fixes.24 (C84, C86): the children only from a form version on; a reflection's FormIDs (no bytes)
         "Versioning", "ReflectionFormLinks",

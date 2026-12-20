@@ -6,7 +6,7 @@
 //
 // What it takes (every element is Mutagen's file form, read as the file's header documents it; a layout with anything else
 // isn't compiled, and its reader reads through Mutagen or the layout walk):
-//   - fixed-size values: U8 I8 U16 I16 U32 I32 U64 F32 F16 FormID Color P3F32 P3I16 Guid; a name= keeps a number (a
+//   - fixed-size values: U8 I8 U16 I16 U32 I32 U64 F32 F16 FormID Color P2F32 P3F32 P3I16 Guid; a name= keeps a number (a
 //     count, a Switch's selector);
 //   - Bytes with a fixed length, or to the end of the subrecord;
 //   - Object field= (a path step), Null and Const (no bytes), Peek (a value further on, read without moving);
@@ -194,7 +194,7 @@ public sealed class LayoutPlan
     static int SizeOf(string n) => n switch
     {
         "U8" or "I8" => 1, "U16" or "I16" or "F16" => 2, "U32" or "I32" or "F32" or "FormID" or "Color" => 4,
-        "U64" => 8, "P3F32" => 12, "P3I16" => 6, "Guid" => 16, _ => -1,
+        "U64" => 8, "P2F32" => 8, "P3F32" => 12, "P3I16" => 6, "Guid" => 16, _ => -1,
     };
 
     Node[] Compile(IEnumerable<XElement> children, string path, int list, IReadOnlyDictionary<string, XElement> defines, bool inItem)

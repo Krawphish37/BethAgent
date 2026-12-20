@@ -153,7 +153,16 @@ sealed partial class RawColumn
                         c.DefaultSql != null && !c.Nullable && DirectColumn.TryLiteral(c.DefaultSql, out var bv) ? bv : null, objectSubrecords: objectSubs) { _planned = pv, ObjectThereToMutagen = objectSubs != null };
                 }
                 var first = slots[vals[0]];
-                if (vals.Any(k => slots[k].Kind != first.Kind) || first.Encoding != null) return null;
+                if (vals.Any(k => slots[k].Kind != first.Kind || slots[k].Encoding != first.Encoding)) return null;
+                // A float, or a point of floats, kept as the stored number over N (encoding="div:N": a Fallout 4
+                // worldspace's object bounds, 4096ths): the same bytes, scaled as the plain reader scales one
+                float scale = 0;
+                if (first.Encoding != null)
+                {
+                    if (first.Kind is not ("F32" or "P2F32" or "P3F32") || !first.Encoding.StartsWith("div:", StringComparison.Ordinal)
+                        || !int.TryParse(first.Encoding[4..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int over) || over <= 0) return null;
+                    scale = -over;
+                }
                 pv.InCase = vals.All(k => slots[k].Path.Contains('{'));
                 int size;
                 switch (first.Kind)
@@ -195,7 +204,7 @@ sealed partial class RawColumn
                 if (FormOf(c.Kind, pv.Rest ? 1 : size, et) is not { } form || form is Form.Text or Form.Present or Form.Translated or Form.Percent) return null;
                 return new RawColumn(c.Name, sub4, 0, pv.Rest ? -1 : size, form, absentIsNull, et, zeroIsDefault && form is not (Form.Link or Form.Bytes or Form.Color), viewDefault, whole: pv.Rest, objectSubrecords: objectSubs)
                 {
-                    _planned = pv, _swap = Swapped(def), ObjectThereToMutagen = objectSubs != null,
+                    _planned = pv, _swap = Swapped(def), _scale = scale, ObjectThereToMutagen = objectSubs != null,
                 };
             }
         }
@@ -241,7 +250,7 @@ sealed partial class RawColumn
     static bool KindFitsLayout(string layout, string column) => (layout, column) switch
     {
         ("I32", "Int32") or ("U32", "UInt32") or ("I16", "Int16") or ("U16", "UInt16") or ("I8", "Int8") or ("U8", "UInt8") or ("U64", "UInt64") => true,
-        ("F32", "Float") or ("F16", "Half") or ("P3F32", "P3Float") or ("P3I16", "P3Int16") or ("Color", "Color") or ("Guid", "Guid") => true,
+        ("F32", "Float") or ("F16", "Half") or ("P2F32", "P2Float") or ("P3F32", "P3Float") or ("P3I16", "P3Int16") or ("Color", "Color") or ("Guid", "Guid") => true,
         ("U8" or "U16" or "U32" or "I32" or "I16" or "I8", "Enum" or "Flags" or FlagsRaw.Kind) => true,
         _ => false,
     };

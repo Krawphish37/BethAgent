@@ -1051,7 +1051,7 @@ sealed partial class RawList
 
         static int SizeOf(string kind) => kind switch
         {
-            "I8" or "U8" => 1, "I16" or "U16" or "F16" => 2, "I32" or "U32" or "F32" or "FormID" => 4, "P3F32" => 12, "P3I16" => 6, _ => -1,
+            "I8" or "U8" => 1, "I16" or "U16" or "F16" => 2, "I32" or "U32" or "F32" or "FormID" => 4, "P2F32" => 8, "P3F32" => 12, "P3I16" => 6, _ => -1,
         };
 
         static uint Number(string? text) => text == null ? 0 : text.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
