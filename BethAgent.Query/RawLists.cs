@@ -575,6 +575,8 @@ sealed partial class RawList
                 var c = specs[i];
                 at[i] = -1;
                 if (c.Kind == "ObjectType") { constant[i] = DirectColumn.ObjectTypeName(cls); continue; }
+                // (a default for each kind of entry, GAPS S232: the walk reads such a column, RawWalkLists.cs)
+                if (c.UsesKindDefaults) return null;
                 // DirectColumn's and the view's rules: a guard applies to a field with a default (the view's CASE); a
                 // kind without the property gives the serializer's absent value (the view's coalesce, or NULL)
                 bool guarded = !c.Nullable && c.DefaultSql != null;

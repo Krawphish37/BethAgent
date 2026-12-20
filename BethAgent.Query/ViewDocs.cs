@@ -86,7 +86,7 @@ public static class ViewDocs
             ("Global", "text", "the global variable compared with (a FormKey; NULL when it is a number)"), ("Flags", "JSON", "the condition's flags as a list of names ([\"OR\"])"),
             ("FlagsRaw", "integer (flag bits)", "the same flags as one number (Mutagen's Condition.Flag: OR 0x1, SwapSubjectAndTarget 0x10); test a bit with (FlagsRaw & 0x10) <> 0"),
             ("Param1", "any", "the function's first parameter (a FormKey, a number or a name), its default when the record leaves it out"),
-            ("Param2", "any", "the function's second parameter"), ("Param3", "integer", "the third parameter (ParameterThree; -1 when unused)"),
+            ("Param2", "any", "the function's second parameter"), ("Param3", "integer", "the third parameter (CTDA bytes 28-31, xEdit's Parameter #3; -1 when unused)"),
             ("Json", "JSON", "the whole condition as Mutagen writes it"),
             ("LoadOrder", "integer", "the plugin's place in the load order (versions scope only)"), ("IsWinner", "integer 0/1", "1 for the copy the game uses (versions scope only)"),
         }),
@@ -175,7 +175,18 @@ public static class ViewDocs
         return (v, top, cat.Lists.Count - top.Count, union);
     }
 
-    static string TypeOf(ColumnSpec c) => c.Kind switch
+    /// <summary>The column's type; for a column of several kinds of entry whose fields differ in type, each type with
+    /// its kinds (a package input's Data: integer 0/1 for PackageDataBool, real for PackageDataFloat), GAPS S232.</summary>
+    static string TypeOf(ColumnSpec c)
+    {
+        if (!c.KindTypes) return TypeOf(c.Kind, c);
+        if (c.KindKinds == null) return TypeOf(c.Kind, c) + " or another type, by the kind of object it is in";
+        return string.Join("; ", c.KindKinds.GroupBy(kv => TypeOf(kv.Value, c)).OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => $"{g.Key} for {string.Join(", ", g.Select(kv => kv.Key).OrderBy(k => k, StringComparer.Ordinal))}"))
+            + (c.ShapeVaries ? "; JSON text for a kind that holds a list there" : "");
+    }
+
+    static string TypeOf(string kind, ColumnSpec c) => kind switch
     {
         "FormLink" => c.LinkTo != null ? $"FormKey → {c.LinkTo}" : "FormKey",
         "String" when c.Expr.Contains("beth_text(", StringComparison.Ordinal) => "text (translated)",

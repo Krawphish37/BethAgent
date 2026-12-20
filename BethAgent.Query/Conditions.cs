@@ -109,10 +109,23 @@ public sealed partial class QueryEngine
     }
 
     FieldDef? _parameterThree;
-    /// <summary>ConditionData.ParameterThree, whose default (-1) a condition that leaves it out has.</summary>
+    /// <summary>
+    /// The CTDA's third parameter (bytes 28-31, xEdit's "Parameter #3"), whose default (-1) a condition that leaves it out
+    /// has: ConditionData's first Int32 after Reference, in file order. Found by its place, not its name (GAPS S229): each
+    /// game's Mutagen names it its own way (Starfield Unknown3, Skyrim RunOnTypeIndex; the old fork's ParameterThree).
+    /// </summary>
     internal FieldDef? ParameterThree
     {
-        get { lock (_dataClasses) return _parameterThree ??= _schema.Model.Shallow("ConditionData").Select(r => r.Def).FirstOrDefault(d => d.Name == "ParameterThree"); }
+        get
+        {
+            lock (_dataClasses)
+            {
+                if (_parameterThree != null) return _parameterThree;
+                var own = _schema.Model.Shallow("ConditionData").Select(r => r.Def).Where(d => d.Object == "ConditionData").OrderBy(d => d.Ord).ToList();
+                int reference = own.FindIndex(d => d.Name == "Reference");
+                return _parameterThree = reference < 0 ? null : own.Skip(reference + 1).FirstOrDefault(d => d.Kind == "Int32");
+            }
+        }
     }
 
     sealed partial class Session

@@ -92,7 +92,7 @@ static class TypedAllTests
             if (held == 0 || c.Schema.TypesOf(sig).Count != 1) continue;
             foreach (var (v, col) in varying.Where(x => VaryingColumn.Supported(x.col)))
             {
-                Check(DirectList.For(v, new[] { col.Name }, "English") != null, $"{v.Name}.{col.Name}: no direct reader");
+                Check(DirectList.For(v, new[] { col.Name }, "English", RawList.StoredKeyed(v, c.Schema)) != null, $"{v.Name}.{col.Name}: no direct reader");
                 Check(RawList.For(v, new[] { col.Name }, c.Schema, view) != null, $"{v.Name}.{col.Name}: not read from the bytes");
             }
             int Count(string plugin) => c.Index.Plugin(plugin)?.Segment?.Signatures.Where(s => s.Signature == sig).Select(s => s.Count).FirstOrDefault() ?? 0;
@@ -123,7 +123,7 @@ static class TypedAllTests
         var cat = c.Engine.Views.Catalog("Activator");
         var v = cat.Lists["Activator_VirtualMachineAdapter_Scripts_Properties"];
         var cols = new[] { "Data" };
-        var direct = DirectList.For(v, cols, "English") ?? throw new TestFailed($"{v.Name}.Data: no direct reader");
+        var direct = DirectList.For(v, cols, "English", RawList.StoredKeyed(v, c.Schema)) ?? throw new TestFailed($"{v.Name}.Data: no direct reader");
         string sql = ViewBuilder.ListProjectSql(v, cols, "English");
         var entry = new Mutagen.Bethesda.Starfield.ScriptEntry { Name = "Made" };
         void Add(Mutagen.Bethesda.Starfield.ScriptProperty p) { p.Name = "p" + entry.Properties.Count.ToString(System.Globalization.CultureInfo.InvariantCulture); entry.Properties.Add(p); }

@@ -124,10 +124,14 @@ sealed partial class RawList
         // its key. A dictionary the type's layout finds by a key the file states (a package's Data) is read by
         // StoredKey; any other stays with Mutagen
         bool dictionary = v.Lists.Count == 1 && v.Lists[0].Kind == "Dictionary";
-        if (!dictionary && v.Lists.Any(l => l.Kind is not ("List" or "Array"))) return null;
+        // (or a list in the values of such a dictionary: each package input's Conditions, in the input's block)
+        bool inStored = v.Lists.Count == 2 && v.Lists[0].Kind == "Dictionary" && v.Lists[1].Kind is "List" or "Array";
+        if (!dictionary && !inStored && v.Lists.Any(l => l.Kind is not ("List" or "Array"))) return null;
         string type = v.Types[0];
         string[]? keyNames = null; int keyAt = -1;
         StoredKey? stored = null;
+        if (inStored && (stored = StoredKey.Of(schema, type, v.Lists[0].Path)) == null)
+            return NoWalk(v, "a list in a dictionary's values not laid out by a stored key");
         if (dictionary)
         {
             // (or one whose entries the type's own layout finds by a key the file states: a package's Data)
@@ -257,7 +261,10 @@ sealed partial class RawList
                 else if (field.LayoutMask is var (mask, _)) state = end - at == 1 && (Raw!.Content(Raw.Subrecords[sub])[at] & mask & ~(int)field.LayoutDroppedMask) == 0 ? 0 : 1;
                 else if (field.Default != null) state = 2;
                 else state = Raw!.Content(Raw.Subrecords[sub])[at..end].IndexOfAnyExcept((byte)0) >= 0 ? 1 : 0;
-                if (state > Guard.GetValueOrDefault(obj)) Guard[obj] = state;
+                // (something written settles it, whatever else the bytes can't say: a package location whose target link is
+                // set, beside the target object the walk met)
+                int had = Guard.GetValueOrDefault(obj);
+                if (state == 1 || state == 2 && had == 0) Guard[obj] = state;
             }
         }
         /// <summary>The ends of the paths whose values are kept ("." and a column's RelPath; null: every value): an entry's
@@ -273,8 +280,10 @@ sealed partial class RawList
         public readonly Dictionary<string, string> States = new(StringComparer.Ordinal);
         public void Stated(string path, FieldDef field, string value)
         {
-            // (what a stated value says of a guard object the serializer may leave out, the bytes can't say)
-            if (Guards != null) Track(Strip(path), null, 0, 0, 0);
+            // (what a stated value says of a guard object the serializer may leave out, the bytes can't say; but a 0 of a
+            // field with no default of its own is one the serializer leaves out, so it says nothing: a package location's
+            // Versioning when its PLDT runs past every break)
+            if (Guards != null && !(value == "0" && field.Default == null)) Track(Strip(path), null, 0, 0, 0);
             if (Keep != null && !Kept(path)) return;
             Values[Strip(path)] = (field, -1, 0, 0, "Const");
             States[Strip(path)] = value;
@@ -551,6 +560,7 @@ sealed partial class RawList
             if (b != blocks) { left = new WalkLeft(null, "a dictionary's value blocks aren't where its layout starts them", null, null, false); return false; }
             blockAt[blocks] = a;
         }
+        if (_levels == 2) return ReadInStored(blocks, keys.Count, found, raw, plugin, rows, out left);
         for (int n = 0; n < keys.Count; n++)
         {
             string placed = list + "[" + (n < blocks ? n.ToString(inv) : "none") + "]";
@@ -586,6 +596,43 @@ sealed partial class RawList
     }
 
     /// <summary>The indexes of a path that is an entry of the list (<c>Components[3].Items[0]</c>), else null.</summary>
+    /// <summary>A list in the values of a stored-key dictionary (a package input's Conditions): the n-th entry is the
+    /// n-th key's, whose value is the n-th block (ReadStored); an entry with no block (a key after the procedure tree)
+    /// has an empty list. Each item of the block's list where the walk placed it.</summary>
+    bool ReadInStored(int blocks, int entries, Found found, RawRecord raw, RawPlugin plugin, List<object?[]> rows, out WalkLeft left)
+    {
+        left = default;
+        var inv = CultureInfo.InvariantCulture;
+        for (int n = 0; n < Math.Min(blocks, entries); n++)
+        {
+            string placed = _levelPaths[0] + "[" + n.ToString(inv) + "]";
+            string prefix = placed + "." + _levelPaths[1] + "[";
+            var items = new SortedDictionary<long, string>();
+            foreach (var k in found.Objects.Keys.Concat(found.Values.Keys))
+            {
+                if (!k.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                int close = k.IndexOf(']', prefix.Length);
+                if (close < 0 || !long.TryParse(k.AsSpan(prefix.Length, close - prefix.Length), NumberStyles.None, inv, out long i)) continue;
+                items[i] = k[..(close + 1)];
+            }
+            long expect = 0;
+            foreach (var (i, path) in items)
+            {
+                if (i != expect++) { left = new WalkLeft(null, "a list in a keyed entry's block with a gap in its places", null, null, false); return false; }
+                string kind = found.Objects.TryGetValue(path, out var k) ? k : "";
+                var row = new object?[_levels + _specs.Length];
+                row[0] = (long)n; row[1] = i;
+                for (int c = 0; c < _specs.Length; c++)
+                {
+                    var plan = _plans.GetOrAdd((c, kind), key => WalkColumn.Make(_specs[key.Column], key.Kind, _schema!));
+                    if (plan == null || !plan.Read(path, found, raw, plugin, out row[_levels + c])) { left = new WalkLeft(null, null, _specs[c].Name, kind, plan == null); return false; }
+                }
+                rows.Add(row);
+            }
+        }
+        return true;
+    }
+
     long[]? EntryIndexes(string key)
     {
         var idx = new long[_levels];
@@ -660,6 +707,8 @@ sealed partial class RawList
 
         public static WalkColumn? Make(ColumnSpec c, string kind, RecordSchema schema)
         {
+            // A default for each kind of entry (GAPS S232): read as this kind gives it, with its own default
+            if (c.UsesKindDefaults) { if (kind.Length == 0) return null; c = c.ForKind(KindOf(kind)); }
             var w = new WalkColumn { _c = c, _omittableAt = c.GuardOmittable && c.NullGuard is { } ng ? ng.Split('.').Length : -1 };
             Type? cls = kind.Length == 0 ? null : ClassOf(kind);
             if (kind.Length > 0 && cls == null) return null;
@@ -1148,6 +1197,27 @@ sealed partial class RawList
                 {
                     if (b.Length != width) return (false, null);
                     float v = Mutagen.Bethesda.Translations.Binary.FloatBinaryTranslation<Mutagen.Bethesda.Plugins.Binary.Streams.MutagenFrame, Mutagen.Bethesda.Plugins.Binary.Streams.MutagenWriter>.Instance.GetFloat(b, stored, multiplier: mul, divisor: div);
+                    Span<byte> four = stackalloc byte[4];
+                    BinaryPrimitives.WriteSingleLittleEndian(four, v);
+                    return asFloat.Read(four, true, p, out var x) == RawColumn.Outcome.Value ? (true, x) : (false, null);
+                };
+            }
+            // A float stored as a float that Mutagen scales (the XML's multiplier or divisor with no integerType: Starfield's
+            // OrbitedData.MassComparedToEarth, the stored kilograms over 5.972E24): the stored float times the multiplier,
+            // or over the divisor, or both (times, then over), in float as Mutagen's FloatBinaryTranslation
+            // .ApplyTransformations does; on anything but a plain four-byte float the column isn't read here
+            if (f.IntegerType == null && (f.Multiplier != null || f.Divisor != null) && kind != "Percent")
+            {
+                if (kind != "Float" || f.Size is not (null or 4) || f.LayoutEncoding != null || f.LayoutBits != null || f.LayoutDroppedBits != null) return null;
+                float? mul = null, div = null;
+                if (f.Multiplier != null) { if (!float.TryParse(f.Multiplier, NumberStyles.Float, CultureInfo.InvariantCulture, out float m)) return null; mul = m; }
+                if (f.Divisor != null) { if (!float.TryParse(f.Divisor, NumberStyles.Float, CultureInfo.InvariantCulture, out float d)) return null; div = d; }
+                if (RawColumn.Entry(c, f, 0, 4, null, kind: kind) is not { } asFloat) return null;
+                return (b, p) =>
+                {
+                    if (b.Length != 4) return (false, null);
+                    float stored = BinaryPrimitives.ReadSingleLittleEndian(b);
+                    float v = mul is float m1 && div is float d1 ? stored * m1 / d1 : mul is float m2 ? stored * m2 : stored / div!.Value;
                     Span<byte> four = stackalloc byte[4];
                     BinaryPrimitives.WriteSingleLittleEndian(four, v);
                     return asFloat.Read(four, true, p, out var x) == RawColumn.Outcome.Value ? (true, x) : (false, null);

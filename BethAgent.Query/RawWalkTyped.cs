@@ -75,6 +75,10 @@ sealed partial class RawList
                 if (r.PlainPath.Split('.')[0] == top) continue;
                 if (r.InList || r.Path.Contains('[')) continue;
                 if (!r.Def.CustomSubrecordList.Any(subs.Contains)) continue;
+                // (not a step the type's hand-read layout lays out: the subrecords it takes are the layout's, which the walk
+                // leaves alone, and where the layout doesn't follow the bytes the record goes to Mutagen. A package's data
+                // inputs, each with its CNAM, beside the package's own CNAM, its combat style)
+                if (LinkByteWalker.LaidOutInByHand(schema, type, r.PlainPath)) continue;
                 var stack = r.Stack.Split('/', StringSplitOptions.RemoveEmptyEntries).Skip(1).ToList();
                 // (a record nested in this one is read from its own bytes; a component's subrecords sit between BFCB and BFCE)
                 if (stack.Any(o => model.Objects.TryGetValue(o, out var od) && od.ObjType == "Record") || stack.Any(o => model.EndMarkerOf(o) == "BFCE")) continue;

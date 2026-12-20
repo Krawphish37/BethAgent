@@ -73,7 +73,7 @@ public static partial class T
             case "wording": await Wording(); break;
             case "inplace": await InPlace(Opt("--copy")); break;
             case "addoncrash": await AddOnCrash(); break;
-            case "soak": await Soak(int.Parse(Opt("--seconds") ?? "180"), int.Parse(Opt("--cli") ?? "4"), int.Parse(Opt("--adapters") ?? "2"), int.Parse(Opt("--per-adapter") ?? "4"), Opt("--touch")); break;
+            case "soak": await Soak(int.Parse(Opt("--seconds") ?? "180"), int.Parse(Opt("--cli") ?? "4"), int.Parse(Opt("--adapters") ?? "2"), int.Parse(Opt("--per-adapter") ?? "4"), Opt("--touch"), Opt("--games")); break;
             default: Usage(); return 2;
         }
         }
@@ -89,6 +89,7 @@ public static partial class T
         "  capture --out <folder>   run the fixed command lines through the command line, and their tool calls through the MCP server\n" +
         "  compare <a> <b>          compare two capture folders\n" +
         "  protocol | scratch-after-restart | heavy | cancel | limits | soak | idleworkers   (a service must run on the test home)\n" +
+        "  soak --games all|Skyrim,Fallout4,…   the mixed-game soak: each game's questions on a small plugin of its own, games mixed among the clients (MixedGames.cs)\n" +
         "  memory [--heavy-sh <memory-slot script>] [--bash <bash>] [--reserve-mb N]   refused when short, started when there; the memory helper runs through the script (with bash) when one is named, else directly\n" +
         "  indexer --exe <BethAgent.Pack.exe> [--records N]   the indexer lane with the real link walk: low priority, gives way to agents at once, agents first, (its own service and test Data folder)\n" +
         "  giveway                  the coordinator's rule for an indexer job that doesn't give way: stopped 2 s after it was asked; not one that answered, not an agent's (plain code, no service)\n" +
@@ -162,7 +163,8 @@ public static partial class T
         var list = new List<(int, bool, string)>();
         foreach (var line in (await Status()).Split('\n'))
         {
-            var m = Regex.Match(line, @"^\s+worker \d+ \(process (\d+)\): (\w+)");
+            // "worker 1 (process 9228, Starfield): idle": the game is there since one service serves every game
+            var m = Regex.Match(line, @"^\s+worker \d+ \(process (\d+)(?:, [^)]*)?\): (\w+)");
             if (m.Success) list.Add((int.Parse(m.Groups[1].Value), m.Groups[2].Value == "idle", line.Trim()));
         }
         return list;
@@ -213,7 +215,8 @@ public static partial class T
     {
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
-            Name = "bethagent", Command = mcpExe, Arguments = ["--home", Home],
+            // The release has one program: its MCP server is BethAgent.exe mcp
+            Name = "bethagent", Command = mcpExe, Arguments = Path.GetFileName(mcpExe).Equals("BethAgent.exe", StringComparison.OrdinalIgnoreCase) ? ["mcp", "--home", Home] : ["--home", Home],
             EnvironmentVariables = new Dictionary<string, string?> { ["BETHAGENT_HOME"] = Home },
         });
         return await McpClient.CreateAsync(transport);

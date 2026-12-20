@@ -620,6 +620,19 @@ public sealed class LinkByteWalker
         foreach (var h in m.HandLayouts.Where(h => h.Kind == "Record" && h.Sig == sig && !SkipLayout(sig) || h.Kind == "AnyRecord"))
             foreach (var p in HandLaidOut.Paths(m, h))
                 if (!held.Any(x => p == x || p.StartsWith(x + ".", StringComparison.Ordinal) || p.StartsWith(x + "[", StringComparison.Ordinal))) reach[p] = null;
+        // A list of subrecords the type's own layout cuts under a name no object of the type has (0.55.0-plain.8's QUST
+        // StoryManagerConditions, the old fork's name, where Quest has UnusedConditions): the layout takes those
+        // subrecords, and the object's list that holds them would read as empty (Quest_UnusedConditions gave no rows of
+        // Starfield.esm's 1,007, 1.0.6 too). Every field in them, and the lists above it, is Mutagen's to give.
+        if (!SkipLayout(sig) && OutOfStepLists(k.Item1, k.Item2) is { Count: > 0 } outOfStep)
+            foreach (var r in m.Expand(k.Item2))
+            {
+                if (r.Subrecord == null || !outOfStep.TryGetValue(r.Subrecord, out var list)) continue;
+                string why = $"its subrecord {r.Subrecord} is Mutagen's hand-read layout's list {list}, which the object doesn't have";
+                if (reach.ContainsKey(r.Path)) reach[r.Path] = why;
+                for (int i = r.Path.IndexOf("[*]", StringComparison.Ordinal); i >= 0; i = r.Path.IndexOf("[*]", i + 3, StringComparison.Ordinal))
+                    if (reach.ContainsKey(r.Path[..(i + 3)])) reach[r.Path[..(i + 3)]] = why;
+            }
         // A list whose file holds only its first entries (a package's value blocks, which its template's input names
         // extend) isn't known from the bytes
         if (!SkipLayout(sig))
@@ -628,6 +641,38 @@ public sealed class LinkByteWalker
                     if (Unmarked(key) is var u && (u == list + "[*]" || u.StartsWith(list + "[", StringComparison.Ordinal))) reach[key] = "the file holds only its first entries (a hand-read layout's prefix list)";
         return reach;
     });
+
+    /// <summary>
+    /// The subrecords of each list of subrecords (a Segments or SubRepeat at the record's own level) that the record type's
+    /// layout cuts under a name no record type of its signature has in Mutagen's objects: a layout file out of step with
+    /// the objects of its package. By signature, with the list's name.
+    /// </summary>
+    internal static Dictionary<string, string> OutOfStepLists(RecordSchema schema, string type) => OutOfStep.GetOrAdd((schema, type), k =>
+    {
+        var m = k.Item1.Model;
+        var subs = new Dictionary<string, string>(StringComparer.Ordinal);
+        string sig = m.Objects.TryGetValue(k.Item2, out var od) ? od.Sig ?? "" : "";
+        var known = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var t in m.RecordTypes.Where(t => t.Sig == sig))
+            foreach (var r in m.Expand(t.Name))
+                for (int i = r.PlainPath.IndexOf("[*]", StringComparison.Ordinal); i >= 0; i = r.PlainPath.IndexOf("[*]", i + 3, StringComparison.Ordinal))
+                    known.Add(r.PlainPath[..(i + 3)]);
+        foreach (var h in m.HandLayouts.Where(h => h.Kind == "Record" && h.Sig == sig))
+            foreach (var e in h.Element.Descendants().Where(e => e.Name.LocalName is "Segments" or "SubRepeat"))
+            {
+                if (e.Attribute("field")?.Value is not { } field || field == ".") continue;
+                // (a list at the record's own level: nothing above it names a field)
+                if (e.Ancestors().TakeWhile(a => a != h.Element).Any(a => a.Attribute("field") != null)) continue;
+                if (known.Contains(field + "[*]")) continue;
+                IEnumerable<string>? sigs = e.Name.LocalName == "SubRepeat"
+                    ? new[] { e.Attribute("sig")?.Value ?? "" }
+                    : HandLayoutWalk.SegmentSigsOf(m, sig, e.Attribute("start")?.Value ?? "");
+                foreach (var s in sigs ?? Array.Empty<string>()) if (s.Length > 0) subs.TryAdd(s, field);
+            }
+        return subs;
+    });
+
+    static readonly ConcurrentDictionary<(RecordSchema, string), Dictionary<string, string>> OutOfStep = new();
 
     /// <summary>Whether one of Mutagen's hand-read layouts that apply to the record type (its own, or an AnyRecord's)
     /// names the field at this path (kinds left out, list entries as [*]): what Mutagen's hand-written code reads there
@@ -639,6 +684,18 @@ public sealed class LinkByteWalker
         if (SkipLayout(sig)) return false;
         foreach (var h in m.HandLayouts.Where(h => h.Kind == "Record" && h.Sig == sig || h.Kind == "AnyRecord"))
             if (HandLaidOut.Paths(m, h).Contains(plainPath)) return true;
+        return false;
+    }
+
+    /// <summary>Whether a hand-read layout of the type lays out the field or something in it (a package's Data, whose
+    /// value blocks the layout's Segments read).</summary>
+    public static bool LaidOutInByHand(RecordSchema schema, string type, string plainPath)
+    {
+        var m = schema.Model;
+        string sig = m.Objects.TryGetValue(type, out var od) ? od.Sig ?? "" : "";
+        if (SkipLayout(sig)) return false;
+        foreach (var h in m.HandLayouts.Where(h => h.Kind == "Record" && h.Sig == sig || h.Kind == "AnyRecord"))
+            if (HandLaidOut.Paths(m, h).Any(p => p == plainPath || p.StartsWith(plainPath + ".", StringComparison.Ordinal) || p.StartsWith(plainPath + "[", StringComparison.Ordinal))) return true;
         return false;
     }
 
@@ -1199,7 +1256,11 @@ internal sealed partial class ItemLocator
                             if (_linkSkip!.Contains(x))
                             {
                                 LaidOutLinks(x, groups.Where(b => b.Own == g.Own), prefix);
-                                foreach (var b in groups.Where(b => b.Own == g.Own)) Unread(PathOf(prefix, b.Name), $"{Sig(x)} is a hand-read layout's");
+                                // (not an object the type's own layout cuts into a run, which gives it: a gameplay option's
+                                // Data, whose kind TNAM's byte picks, its values in the VNAM, WNAM and GPOD after it)
+                                foreach (var b in groups.Where(b => b.Own == g.Own))
+                                    if (!(_values != null && _cuts != null && _cuts.Contains(General(PathOf(prefix, b.Name)))))
+                                        Unread(PathOf(prefix, b.Name), $"{Sig(x)} is a hand-read layout's");
                                 continue;
                             }
                             // The subrecord's data block: this field, and the fields after it that share its subrecord
@@ -1450,7 +1511,10 @@ internal sealed partial class ItemLocator
             if (LaidOutLink(f) is int lo)
             {
                 if (lo + 4 <= content.Length) _link!(PathOf(prefix, f.Name), BinaryPrimitives.ReadUInt32LittleEndian(content[lo..]), x, lo);
-                Unread(PathOf(prefix, f.Name), "read by Mutagen's hand-written code");
+                // A step's field where its subrecord has the size its places are for (checked above: a 27-byte SPIT or
+                // ENIT): the value is the FormID there, as the step reads it; any other is left to Mutagen
+                if (_values != null && PlacedFill(f) && lo + 4 <= content.Length) _values.LaidOut(PathOf(prefix, f.Name), f, x, lo, lo + 4, "FormID");
+                else Unread(PathOf(prefix, f.Name), "read by Mutagen's hand-written code");
                 p = lo + 4;
                 passed = true;
                 continue;
@@ -2027,10 +2091,12 @@ internal sealed partial class ItemLocator
     static string? StoredWhole(FieldDef f)
     {
         if (!f.Custom || f.Subrecord == null || f.LayoutEncoding is not { } enc) return null;
-        if (f.Kind is not ("Int8" or "Int16" or "Int32" or "UInt8" or "UInt16" or "UInt32" or "Enum")) return null;
+        // (a float stored as a float, its bytes as they are: Starfield's SPIT and ENIT ChargeTime, layoutEncoding float)
+        if (f.Kind is not ("Int8" or "Int16" or "Int32" or "UInt8" or "UInt16" or "UInt32" or "Enum") && !(f.Kind == "Float" && enc == "float")) return null;
         if (f.LayoutBits != null || f.LayoutDroppedBits != null || f.LayoutPresentWhen != null || f.LayoutGroup != null) return null;
         if (f.LayoutSubrecord != null && f.LayoutSubrecord != f.Subrecord) return null;
         if (f.LayoutOffset is { } lo && !(lo.Length > 0 && lo.All(char.IsAsciiDigit))) return null;
+        if (f.Kind == "Float") return "F32";
         return enc switch { "uint8" => "U8", "int8" => "I8", "uint16" => "U16", "int16" => "I16", "uint32" => "U32", "int32" => "I32", _ => null };
     }
 
@@ -2387,7 +2453,7 @@ internal sealed partial class ItemLocator
     /// <summary>
     /// A condition's values for a value walk (GAPS S166), placed as its links are, by the record XML's layout of a CTDA:
     /// each field of its kind (CompareOperator, Flags, Unknown1, ComparisonValue, Unknown2) and of ConditionData (RunOnType,
-    /// Reference, ParameterThree, UseAliases, UsePackageData) at its place (<see cref="ConditionPlace"/>); a field of bits
+    /// Reference, the third parameter (Starfield Unknown3), UseAliases, UsePackageData) at its place (<see cref="ConditionPlace"/>); a field of bits
     /// is given as its byte, the field's LayoutMask and LayoutDroppedMask saying which bits are its value. A field the XML
     /// says is there only under a condition and isn't (layoutPresentWhen: the linked reference's keyword) gets no value:
     /// Mutagen's is null. The function's own parameters, of the kind of ConditionData its index picks: the fields its
@@ -2678,7 +2744,12 @@ internal sealed partial class ItemLocator
                             else foreach (var t in TargetsOf(g.Main.RefObject!)) StaticObject(t.Name, g.Main.SigMap ?? g.Map, path + t.Marker, reach, depth + 1, stack);
                         }
                         else if (_staticInRun && g.Kind == GroupKind.InCustom && GeneratedItems(g) is { } gro)
+                        {
+                            // (the entry too, as a ListMulti's is: a perk effect's conditions, each a PerkCondition, whose
+                            // RunOnTabIndex the list view of the entries reads)
+                            if (_staticAll) Mark(reach, path + "[*]" + MarkOf(gro, gro), null);
                             StaticObject(gro, g.Item!.SigMap ?? g.Map, path + "[*]" + MarkOf(gro, gro), reach, depth + 1, stack);
+                        }
                         else MarkAll(g, path, reach, "read by Mutagen's hand-written code");
                         break;
                 }
@@ -2769,7 +2840,7 @@ internal sealed partial class ItemLocator
             default:
                 // A value walk gives a laid-out link and a value stored in another form as unread
                 // (not a placed float in a stored form that goes by the form version: Decode gives it by the record's)
-                if (_staticAll && why == null && StoredWhole(f) == null && StoredEncoded(f) == null && !VersionedFloat(f) && (LaidOutLink(f) != null || Placed(f) && (f.LayoutEncoding != null || f.LayoutBits != null || f.LayoutDroppedBits != null))) why = "read by Mutagen's hand-written code";
+                if (_staticAll && why == null && StoredWhole(f) == null && StoredEncoded(f) == null && !VersionedFloat(f) && (LaidOutLink(f) != null && !PlacedFill(f) || Placed(f) && (f.LayoutEncoding != null || f.LayoutBits != null || f.LayoutDroppedBits != null))) why = "read by Mutagen's hand-written code";
                 if (Want(f)) Mark(reach, path, why);
                 return;
         }

@@ -39,6 +39,8 @@ sealed class DirectColumn
     /// guard), otherwise the field's default.</summary>
     readonly bool _absentIsNull;
     readonly object? _default;
+    /// <summary>Each kind of entry's own default (ColumnSpec.KindDefaults, GAPS S232); null for one default.</summary>
+    Dictionary<string, object?>? _kindDefaults;
     /// <summary>The query's language, for a translated text.</summary>
     readonly string? _language;
     /// <summary>The kinds the objects on the way must be (by how many steps in they sit: 0 is the record or entry
@@ -104,6 +106,20 @@ sealed class DirectColumn
         // A field reached through kinds of object: walked by each object's own class
         bool dynamic = !c.FromBase || c.SchemaPath.Contains('{');
         int omittableAt = c.GuardOmittable && c.NullGuard is { } ng ? ng.Split('.').Length : -1;
+        // A default for each kind of entry (GAPS S232): the entry's class picks it
+        Dictionary<string, object?>? kindDefaults = null;
+        if (c.UsesKindDefaults)
+        {
+            if (!entry) return null;
+            kindDefaults = new(StringComparer.Ordinal);
+            foreach (var (k, sql) in c.KindDefaults!)
+            {
+                object? kd = null;
+                if (sql != null && !TryLiteral(sql, out kd)) return null;
+                kindDefaults[k] = kd;
+            }
+            return new DirectColumn(rel.Length == 0 ? Array.Empty<string>() : rel.Split('.'), c.Kind, true, null, translated ? language : null, Array.Empty<(int, HashSet<string>)>(), true, omittableAt, c.ShapeVaries) { _kindDefaults = kindDefaults };
+        }
         return new DirectColumn(rel.Length == 0 ? Array.Empty<string>() : rel.Split('.'), c.Kind, !guarded || c.NullGuard != null, dflt, translated ? language : null, guards.ToArray(), dynamic, omittableAt, c.ShapeVaries);
     }
 
@@ -134,6 +150,18 @@ sealed class DirectColumn
     /// the next name, is an absent object (NULL past a nullable one, else the default); the field itself absent is a
     /// null value (the default where the view has one); an object of a kind the guards don't take gives NULL.</summary>
     object? ReadDynamic(object record)
+    {
+        // (a default for each kind of entry: the entry's own, GAPS S232)
+        if (_kindDefaults != null)
+        {
+            object? kd = _kindDefaults.TryGetValue(KindOf(record), out var d) ? d : null;
+            object? value = ReadDynamicIn(record);
+            return value ?? kd;
+        }
+        return ReadDynamicIn(record);
+    }
+
+    object? ReadDynamicIn(object record)
     {
         object? cur = record;
         for (int i = 0; i < _path.Length; i++)
@@ -496,7 +524,10 @@ sealed class DirectList
         // (a dictionary keyed by an enum, or laid out by a key the file states (storedKey: a package's Data), as the
         // byte reader takes them: RawList.MakeWalk)
         bool dictionary = v.Lists.Count == 1 && v.Lists[0].Kind == "Dictionary" && (storedKey || RawList.EnumKeyed(v));
-        if (!flags && !dictionary && v.Lists.Take(v.Lists.Count - (grid ? 1 : 0)).Any(l => l.Kind != "List" && l.Kind != "Array")) return null;
+        // (a dictionary with a list in its entries' values (a package's Data, each input's Conditions): the JSON's entries are
+        // its {Key, Value} pairs, and the next level is in the Value; no Key column at that level)
+        bool Level(ListLevel l, int i) => l.Kind is "List" or "Array" || l.Kind == "Dictionary" && i < v.Lists.Count - 1;
+        if (!flags && !dictionary && v.Lists.Take(v.Lists.Count - (grid ? 1 : 0)).Select((l, i) => (l, i)).Any(x => !Level(x.l, x.i))) return null;
         var cols = new DirectColumn[columns.Count];
         int keyAt = -1;
         for (int i = 0; i < columns.Count; i++)
@@ -537,7 +568,19 @@ sealed class DirectList
         {
             idx[level] = i++;
             if (item == null) continue;
-            if (level + 1 < _levels.Length) { Walk(item, level + 1, idx, rows); continue; }
+            if (level + 1 < _levels.Length)
+            {
+                // (a dictionary's entry: the next level is in its Value)
+                object next = item;
+                if (item.GetType() is { IsGenericType: true } it && it.GetGenericTypeDefinition() == typeof(KeyValuePair<,>))
+                {
+                    var pair = Pairs.GetOrAdd(it, t => (Getter(t, "Key"), Getter(t, "Value")));
+                    if (pair.Value?.Invoke(item) is not { } nv) continue;
+                    next = nv;
+                }
+                Walk(next, level + 1, idx, rows);
+                continue;
+            }
             var row = new object?[_levels.Length + _columns.Length];
             for (int k = 0; k < _levels.Length; k++) row[k] = idx[k];
             object entry = item;

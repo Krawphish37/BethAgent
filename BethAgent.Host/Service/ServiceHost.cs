@@ -205,6 +205,8 @@ namespace BethAgent.Service
             public bool ForWorkstationJob;
             /// <summary>When it last finished a command (or became ready): the idle workers above the setting go longest idle first.</summary>
             public DateTime IdleSince = DateTime.Now;
+            /// <summary>When it was started: its start's cost is logged when it is ready.</summary>
+            public readonly DateTime Born = DateTime.Now;
             /// <summary>Set when its command was stopped because the PC was short of memory: what Windows had available then (MB).</summary>
             public long? ShortOfMemoryMB;
         }
@@ -788,10 +790,25 @@ namespace BethAgent.Service
                 if (game == null) break;
                 if (running + spare >= Workers || _workers.Count >= MaxWorkersWithWaiting)
                 {
-                    // The workers' count is full, and some of it is idle workers of another game with nothing waiting:
-                    // the one idle longest makes room
-                    var other = _workers.Where(w => w.Ready && w.Current == null && !w.Retiring && w.Game != game && !Waiting(w.Game)).OrderBy(w => w.IdleSince).FirstOrDefault();
-                    if (other == null || !Waiting(game)) break;
+                    // The workers' count is full, and some of it is idle workers of another game with nothing that could
+                    // start now: the one idle longest makes room. A game's work that can't start (its index jobs, behind
+                    // the agents) doesn't hold its idle workers: else a waiting agent of another game and those index jobs
+                    // wait for each other for ever (found by the mixed-game soak: Skyrim's first command with two
+                    // Starfield workers idle and Starfield's index jobs queued)
+                    // A worker's start costs about 2.5 s (2026-12-20, every game), a command about 0.15 s. So while
+                    // there are workers enough for each game asking, a swap waits (GAPS S235): a game with a worker busy
+                    // or starting waits SwapWait for it first, and no worker idle for less than SwapWait is taken (just
+                    // started or just done, its own game's next command often comes a moment later). Swapping at the
+                    // first wait retired 419 workers in 4.5 minutes, 123 before they ran a command. A game with no worker
+                    // at all, once it has waited SwapWait, takes even a worker just done: else, while the others are busy,
+                    // each worker that comes free is kept for its own game and that game waits on (an Oblivion command
+                    // waited 26 s). With fewer workers than games asking, a swap is needed for nearly every game's turn and
+                    // a wait only adds to it: then the longest idle worker goes at once (S234).
+                    bool roomy = Workers >= GamesAsking(), hasOwn = HasWorkerComing(game), waited = SwapWaited(game);
+                    var other = _workers.Where(w => w.Ready && w.Current == null && !w.Retiring && w.Game != game && Startable(w.Game) == 0
+                        && (!roomy || DateTime.Now - w.IdleSince >= SwapWait || !hasOwn && waited)).OrderBy(w => w.IdleSince).FirstOrDefault();
+                    if (other == null || Startable(game) == 0) break;
+                    if (roomy && hasOwn && !waited) break;
                     Retire(other, $"a {game} command waits and the workers' count is full");
                     spare--;
                 }
@@ -813,8 +830,30 @@ namespace BethAgent.Service
         }
 
 
-        /// <summary>True when a command of this game waits in a line (call with Gate held).</summary>
-        static bool Waiting(string game) => _lanes.Values.Any(l => l.Any(j => j.Game == game));
+
+        /// <summary>How long a game's command waits for a worker of its own game, busy or starting, before another game's
+        /// idle worker is retired for it when the workers' count is full; and how long a worker must have been idle to be
+        /// retired for another game (GAPS S235).</summary>
+        static readonly TimeSpan SwapWait = TimeSpan.FromSeconds(2);
+
+        /// <summary>The games asking now: with a command that could start, or a command running (call with Gate held).</summary>
+        static int GamesAsking()
+        {
+            bool agents = AgentsWaiting(), index = IndexRunning();
+            return _lanes.Where(kv => LaneOpen(kv.Key, agents, index)).SelectMany(kv => kv.Value).Select(j => j.Game)
+                .Concat(_workers.Where(w => w.Current != null).Select(w => w.Game)).Distinct().Count();
+        }
+
+        /// <summary>Whether a game has a worker busy or starting (call with Gate held).</summary>
+        static bool HasWorkerComing(string game) => _workers.Any(w => w.Game == game && !w.Retiring && (w.Current != null || !w.Ready));
+
+        /// <summary>Whether a game's oldest command that could start has waited <see cref="SwapWait"/> (call with Gate held).</summary>
+        static bool SwapWaited(string game)
+        {
+            bool agents = AgentsWaiting(), index = IndexRunning();
+            var oldest = _lanes.Where(kv => LaneOpen(kv.Key, agents, index)).SelectMany(kv => kv.Value).Where(j => j.Game == game).Select(j => (DateTime?)j.Created).Min();
+            return oldest is { } t && DateTime.Now - t >= SwapWait;
+        }
 
         /// <summary>The game with more commands waiting than workers free or starting, the largest gap first; null when every
         /// waiting command has a worker coming (call with Gate held).</summary>
@@ -1045,7 +1084,10 @@ namespace BethAgent.Service
         {
             switch (e.Evt)
             {
-                case "ready": w.Ready = true; w.IdleSince = DateTime.Now; break;
+                case "ready":
+                    w.Ready = true; w.IdleSince = DateTime.Now;
+                    Log($"Worker {w.Id}{(w.Game.Length > 0 ? " (" + w.Game + ")" : "")} ready in {(w.IdleSince - w.Born).TotalMilliseconds:0} ms.");
+                    break;
                 case "blocked": w.Blocked = true; w.BlockedOn = e.On; break;
                 case "unblocked": w.Blocked = false; w.BlockedOn = null; break;
                 case "heavy":
@@ -1085,7 +1127,7 @@ namespace BethAgent.Service
                             Finish(job, new Reply { Done = true, Job = job.Id, Out = e.Out ?? "", Err = err, Code = e.Code, Ms = e.Ms });
                             _served++;
                             if (e.Code != 0) _failed++;
-                            Log($"job {job.Id} [{job.Agent}] w{w.Id} {e.Ms} ms exit {e.Code} mem {e.MemMB} MB: {job.Short}");
+                            Log($"job {job.Id} [{job.Agent}] w{w.Id} {e.Ms} ms exit {e.Code} mem {e.MemMB} MB{(job.Started is { } qs && (qs - job.Created).TotalMilliseconds >= 1000 ? $", {(qs - job.Created).TotalMilliseconds:0} ms queued" : "")}: {job.Short}");
                             // The caller answered "save_index" (J33): the index is made in the indexer lane now that the answer is given
                             if (e.IndexAfter == "world")
                             {

@@ -81,7 +81,10 @@ public sealed class ConditionReader
 
     static readonly HashSet<string> NotParameters = new(StringComparer.Ordinal)
     {
-        RecordSplit.TypeKey, "RunOnType", "Reference", "ParameterThree", "LinkedReferenceKeyword", "UseAliases", "UsePackageData", "RunOnTypeIndex",
+        // The CTDA's third parameter (bytes 28-31) is the run-on target's index, not a function's parameter: Starfield's
+        // Unknown3 on the clean base, the old fork's ParameterThree, Skyrim's RunOnTypeIndex (GAPS S229). No function's
+        // own ConditionData has a field of these names.
+        RecordSplit.TypeKey, "RunOnType", "Reference", "ParameterThree", "Unknown3", "LinkedReferenceKeyword", "UseAliases", "UsePackageData", "RunOnTypeIndex",
     };
     /// <summary>The same for the games whose conditions hold their function as a value (see <see cref="One"/>).</summary>
     static readonly HashSet<string> NotParametersByValue = new(NotParameters, StringComparer.Ordinal)

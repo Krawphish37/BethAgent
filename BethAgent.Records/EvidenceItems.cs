@@ -676,7 +676,9 @@ internal sealed partial class ItemLocator
             else if (_m.Objects.TryGetValue(item.RefObject, out var ro))
             {
                 g.ItemObject = ro; g.Ref = ro.Name;
-                string? roSig = SchemaModel.MapSig(itemMap, OwnSig(ro.Name));
+                // (an object with no signature of its own, given one by the list's entry: a location's master worldspace
+                // cells, each a LocationCoordinate in an LCEC)
+                string? roSig = SchemaModel.MapSig(itemMap, OwnSig(ro.Name) ?? (ro.Struct ? item.Subrecord : null));
                 if (ro.Struct && own == null && roSig != null) { g.Kind = GroupKind.ListSub; g.ItemSig = roSig; }
                 else if (ro.Struct && own != null) { g.Kind = GroupKind.ListArray; g.Own = own; }
                 else if (!ro.Struct) g.Kind = GroupKind.ListMulti;

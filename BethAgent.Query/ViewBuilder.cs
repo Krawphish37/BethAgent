@@ -26,6 +26,28 @@ public sealed class ColumnSpec
     public string? XEdit { get; init; }
     public string? Subrecord { get; init; }
     internal string? DefaultSql;
+    /// <summary>For a list column that joins kinds of entry whose fields differ in type (a package input's Data: a Bool,
+    /// a UInt32 or a Float by the input's kind), so that it has no one default: each kind's own default (SQL text) by the
+    /// entry's kind; null for a kind whose field may be absent (an object list's nullable Data). Null when the column has
+    /// one default, or its kinds aren't told apart at the entry itself, or aren't all numbers (GAPS S232).</summary>
+    internal Dictionary<string, string?>? KindDefaults;
+    /// <summary>Each kind of entry's own type of the field (Bool, UInt32, Float), for describe; null when the kinds
+    /// aren't told apart at the entry itself.</summary>
+    internal Dictionary<string, string>? KindKinds;
+    /// <summary>The column joins kinds whose fields differ in type.</summary>
+    internal bool KindTypes;
+    /// <summary>The column's default is each kind's own (<see cref="KindDefaults"/>), not one.</summary>
+    internal bool UsesKindDefaults => KindTypes && DefaultSql == null && KindDefaults is { } kd && kd.Values.Any(v => v != null);
+    /// <summary>The column as one kind of entry gives it: with that kind's own default (none for a kind whose field may
+    /// be absent, or that has no such field). For a reader made for one kind (RawWalkLists.cs).</summary>
+    internal ColumnSpec ForKind(string kind)
+    {
+        var one = (ColumnSpec)MemberwiseClone();
+        string? d = KindDefaults!.GetValueOrDefault(kind);
+        one.DefaultSql = d;
+        one.Nullable = d == null;
+        return one;
+    }
     internal string? RelPath;
     internal bool Nullable;
     internal List<(string ObjPath, HashSet<string> Variants)> VariantGuards = new();
@@ -393,6 +415,15 @@ public sealed class ViewBuilder
         return v;
     }
 
+    /// <summary>The kind of entry a field is reached through, when the entry itself is its only guard.</summary>
+    static string? EntryKind(Parsed p) => p.Guards.Count == 1 && p.Guards[0].ObjPath.Length == 0 ? p.Guards[0].Variant : null;
+
+    /// <summary>One kind's own default in a column of several kinds: a number's, a text's or a named value's, when the
+    /// field is always there; none (NULL, as the JSON leaves it out) for a field that may be absent or of another kind.</summary>
+    string? KindDefault(string kind, FieldRow row, FieldDef def, string? dflt) =>
+        def.Nullable || !(kind is "Bool" or "Int8" or "Int16" or "Int32" or "Int64" or "UInt8" or "UInt16" or "UInt32" or "UInt64" or "Float" or "Double" or "String"
+            || kind == "Enum" && !IsFlags(row.Enum)) ? null : dflt;
+
     static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase) { "Json", "LoadOrder", "IsWinner", "rowid" };
 
     void AddColumn(TypeCatalog cat, ViewSpec view, FieldRow row, Parsed p, string kind, string expr, string? dflt,
@@ -416,8 +447,14 @@ public sealed class ViewBuilder
                 var slot = have.VariantGuards.FirstOrDefault(x => x.ObjPath == g.ObjPath);
                 if (slot.Variants != null) slot.Variants.Add(g.Variant);
             }
-            // Two kinds with one name and different types: the value is read as it is, with no default
-            if (have.Kind != (kind == "Enum" && IsFlags(row.Enum) ? "Flags" : kind)) { have.DefaultSql = null; have.Nullable = true; }
+            // Each kind's own default, while every kind is told apart at the entry itself (GAPS S232)
+            if (have.KindDefaults != null && EntryKind(p) is { } hek) have.KindDefaults[hek] = KindDefault(kind, row, def, dflt);
+            else have.KindDefaults = null;
+            if (have.KindKinds != null && EntryKind(p) is { } hkk) have.KindKinds[hkk] = kind == "Enum" && IsFlags(row.Enum) ? "Flags" : kind;
+            else have.KindKinds = null;
+            // Two kinds with one name and different types: the value is read as it is, with no one default (each kind's
+            // own, KindDefaults, where it has them)
+            if (have.Kind != (kind == "Enum" && IsFlags(row.Enum) ? "Flags" : kind)) { have.DefaultSql = null; have.Nullable = true; have.KindTypes = true; }
             return;
         }
         if (view.Columns.Count + view.FixedColumns.Count + 4 >= MaxColumns) { cat.ColumnsCut++; return; }
@@ -434,6 +471,8 @@ public sealed class ViewBuilder
             GuardOmittable = nullGuard != null && objAlways != null && objAlways.Contains(scopeKey + "|" + nullGuard),
             Row = row, FirstRow = row, Enum = row.Enum,
         };
+        if (view.IsList && EntryKind(p) is { } ek) col.KindDefaults = new(StringComparer.Ordinal) { [ek] = KindDefault(kind, row, def, dflt) };
+        if (view.IsList && EntryKind(p) is { } kek) col.KindKinds = new(StringComparer.Ordinal) { [kek] = col.Kind };
         foreach (var g in p.Guards)
         {
             col.VariantGuards.Add((g.ObjPath, new HashSet<string>(StringComparer.Ordinal) { g.Variant }));
@@ -518,6 +557,13 @@ public sealed class ViewBuilder
     /// another kind gives no value, not the default.</summary>
     static string Guarded(ColumnSpec c)
     {
+        // A column of several kinds with a default for each (GAPS S232): the entry's kind picks it
+        if (c.UsesKindDefaults)
+        {
+            string t = "{J} ->> '$.MutagenObjectType'";
+            var whens = c.KindDefaults!.Where(kv => kv.Value != null).OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"WHEN {SqlText.Literal(kv.Key)} THEN {kv.Value}");
+            return $"coalesce({c.Expr}, CASE substr({t}, 1, instr({t} || '<', '<') - 1) {string.Join(" ", whens)} END)";
+        }
         // No default to give: an absent value reads as NULL whatever the reason
         if (c.DefaultSql == null || c.Nullable || c.Kind is "ObjectType" or "Array2DRow" or "Json") return c.Expr;
         // A JSON value's default is JSON too ('[]' for flags), so that the column gives JSON either way (GAPS S80)

@@ -90,7 +90,7 @@ static class WorldReadTests
 
     /// <summary>How a list view's column is read when a query names it alone.</summary>
     public static How List(Ctx c, ViewSpec v, string col) =>
-        DirectList.For(v, new[] { col }, Language) == null ? How.Json
+        DirectList.For(v, new[] { col }, Language, RawList.StoredKeyed(v, c.Schema)) == null ? How.Json
         : RawList.For(v, new[] { col }, c.Schema, c.Engine.Views.Catalog(v.Root).Typed) != null ? How.Bytes : How.Mutagen;
 
     /// <summary>The census: each world type's typed columns and list views' columns, by how they are read.</summary>
@@ -155,7 +155,7 @@ static class WorldReadTests
             var lists = new List<(ViewSpec View, List<string> Cols, DirectList Direct, string Sql, RawList?[] Raw, RawList? Places)>();
             foreach (var v in cat.Lists.Values)
             {
-                var cols = v.Columns.Where(col => only == null || only(col)).Select(col => col.Name).Where(n => DirectList.For(v, new[] { n }, Language) != null).ToList();
+                var cols = v.Columns.Where(col => only == null || only(col)).Select(col => col.Name).Where(n => DirectList.For(v, new[] { n }, Language, RawList.StoredKeyed(v, c.Schema)) != null).ToList();
                 if (cols.Count == 0) continue;
                 // The JSON's entries of a flags list are its Value: the same column through json_each. Each column the
                 // bytes give, alone, and the list's places alone (a count(*))
@@ -166,7 +166,7 @@ static class WorldReadTests
                     raws = raws.Where(x => x != null).ToArray();
                     if (RawList.For(v, Array.Empty<string>(), c.Schema, typed) == null) continue;
                 }
-                lists.Add((v, cols, DirectList.For(v, cols, Language)!, ViewBuilder.ListProjectSql(v, cols, Language), raws, RawList.For(v, Array.Empty<string>(), c.Schema, typed)));
+                lists.Add((v, cols, DirectList.For(v, cols, Language, RawList.StoredKeyed(v, c.Schema))!, ViewBuilder.ListProjectSql(v, cols, Language), raws, RawList.For(v, Array.Empty<string>(), c.Schema, typed)));
             }
             long listRaw = 0, listLeft = 0;
             c.Records.OpenForThreads(entries.Select(e => new RecordRef(p.Id, e)));
@@ -300,7 +300,7 @@ static class WorldReadTests
         var v = c.Engine.Views.Catalog("PlacedObject").Lists["PlacedObject_Components_Items"];
         var cols = new[] { "Ender_ObjectType", "Ender_Unused", "Row0_X", "Translation_W", "ScaleZ" };
         var raw = RawList.For(v, cols, c.Schema, typed) ?? throw new TestFailed("PlacedObject_Components_Items' ender columns aren't read from the bytes");
-        var direct = DirectList.For(v, cols, Language)!;
+        var direct = DirectList.For(v, cols, Language, RawList.StoredKeyed(v, c.Schema))!;
         var said = new List<string>();
         foreach (var (plugin, ids, kind) in new[] { ("ase5.esm", new uint[] { 0x00BEDB, 0x00BEDC, 0x00BEDD }, "VolumesUnknownEnderEmpty"), ("kinggathcreations_spaceship.esm", new uint[] { 0x03AA43, 0x03AA44 }, "VolumesUnknownEnderEmptyPadded") })
         {
@@ -388,7 +388,7 @@ static class WorldReadTests
             var cols = v.Columns.Select(col => col.Name).Where(n => RawList.For(v, new[] { n }, c.Schema, cat.Typed) != null).ToList();
             if (RawList.For(v, Array.Empty<string>(), c.Schema, cat.Typed) is null) continue;
             var raw = RawList.For(v, cols, c.Schema, cat.Typed) ?? throw new TestFailed($"{v.Name}: each of {string.Join(", ", cols)} is read from the bytes alone, but not together");
-            lists.Add((v, raw, DirectList.For(v, cols, Language) ?? throw new TestFailed($"{v.Name}: no direct reader of {string.Join(", ", cols)}"), cols.Count));
+            lists.Add((v, raw, DirectList.For(v, cols, Language, RawList.StoredKeyed(v, c.Schema)) ?? throw new TestFailed($"{v.Name}: no direct reader of {string.Join(", ", cols)}"), cols.Count));
         }
         if (lists.Count == 0) return $"{type} of {plugin}: no list view from the bytes";
         var p = c.Index.Plugin(plugin)!;

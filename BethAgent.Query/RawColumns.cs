@@ -455,7 +455,10 @@ sealed partial class RawColumn
         bool walked = false, beside = false;
         foreach (var r in marker != 0 ? Enumerable.Empty<FieldRow>() : rows)
         {
-            bool uses = r.Subrecord == sub || r.Def.CustomSubrecordList.Contains(sub);
+            // (or ends an object of a list with it: a scene's camera shots, each ended by an empty XNAM, beside the scene's
+            // own XNAM, its Index)
+            bool uses = r.Subrecord == sub || r.Def.CustomSubrecordList.Contains(sub)
+                || (r.Def.EndMarker ?? (r.Def.RefObject is { } ero ? model.EndMarkerOf(ero) : null)) == sub && (r.InList || r.Path.Contains('[') || r.Path.Contains('{'));
             if (!uses) continue;
             var stack = r.Stack.Split('/', StringSplitOptions.RemoveEmptyEntries).Skip(1).ToList();
             // A record nested in this one (a cell's placed objects) is read from its own bytes, not from this record's

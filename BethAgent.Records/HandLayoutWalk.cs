@@ -286,7 +286,12 @@ internal sealed class HandLayoutWalk
                     for (; j < to; j++)
                     {
                         var sub = subs.FirstOrDefault(s => A(s, "sig") == Sig(j));
-                        if (sub != null) Content(sub, j, Join(path, A(sub, "field")), vars);
+                        if (sub != null)
+                        {
+                            // (named in the object it stands in, as a Sub outside the block is: a package input's Target in PTDA)
+                            if (Named != null && A(sub, "field") is { } subField) Name(path, subField);
+                            Content(sub, j, Join(path, A(sub, "field")), vars);
+                        }
                         else if (!generated.Contains(Sig(j))) break;
                         else Passed.Add(j);
                     }
@@ -555,7 +560,9 @@ internal sealed class HandLayoutWalk
         {
             string n = e.Name.LocalName;
             string? field = A(e, "field"), name = A(e, "name");
-            if (Named != null && field != null) Name(path, field);
+            // (not a list's count a Const states: the list's items are still the generated reader's, which reads that many
+            // after it: a package input's CITC, then its conditions)
+            if (Named != null && field != null && !(n == "Const" && field.EndsWith(".Count", StringComparison.Ordinal))) Name(path, field);
             // On the last item a NotLast's fields are null: named all the same
             if (Named != null && n == "NotLast") foreach (var x in e.Descendants()) if (A(x, "field") is { } nf && !x.Ancestors().TakeWhile(a => a != e).Any(a => a.Attribute("field") != null)) Name(path, nf);
             switch (n)

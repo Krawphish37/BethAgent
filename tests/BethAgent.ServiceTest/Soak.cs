@@ -13,9 +13,14 @@ public static partial class T
     /// is sent to the service's pipe, and a plugin copy's date is changed. Every answer is compared with a baseline
     /// taken first, one command at a time. It passes when no answer is wrong and nothing hangs.
     /// </summary>
-    static async Task Soak(int seconds, int cliClients, int adapters, int perAdapter, string? touch)
+    static async Task Soak(int seconds, int cliClients, int adapters, int perAdapter, string? touch, string? games = null)
     {
         if (!File.Exists(Exe) || !File.Exists(Mcp)) { Console.WriteLine("soak needs --exe and --mcp"); _fail++; return; }
+        // --games: the mixed-game soak (MixedGames.cs). Every client picks any game's question, so games mix at the same moment
+        var Cases = games != null ? MixedCases(games) : T.Cases;
+        var NewCases = games != null ? Cases : T.NewCases;
+        if (Cases.Length == 0) { Console.WriteLine($"soak: no game matches --games {games}"); _fail++; return; }
+        var perGame = new ConcurrentDictionary<string, long[]>(); // total, wrong, slowest ms, clear errors
         // Baseline: twice, so first reads are done; the second is kept. The command lines, and the 12 tools through an MCP server.
         var baseCli = new Dictionary<string, string>();
         var baseNew = new Dictionary<string, string>();
@@ -48,6 +53,8 @@ public static partial class T
 
         void Judge(string route, Case c, string got, string expected, long ms)
         {
+            var pg = perGame.GetOrAdd(GameOf(c), _ => new long[4]);
+            lock (pg) { pg[0]++; if (ms > pg[2]) pg[2] = ms; if (got != expected) { if (ClearError(got)) pg[3]++; else pg[1]++; } }
             Interlocked.Increment(ref total);
             if (route == "new") { Interlocked.Increment(ref totalNew); if (got == expected) Interlocked.Increment(ref sameNew); }
             times.Add(ms);
@@ -145,13 +152,13 @@ public static partial class T
                             }
                         case 6:
                             {
-                                // One of this test's own MCP servers (found by its command line's --home)
-                                foreach (var p in Process.GetProcessesByName("BethAgent.Mcp"))
+                                // One of this test's own MCP servers (found by its command line's --home; the release's is BethAgent.exe mcp)
+                                foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Mcp)))
                                 {
                                     try
                                     {
                                         if (!string.Equals(Path.GetFullPath(p.MainModule!.FileName), Path.GetFullPath(Mcp), StringComparison.OrdinalIgnoreCase)) continue;
-                                        if (!MineByHome(p.Id)) continue;
+                                        if (!MineByHome(p.Id, Path.GetFileName(Mcp).Equals(Path.GetFileName(Exe), StringComparison.OrdinalIgnoreCase) ? " mcp " : null)) continue;
                                         p.Kill(); adaptersKilled++;
                                         break;
                                     }
@@ -189,7 +196,21 @@ public static partial class T
         Say($"commands: {total}; same as the baseline: {same}; clear error (a command whose two tries were both killed): {clearError}; wrong: {wrong}; hung (over 120 s): {hangs}; calls lost with a killed MCP server and asked again: {lostToAdapterKill}");
         Say($"time per command, asking to answer: median {P(0.5)} ms, 90% under {P(0.9)} ms, slowest {P(1)} ms");
         Say("service: " + status.Split('\n')[0].Trim());
+        foreach (var (g, pg) in perGame.OrderBy(x => x.Key))
+            Say($"game {g}: {pg[0]} answers, {pg[1]} wrong, {pg[3]} clear errors, slowest {pg[2]} ms");
         foreach (var wr in wrongs) Console.WriteLine("WRONG " + wr);
+        if (games != null)
+        {
+            // Afterwards: each game's first question once more, through the command line, the same as its baseline
+            foreach (var c in Cases.GroupBy(GameOf).Select(x => x.First()))
+            {
+                var (o, _, code) = await RunExe(Exe, c.Cli);
+                Check($"soak: {GameOf(c)} still answers afterwards", $"exit {code}\n{NormalNew(o)}" == baseCli[c.Name], c.Name);
+            }
+            Check("soak: no wrong answer", wrong == 0 && total > 0, $"{same} of {total} the same as the baseline, {clearError} clear errors");
+            Check("soak: no hang", hangs == 0, $"slowest answer {P(1)} ms");
+            return;
+        }
         var after = await Call(Cmd("find", "000808", "--in", "atom74.esm"));
         Check("soak: no wrong answer", wrong == 0 && total > 0, $"{same} of {total} the same as the baseline, {clearError} clear errors");
         Check("soak: no hang", hangs == 0, $"slowest answer {P(1)} ms");
@@ -197,7 +218,7 @@ public static partial class T
     }
 
     /// <summary>True when that MCP server process was started for this test's home (so the user's own are never touched).</summary>
-    static bool MineByHome(int pid)
+    static bool MineByHome(int pid, string? alsoHolds = null)
     {
         try
         {
@@ -207,7 +228,7 @@ public static partial class T
             using var p = Process.Start(psi)!;
             string cmd = p.StandardOutput.ReadToEnd();
             p.WaitForExit(10000);
-            return cmd.Contains(Home, StringComparison.OrdinalIgnoreCase);
+            return cmd.Contains(Home, StringComparison.OrdinalIgnoreCase) && (alsoHolds == null || cmd.Contains(alsoHolds, StringComparison.OrdinalIgnoreCase));
         }
         catch (Exception) { return false; }
     }

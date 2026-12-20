@@ -107,7 +107,7 @@ static class ConditionTests
         var names = ParamNames(schema, data.GetType().Name.Replace("BinaryOverlay", "", StringComparison.Ordinal));
         string p1 = names.Count > 0 ? Par(Prop(data, names[0])) : "", p2 = names.Count > 1 ? Par(Prop(data, names[1])) : "";
         string flags = "[" + string.Join(",", Enum.GetValues(cond.Flags.GetType()).Cast<Enum>().Where(x => Convert.ToInt64(x, CultureInfo.InvariantCulture) != 0 && cond.Flags.HasFlag(x)).Select(x => $"\"{x}\"")) + "]";
-        return string.Join(" | ", rec.FormKey, type, path, field, idx, fn, name, cond.CompareOperator, value, global, data.RunOnType, reference, p1, p2, data.ParameterThree, flags);
+        return string.Join(" | ", rec.FormKey, type, path, field, idx, fn, name, cond.CompareOperator, value, global, data.RunOnType, reference, p1, p2, data.Unknown3, flags);
     }
 
     static object? Prop(object o, string name) => o.GetType().GetInterfaces().Prepend(o.GetType()).Select(t => t.GetProperty(name, BindingFlags.Public | BindingFlags.Instance)).FirstOrDefault(p => p != null)?.GetValue(o);
