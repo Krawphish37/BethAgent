@@ -259,7 +259,7 @@ git clone -b bethagent-games https://github.com/Krawphish37/Mutagen.Bethesda.Ser
 (GitHub often times out showing pages of the Mutagen repository, which is very large; cloning always works.)
 
 ## Status
-Version `1.0.5`. Checked on one PC (Steam installs):
+Version `1.0.6`. Checked on one PC (Steam installs):
 - **Every game answers:** the six games answer through the agent tools, the command line and one service at once.
 - **Read from the bytes where it can:** most fields a query names are read straight from the records' bytes, which is what makes a question fast. Every such field was compared with Mutagen's reading of the same record on each game's main file (Starfield on one expansion file): 9.7 million values, none different. The parts that moved to the bytes since (1.0.3, 1.0.4) were compared the same way before their release.
 - **Starfield:** the same records and values as SFSearch reads on one expansion file (65,496 records), under official Mutagen's field names where SFSearch's differ.

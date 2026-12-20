@@ -31,8 +31,11 @@ public static class FormIdForms
 {
     public const int Forms = 3;
 
-    /// <summary>The form of a stored FormID: the numbering Mutagen's FormID reads it in (FE Small, FD Medium, else Full).</summary>
-    public static StoredForm FormOf(uint raw) => new FormID(raw).FullMasterIndex switch { FormID.SmallMasterMarker => StoredForm.Small, FormID.MediumMasterMarker => StoredForm.Medium, _ => StoredForm.FullIndex };
+    /// <summary>The form of a stored FormID: the numbering Mutagen's FormID reads it in (FE Small, FD Medium, else Full).
+    /// Where a file numbers every master by the top byte (every game but Starfield) there is one form only: FE and FD
+    /// are prefixes of the running game there, never of a file.</summary>
+    public static StoredForm FormOf(uint raw) => !PluginHeader.SeparatedMasters ? StoredForm.FullIndex
+        : new FormID(raw).FullMasterIndex switch { FormID.SmallMasterMarker => StoredForm.Small, FormID.MediumMasterMarker => StoredForm.Medium, _ => StoredForm.FullIndex };
 
     /// <summary>True when a stored FormID names the plugin's own record, as Mutagen classifies it
     /// (<c>SeparatedMasterPackage.Classify</c>: its index is at or past the plugin's masters of that numbering).
@@ -47,7 +50,8 @@ public static class FormIdForms
     }
 
     /// <summary>The form the plugin's header gives its own records: FE for Small, FD for Medium, the full index for Full.</summary>
-    public static StoredForm Implied(MasterStyle self) => self switch { MasterStyle.Small => StoredForm.Small, MasterStyle.Medium => StoredForm.Medium, _ => StoredForm.FullIndex };
+    public static StoredForm Implied(MasterStyle self) => !PluginHeader.SeparatedMasters ? StoredForm.FullIndex
+        : self switch { MasterStyle.Small => StoredForm.Small, MasterStyle.Medium => StoredForm.Medium, _ => StoredForm.FullIndex };
 
     /// <summary>The full index is read the same in a plugin of any size; FE only in a Small one, FD only in a Medium one.</summary>
     public static bool Allowed(StoredForm form, MasterStyle self) => form == StoredForm.FullIndex || form == Implied(self);
@@ -86,6 +90,8 @@ public static class FormIdForms
         if (!IsOwn(raw, ids, out _, out bool atOwn))
             return $"{raw:X8}: {how}, record 0x{local:X} of its master {owner}";
         string text = $"{raw:X8}: {how}, own record 0x{local:X}";
+        // One way to write an ID in these games' files: the top byte is the plugin's place after its masters
+        if (!PluginHeader.SeparatedMasters && atOwn) return text + ": the top byte is the plugin's own place in its master list, whatever its size (the FE prefix of a light plugin exists in the running game only)";
         // Past the master list, as Mutagen classifies it (Classify, C203): a number past the plugin's own, or the plugin's own
         // number in a numbering the plugin has no place in (only the full index and the form of its own size are its places)
         if (!atOwn) text += $" (past the master list, as Mutagen classifies it: {(Allowed(form, self) ? $"the number is past the plugin's own, {Pattern(form, ids)}" : $"a {self} plugin has no place in this numbering")}; it reads as the plugin's own record)";
