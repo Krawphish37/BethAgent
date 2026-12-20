@@ -562,7 +562,7 @@ public sealed class LayoutPlan
         foreach (var e in h.Element.Elements())
         {
             if (e.Name.LocalName == "Note") continue;
-            if (e.Name.LocalName is not ("Sub" or "SubRepeat") || e.Attribute("at") != null || e.Attribute("count") != null || e.Attribute("index") != null) return null;
+            if (e.Name.LocalName is not ("Sub" or "SubRepeat") || e.Attribute("at") != null || e.Attribute("count") != null || e.Attribute("index") != null || e.Attribute("also") != null) return null;
             list.Add((e, e.Attribute("sig")!.Value, e.Attribute("field")?.Value, e.Name.LocalName == "SubRepeat", e.Attribute("optional")?.Value == "true"));
         }
         return list.Count == 0 ? null : list;

@@ -239,10 +239,10 @@ BethAgent needs fixes that aren't in a published Mutagen. `packages\` holds one 
 
 | Packages | Version | Source |
 |---|---|---|
-| Mutagen.Bethesda.Kernel, .Core, .Starfield, .Skyrim, .Fallout4, .Fallout3 (New Vegas too), .Oblivion | `0.55.0-plain.6` | branch `clean-base` of github.com/Krawphish37/Mutagen: official 0.55.0, the read fixes, and the reading additions BethAgent calls. No code that keeps a file's bytes to write them back |
+| Mutagen.Bethesda.Kernel, .Core, .Starfield, .Skyrim, .Fallout4, .Fallout3 (New Vegas too), .Oblivion | `0.55.0-plain.7` | branch `clean-base` of github.com/Krawphish37/Mutagen: official 0.55.0, the read fixes, and the reading additions BethAgent calls. No code that keeps a file's bytes to write them back |
 | Mutagen.Bethesda.Serialization, .Newtonsoft, .SourceGenerator | `1.38.6-plain.2` | branch `bethagent-games` of github.com/Krawphish37/Mutagen.Bethesda.Serialization |
 
-**Before a release:** both branches must be public at the commits the packages' nuspecs name (GPL: the source of what is shipped). For `0.55.0-plain.6` and `1.38.6-plain.2` they are: pushed on 2026-12-19 (`clean-base` at `add6762b4b`, `bethagent-games` at `ca85d8bdd2`). A new package version needs its commit pushed the same way.
+**Before a release:** both branches must be public at the commits the packages' nuspecs name (GPL: the source of what is shipped). For `0.55.0-plain.7` and `1.38.6-plain.2` they are: `clean-base` at `432046849f` (pushed 2026-12-20), `bethagent-games` at `ca85d8bdd2` (pushed 2026-12-19). A new package version needs its commit pushed the same way.
 
 **Field names are official Mutagen's** unless a real file proved one wrong; a lead from xEdit is not proof. Every game is on the same version, always: one program holds one copy of Mutagen's core.
 

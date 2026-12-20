@@ -23,8 +23,11 @@
     - Not attempted: Race BipedObjectNames (a dictionary that skips empty names), FaceFxPhonemes, head data morphs and
       ExtraNAM2; Perk effects; ImageSpaceAdapter DNAM counts; NavigationMesh NVNM; group data (a cell's, worldspace's
       and topic's children and timestamps), which isn't a record's bytes.
-    - Laid out, but read through Mutagen (the values are equal): Package's Data (a dictionary keyed by a stored
-      number, UNAM), and the cloud layers of a weather whose bytes give other than 32 of them (Mutagen keeps 32: one
+    - Package's Data (a dictionary keyed by a stored number, UNAM) is read from the bytes since 2026-12-19 (the list
+      reader, RawWalkLists.cs StoredKey), but an entry whose block holds a location (PLDT) or a target (PTDA) when
+      one of those columns is asked: the walk gives no value there, so that package goes to Mutagen (5,020 and 2,610
+      of Skyrim.esm's 5,961).
+    - Laid out, but read through Mutagen (the values are equal): the cloud layers of a weather whose bytes give other than 32 of them (Mutagen keeps 32: one
       weather of Skyrim.esm, 02E7AB). Read from the bytes since 2026-12-19: CameraPath Zoom, Static MNAM Lod,
       ArmorAddon WeightSliderEnabled, FootstepSet's five lists, a weather's clouds and ambient colors.
 -->
@@ -327,7 +330,8 @@
        by ConvertToSpeed ((b - 127) / 127f / 10f); PNAM the colors, four per layer, as many layers as it has bytes for
        (FillBinaryCloudColors); JNAM the alphas, four floats for each of the 32 (FillBinaryCloudAlphas); NAM1 the
        disabled-layer bits (Enabled is the bit cleared). Mutagen keeps 32 layers whether or not the subrecords are
-       there: a weather with none of them (Skyrim.esm has one) is read through Mutagen (the list reader, 2026-12-19).
+       there (keeps="32": a layer the bytes don't reach has the field as a new layer has it; Skyrim.esm's 02E7AB has
+       only a PNAM of 4 layers). A weather with none of the five is read through Mutagen (the list reader, 2026-12-19).
        The four DALC (GetBinaryDirectionalAmbientLightingColors): sunrise, day, sunset, night, each AmbientColors'
        generated reader (six colors; after a Break the specular color and the scale: one weather of Skyrim.esm,
        02E7AB, has the 24-byte form: its specular color and scale are Mutagen's defaults). Not in an Object: the
@@ -336,21 +340,21 @@
     <Sub sig="HNAM" optional="true" field="VolumetricLighting">
       <FormID field="Sunrise" /><FormID field="Day" /><FormID field="Sunset" /><FormID field="Night" />
     </Sub>
-    <Sub sig="RNAM" optional="true"><Repeat count="32" field="Clouds"><U8 field="YSpeed" encoding="speed" /></Repeat></Sub>
-    <Sub sig="QNAM" optional="true"><Repeat count="32" field="Clouds"><U8 field="XSpeed" encoding="speed" /></Repeat></Sub>
+    <Sub sig="RNAM" optional="true"><Repeat count="32" field="Clouds" keeps="32"><U8 field="YSpeed" encoding="speed" /></Repeat></Sub>
+    <Sub sig="QNAM" optional="true"><Repeat count="32" field="Clouds" keeps="32"><U8 field="XSpeed" encoding="speed" /></Repeat></Sub>
     <Sub sig="PNAM" optional="true">
-      <Repeat count="end" field="Clouds" prefix="true">
+      <Repeat count="end" field="Clouds" prefix="true" keeps="32">
         <Object field="Colors"><Color field="Sunrise" /><Color field="Day" /><Color field="Sunset" /><Color field="Night" /></Object>
       </Repeat>
     </Sub>
     <Sub sig="JNAM" optional="true">
-      <Repeat count="32" field="Clouds">
+      <Repeat count="32" field="Clouds" keeps="32">
         <Object field="Alphas"><F32 field="Sunrise" /><F32 field="Day" /><F32 field="Sunset" /><F32 field="Night" /></Object>
       </Repeat>
     </Sub>
     <Sub sig="NAM1" optional="true">
       <U32 name="disabled" />
-      <Repeat count="32" field="Clouds" index="i"><Bit of="disabled" index="$i" invert="true" field="Enabled" /></Repeat>
+      <Repeat count="32" field="Clouds" index="i" keeps="32"><Bit of="disabled" index="$i" invert="true" field="Enabled" /></Repeat>
     </Sub>
     <Sub sig="DALC" optional="true" field="DirectionalAmbientLightingColors.Sunrise"><Use name="AmbientColors" /></Sub>
     <Sub sig="DALC" optional="true" field="DirectionalAmbientLightingColors.Day" at="cursor"><Use name="AmbientColors" /></Sub>
@@ -505,6 +509,20 @@
     </Switch>
     <I32 field="CountOrDistance" />
   </Define>
+  <!-- IMGS DNAM (Records/Major Records/ImageSpaceDepthOfField.cs, FillBinaryBlurRadiusCustom): three floats; after a
+       Break (a 12-byte DNAM ends there) a 16-bit Unknown and 16 bits that give BlurRadius and Sky through a table of
+       16 values (not laid out: the language has no table). -->
+  <Record sig="IMGS" object="ImageSpace">
+    <Sub sig="DNAM" optional="true" field="DepthOfField">
+      <F32 field="Strength" />
+      <F32 field="Distance" />
+      <F32 field="Range" />
+      <IfMore>
+        <I16 field="Unknown" />
+        <U16 why="BlurRadius and Sky, through a table of 16 values" />
+      </IfMore>
+    </Sub>
+  </Record>
   <Record sig="PACK" object="Package">
     <Object field="IdleAnimations" optional="true">
       <Sub sig="IDLF"><U8 field="Type" /></Sub>

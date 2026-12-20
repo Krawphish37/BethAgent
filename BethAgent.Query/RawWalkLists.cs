@@ -61,6 +61,7 @@ sealed partial class RawList
     /// <summary>A dictionary keyed by an enum (MakeWalk): where the Key column stands among the columns asked (-1: not
     /// asked), and the enum's names by number, which is the entry's place.</summary>
     int _keyAt = -1;
+    StoredKey? _stored;
     string[]? _keyNames;
     /// <summary>The list is read by the value walk.</summary>
     public bool Walks => _shape == Shape.Walk;
@@ -93,12 +94,22 @@ sealed partial class RawList
         // (a member below 0 is no entry's place: a Fallout 4 biped object's None, -1)
         try { members = Enum.GetValues(keyEnum).Cast<object>().Select(x => Convert.ToInt64(x, CultureInfo.InvariantCulture)).Where(x => x >= 0).Distinct().OrderBy(x => x).ToArray(); }
         catch (OverflowException) { return null; }
-        for (int i = 0; i < members.Length; i++) if (members[i] != i) return null;
-        var names = members.Select(x => Enum.GetName(keyEnum, Enum.ToObject(keyEnum, x)) ?? "").ToArray();
-        return names.Any(n => n.Length == 0) ? null : names;
+        // A few places without a name between named ones are keys all the same: Mutagen fills (Key)i for every i, and
+        // a value with no member reads as its number (Starfield's 64 biped objects: 54 named, 10 not, as 21 and 28).
+        // An enum that mostly has holes (flag values 1, 2, 4, 8) is no count from 0
+        if (members.Length == 0 || members[0] != 0 || members.Length * 4 < (members[^1] + 1) * 3) return null;
+        var names = Enumerable.Range(0, checked((int)members[^1] + 1))
+            .Select(i => Enum.GetName(keyEnum, Enum.ToObject(keyEnum, i)) ?? i.ToString(CultureInfo.InvariantCulture)).ToArray();
+        return names;
     });
     static readonly ConcurrentDictionary<string, string[]?> KeyNamesOf = new(StringComparer.Ordinal);
     internal static bool EnumKeyed(ViewSpec v) => KeyNames(v) != null;
+
+    /// <summary>Whether a list view is a dictionary the type's own layout lays out by a key the file states
+    /// (<see cref="StoredKey"/>).</summary>
+    internal static bool StoredKeyed(ViewSpec v, RecordSchema schema) =>
+        v.IsList && !v.IsUnion && v.Types.Count == 1 && v.Lists.Count == 1 && v.Lists[0].Kind == "Dictionary" && KeyNames(v) == null
+        && StoredKey.Of(schema, v.Types[0], v.Lists[0].Path) != null;
 
     /// <summary>A list view with no reader by the value walk; <paramref name="why"/> says why.</summary>
     static RawList? NoWalk(ViewSpec v, string why) => null;
@@ -110,20 +121,25 @@ sealed partial class RawList
         if (!v.IsList || v.IsUnion || v.Types.Count != 1) return null;
         // A dictionary keyed by an enum whose members count 0, 1, 2 ...: Mutagen fills it entry by entry in that order
         // (a Fallout 3 NPC's 14 skill values, key (Skill)i; a Fallout 4 race's 32 biped objects), so an entry's place is
-        // its key. Any other dictionary stays with Mutagen (a Skyrim package's Data, keyed by a number the file states)
+        // its key. A dictionary the type's layout finds by a key the file states (a package's Data) is read by
+        // StoredKey; any other stays with Mutagen
         bool dictionary = v.Lists.Count == 1 && v.Lists[0].Kind == "Dictionary";
         if (!dictionary && v.Lists.Any(l => l.Kind is not ("List" or "Array"))) return null;
         string type = v.Types[0];
         string[]? keyNames = null; int keyAt = -1;
+        StoredKey? stored = null;
         if (dictionary)
         {
-            if ((keyNames = KeyNames(v)) == null) return NoWalk(v, "a dictionary not keyed by an enum whose members count from 0");
+            // (or one whose entries the type's own layout finds by a key the file states: a package's Data)
+            if ((keyNames = KeyNames(v)) == null && (stored = StoredKey.Of(schema, type, v.Lists[0].Path)) == null)
+                return NoWalk(v, "a dictionary not keyed by an enum whose members count from 0, nor laid out by a stored key");
             for (int i = 0; i < columns.Count; i++) if (columns[i].Equals("Key", StringComparison.OrdinalIgnoreCase) && !v.ByName.ContainsKey(columns[i])) keyAt = i;
             if (keyAt >= 0) columns = columns.Where((_, i) => i != keyAt).ToList();
         }
         var reach = LinkByteWalker.ValueReach(schema, type);
         string listPlain = string.Join(".", v.Lists.Select(l => l.Path + "[*]"));
-        var reached = reach.Where(kv => kv.Value == null).Select(kv => LinkByteWalker.Unmarked(kv.Key)).ToHashSet(StringComparer.Ordinal);
+        // (a list the file holds the first entries of is whole here: the stored keys say which entries the blocks are)
+        var reached = reach.Where(kv => kv.Value == null || stored != null && kv.Value == StoredKey.ReachWhy).Select(kv => LinkByteWalker.Unmarked(kv.Key)).ToHashSet(StringComparer.Ordinal);
         if (!reached.Contains(listPlain))
             return NoWalk(v, "the value walk doesn't reach the list: " + string.Join("; ", reach.Where(kv => kv.Value != null && LinkByteWalker.Unmarked(kv.Key) == listPlain).Select(kv => kv.Value).Distinct()));
         // A column's field reached in one kind of entry and not in another: an entry of the other kind is a part the walk
@@ -182,7 +198,7 @@ sealed partial class RawList
             _fields = LinkByteWalker.FieldsOf(schema, type), _listPlain = listPlain, _first = v.Lists[0].Path + "[",
             _levelPaths = v.Lists.Select(l => l.Path).ToArray(), _levels = v.Lists.Count,
             _specs = specs, _colPlain = plain, _colVarying = plain.Where((_, i) => specs[i].ShapeVaries).ToArray(), _schema = schema, _entrySigs = sigs.Count == 0 ? null : sigs.ToArray(),
-            _keyAt = keyAt, _keyNames = keyNames, _layoutSigs = layoutSigs.ToArray(),
+            _keyAt = keyAt, _keyNames = keyNames, _stored = stored, _layoutSigs = layoutSigs.ToArray(),
             _alwaysItems = schema.Model.Expand(type).Any(r => r.PlainPath == listField && !r.Def.Nullable && r.Def.Note != null && AlwaysItems.IsMatch(r.Def.Note)),
             _alwaysCount = schema.Model.Expand(type).Where(r => r.PlainPath == listField && !r.Def.Nullable && r.Def.Note != null).Select(r => AlwaysItems.Match(r.Def.Note!)).Where(x => x.Success)
                 .Select(x => int.Parse(x.Groups[1].Value, CultureInfo.InvariantCulture)).FirstOrDefault(),
@@ -338,9 +354,11 @@ sealed partial class RawList
             foreach (string cp in _colPlain) if (Under(cp, g)) blocks = true;
             foreach (string cp in _colVarying) if (Under(g, cp)) blocks = true;
             if (!blocks) continue;
+            if (_stored != null && found.UnreadWhy[ui] == StoredKey.UnreadWhy) continue;
             left = new WalkLeft(g, found.UnreadWhy[ui], null, null, false);
             return false;
         }
+        if (_stored != null) return ReadStored(_stored, found, raw, plugin, rows, out left);
         // The entries, by their indexes
         var entries = new List<(long[] Idx, string Path)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -376,6 +394,191 @@ sealed partial class RawList
                     left = new WalkLeft(null, null, _specs[i].Name, kind, plan == null);
                     return false;
                 }
+            }
+            rows.Add(row);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// A dictionary whose entries the type's own layout finds by a key the file states (a package's Data: Segments
+    /// key="I8" on UNAM), with the entries' values in blocks before them (Segments prefix="true" on ANAM). Mutagen's
+    /// hand-written reader (PackageBinaryCreateTranslation.FillPackageData and AbsorbPackageData) gives the k-th block to
+    /// the entry of the k-th key of the run after the blocks, and makes an entry with no block for a key that comes
+    /// later (after the procedure tree). The walk names a block by its place and a keyed value by its key.
+    /// </summary>
+    internal sealed class StoredKey
+    {
+        public const string ReachWhy = "the file holds only its first entries (a hand-read layout's prefix list)";
+        public const string UnreadWhy = "the file holds only the first entries of the list (a hand-read layout's prefix list)";
+        public required string Start;
+        /// <summary>The subrecord a value block starts with (ANAM).</summary>
+        public required string BlockStart;
+        public required string KeyType;
+        public required HashSet<string> RunSigs;
+        public required HashSet<string> Fields;
+        public required string BaseKind;
+        /// <summary>The record type the dictionary is in.</summary>
+        public required string Type;
+        /// <summary>For each field of an entry the layout's value block names: the subrecords it names it in (Location:
+        /// PLDT, where the schema knows the object's own PLVD).</summary>
+        public required Dictionary<string, HashSet<string>> BlockSubs;
+        /// <summary>The subrecords after a key that hold one field of the entry each (BNAM: the Name, a text to its
+        /// zero; PNAM: the Flags, four bytes): the field, the layout's kind of value, its fixed size (0: a text).</summary>
+        public required Dictionary<string, (string Field, string Kind, int Size, FieldDef Def)> Subs;
+
+        public static StoredKey? Of(RecordSchema schema, string type, string listPath)
+        {
+            string? sig = schema.SignatureOf(type);
+            foreach (var h in schema.Model.HandLayouts.Where(x => x.Kind == "Record" && x.Sig == sig))
+            {
+                var segs = h.Element.Elements().Where(e => e.Name.LocalName == "Segments" && (string?)e.Attribute("field") == listPath).ToList();
+                var keyed = segs.Where(e => e.Attribute("key") != null).ToList();
+                if (keyed.Count == 0 || segs.Count(e => e.Attribute("key") == null) != 1 || !segs.Any(e => e.Attribute("key") == null && (string?)e.Attribute("prefix") == "true")) continue;
+                string? start = (string?)keyed[0].Attribute("start"), keyType = (string?)keyed[0].Attribute("key");
+                string? blockStart = (string?)segs.First(e => e.Attribute("key") == null).Attribute("start");
+                if (blockStart is not { Length: 4 } || blockStart == start) return null;
+                if (start is not { Length: 4 } || keyed.Any(e => (string?)e.Attribute("start") != start || (string?)e.Attribute("key") != keyType)) return null;
+                if (keyType is not ("I8" or "U8")) return null;
+                var entry = schema.Model.Expand(type).Where(r => r.PlainPath == listPath + "[*]").Select(r => r.Def.RefObject).FirstOrDefault(o => o != null);
+                if (entry == null || WalkColumn.ClassOf(entry) == null) return null;
+                // Each subrecord of a keyed entry but its key's: one value of a kind read here, the whole subrecord
+                var subs = new Dictionary<string, (string, string, int, FieldDef)>(StringComparer.Ordinal);
+                foreach (var sub in keyed.SelectMany(e => e.Elements()).Where(e => e.Name.LocalName == "Sub" && (string?)e.Attribute("sig") != start))
+                {
+                    if ((string?)sub.Attribute("sig") is not { Length: 4 } ss || sub.Elements().ToList() is not [var one] || (string?)one.Attribute("field") is not { } field || one.Attribute("encoding") != null) return null;
+                    string kind = one.Name.LocalName;
+                    int size = kind switch { "ZString" => 0, "I8" or "U8" => 1, "I16" or "U16" => 2, "I32" or "U32" or "F32" => 4, _ => -1 };
+                    var def = schema.Model.Expand(type).Where(r => r.PlainPath == listPath + "[*]." + field).Select(r => r.Def).FirstOrDefault();
+                    if (size < 0 || def == null) return null;
+                    if (subs.TryGetValue(ss, out var had) && had != (field, kind, size, def)) return null;
+                    subs[ss] = (field, kind, size, def);
+                }
+                var blockSubs = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                foreach (var sub in segs.First(e => e.Attribute("key") == null).Descendants().Where(e => e.Name.LocalName == "Sub" && e.Attribute("sig") != null))
+                    foreach (var named in sub.DescendantsAndSelf().Where(e => e.Attribute("field") != null))
+                    {
+                        string top = named.Attribute("field")!.Value.Split('.')[0];
+                        if (!blockSubs.TryGetValue(top, out var set)) blockSubs[top] = set = new HashSet<string>(StringComparer.Ordinal);
+                        set.Add(sub.Attribute("sig")!.Value);
+                    }
+                return new StoredKey
+                {
+                    BlockSubs = blockSubs,
+                    Start = start, BlockStart = blockStart, KeyType = keyType!, BaseKind = entry, Type = type, Subs = subs,
+                    RunSigs = keyed.SelectMany(e => e.Descendants()).Where(e => e.Name.LocalName == "Sub").Select(e => (string?)e.Attribute("sig") ?? "").ToHashSet(StringComparer.Ordinal),
+                    Fields = keyed.SelectMany(e => e.Descendants()).Select(e => (string?)e.Attribute("field")).Where(f => f != null).Select(f => f!.Split('.')[0]).ToHashSet(StringComparer.Ordinal),
+                };
+            }
+            return null;
+        }
+    }
+
+    readonly ConcurrentDictionary<(int, string), HashSet<string>> _storedSubs = new();
+
+    /// <summary>The subrecords a column's field, or the object it tells the kind of, is read from in one kind of entry.</summary>
+    HashSet<string> FieldSubs(ColumnSpec c, StoredKey sk, string kind)
+    {
+        string? rel = c.Kind == "ObjectType" ? c.ObjectPath : c.RelPath;
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        if (rel is not { Length: > 0 }) return set;
+        // (none for a kind of entry whose class has no such field: its NULL is the answer)
+        if (WalkColumn.ClassOf(kind) is not { } cls || FindProperty(cls, rel.Split('.')[0]) == null) return set;
+        string full = _listPlain + "." + rel;
+        foreach (var r in _schema!.Model.Expand(sk.Type))
+            if ((r.PlainPath == full || r.PlainPath.StartsWith(full + ".", StringComparison.Ordinal)) && r.Subrecord is { Length: 4 } sr) set.Add(sr);
+        if (sk.BlockSubs.TryGetValue(rel.Split('.')[0], out var laid)) set.UnionWith(laid);
+        return set;
+    }
+
+    /// <summary>The rows of a dictionary laid out by a stored key (<see cref="StoredKey"/>), in the order Mutagen's
+    /// reader makes its entries; false when the record goes to Mutagen.</summary>
+    bool ReadStored(StoredKey sk, Found found, RawRecord raw, RawPlugin plugin, List<object?[]> rows, out WalkLeft left)
+    {
+        left = default;
+        var inv = CultureInfo.InvariantCulture;
+        string list = _levelPaths[0];
+        int blocks = 0;
+        while (found.Objects.ContainsKey(list + "[" + blocks.ToString(inv) + "]")) blocks++;
+        var subs = raw.Subrecords;
+        var keys = new List<long>();
+        long KeyOf(RawSubrecord s) => s.Length < 1 ? long.MinValue : sk.KeyType == "I8" ? (sbyte)raw.Content(s)[0] : raw.Content(s)[0];
+        // The keys in the file's order, and each keyed entry's own values where they stand (a later one replaces an
+        // earlier, as Mutagen's reader sets it again). The run of keys after the blocks: one key for each block, none
+        // twice (Mutagen's reader takes the next block's kind only for a key it hasn't met; another count is a record
+        // it doesn't read). A key that comes later: an entry of the base kind, with no block.
+        int firstRun = -1; // -1: not met; 0: in it; 1: past it
+        long cur = long.MinValue;
+        int inFirst = 0;
+        for (int at = 0; at < subs.Count; at++)
+        {
+            string sig = subs[at].Signature;
+            if (sig == sk.Start)
+            {
+                long key = KeyOf(subs[at]);
+                if (key == long.MinValue) { left = new WalkLeft(null, "a dictionary's stored key with no byte", null, null, false); return false; }
+                if (firstRun < 0) firstRun = blocks > 0 ? 0 : 1;
+                if (firstRun == 0)
+                {
+                    if (keys.Contains(key)) { left = new WalkLeft(null, "a dictionary's stored key twice among its value blocks' keys", null, null, false); return false; }
+                    inFirst++;
+                }
+                if (!keys.Contains(key)) keys.Add(key);
+                cur = key;
+                continue;
+            }
+            if (cur != long.MinValue && sk.Subs.TryGetValue(sig, out var kv) && sk.RunSigs.Contains(sig))
+            {
+                var content = raw.Content(subs[at]);
+                int size = kv.Size;
+                if (size == 0) { int z = content.IndexOf((byte)0); size = z < 0 ? content.Length : z + 1; }
+                if (content.Length < size) { left = new WalkLeft(null, "a keyed entry's value with too few bytes", null, null, false); return false; }
+                found.Values[list + "[key " + cur.ToString(inv) + "]." + kv.Field] = (kv.Def, at, 0, size, kv.Kind);
+                continue;
+            }
+            // Anything else ends the run of keys
+            if (firstRun == 0) firstRun = 1;
+            cur = long.MinValue;
+        }
+        if (inFirst != blocks) { left = new WalkLeft(null, "a dictionary's value blocks and the keys after them differ in number", null, null, false); return false; }
+        // Where each block stands: from its start to the next block's, the last to the first key
+        var blockAt = new int[blocks + 1];
+        if (blocks > 0)
+        {
+            int b = 0, a = 0;
+            for (; a < subs.Count && subs[a].Signature != sk.Start; a++)
+                if (subs[a].Signature == sk.BlockStart) { if (b < blocks) blockAt[b] = a; b++; }
+            if (b != blocks) { left = new WalkLeft(null, "a dictionary's value blocks aren't where its layout starts them", null, null, false); return false; }
+            blockAt[blocks] = a;
+        }
+        for (int n = 0; n < keys.Count; n++)
+        {
+            string placed = list + "[" + (n < blocks ? n.ToString(inv) : "none") + "]";
+            string keyed = list + "[key " + keys[n].ToString(inv) + "]";
+            string kind = n < blocks ? found.Objects[placed] : sk.BaseKind;
+            var row = new object?[_levels + _specs.Length + (_keyAt >= 0 ? 1 : 0)];
+            row[0] = (long)n;
+            if (_keyAt >= 0) row[_levels + _keyAt] = keys[n];
+            for (int i = 0; i < _specs.Length; i++)
+            {
+                var plan = _plans.GetOrAdd((i, kind), key => WalkColumn.Make(_specs[key.Column], key.Kind, _schema!));
+                bool byKey = _specs[i].RelPath is { Length: > 0 } rp && sk.Fields.Contains(rp.Split('.')[0]);
+                int slot = _levels + i + (_keyAt >= 0 && i >= _keyAt ? 1 : 0);
+                if (plan == null || !plan.Read(byKey ? keyed : placed, found, raw, plugin, out row[slot]))
+                {
+                    left = new WalkLeft(null, null, _specs[i].Name, kind, plan == null);
+                    return false;
+                }
+                // No value where the block holds a subrecord the column's field is read from: the walk didn't say
+                // what is there (a location's PLDT), so Mutagen does
+                // (not where the walk gave the value or its object and the view left it out for this kind of entry:
+                // a float's Data, in a column that is a yes/no's)
+                string? under = _specs[i].Kind == "ObjectType" ? _specs[i].ObjectPath : _specs[i].RelPath;
+                if (!byKey && row[slot] == null && n < blocks && under is { Length: > 0 }
+                    && !found.Values.ContainsKey(placed + "." + under) && !found.Objects.ContainsKey(placed + "." + under) && !found.Objects.ContainsKey(placed + "." + under.Split('.')[0])
+                    && _storedSubs.GetOrAdd((i, kind), k => FieldSubs(_specs[k.Item1], sk, k.Item2)) is { Count: > 0 } from)
+                    for (int x = blockAt[n]; x < blockAt[n + 1]; x++)
+                        if (from.Contains(subs[x].Signature)) { left = new WalkLeft(null, "the block holds the column's subrecord, and the walk gave no value", _specs[i].Name, kind, false); return false; }
             }
             rows.Add(row);
         }

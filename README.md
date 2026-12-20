@@ -248,7 +248,7 @@ BethAgent reads plugins with [Mutagen](https://github.com/Mutagen-Modding/Mutage
 
 | Package | Version | Source |
 |---|---|---|
-| Mutagen.Bethesda.Kernel, .Core, and one library per game (.Starfield, .Skyrim, .Fallout4, .Fallout3, .Oblivion) | `0.55.0-plain.6` | branch `clean-base` of [Krawphish37/Mutagen](https://github.com/Krawphish37/Mutagen/branches) |
+| Mutagen.Bethesda.Kernel, .Core, and one library per game (.Starfield, .Skyrim, .Fallout4, .Fallout3, .Oblivion) | `0.55.0-plain.7` | branch `clean-base` of [Krawphish37/Mutagen](https://github.com/Krawphish37/Mutagen/branches) |
 | Mutagen.Bethesda.Serialization, .Newtonsoft, .SourceGenerator | `1.38.6-plain.2` | branch `bethagent-games` of [Krawphish37/Mutagen.Bethesda.Serialization](https://github.com/Krawphish37/Mutagen.Bethesda.Serialization/branches) |
 
 New Vegas is read with Fallout 3's library. Their full source is public, as GPL-3.0 asks. Each package names the commit it was built from. To get them:
@@ -259,9 +259,9 @@ git clone -b bethagent-games https://github.com/Krawphish37/Mutagen.Bethesda.Ser
 (GitHub often times out showing pages of the Mutagen repository, which is very large; cloning always works.)
 
 ## Status
-Version `1.0.2`. Checked on one PC (Steam installs):
+Version `1.0.3`. Checked on one PC (Steam installs):
 - **Every game answers:** the six games answer through the agent tools, the command line and one service at once.
-- **Read from the bytes where it can:** most fields a query names are read straight from the records' bytes, which is what makes a question fast. Every such field was compared with Mutagen's reading of the same record on each game's main file (Starfield on one expansion file): 9.7 million values, none different.
+- **Read from the bytes where it can:** most fields a query names are read straight from the records' bytes, which is what makes a question fast. Every such field was compared with Mutagen's reading of the same record on each game's main file (Starfield on one expansion file): 9.7 million values, none different. The parts that moved to the bytes since (1.0.3) were compared the same way before their release.
 - **Starfield:** the same records and values as SFSearch reads on one expansion file (65,496 records), under official Mutagen's field names where SFSearch's differ.
 - **The other five games:** read once across a mod collection each (see "The games"), and the faults that showed were fixed.
 - **The VR editions:** Skyrim VR and Fallout 4 VR answer with their base files: the load order, records, and each edition's own plugin (`SkyrimVR.esm`, `Fallout4_VR.esm`) read whole.

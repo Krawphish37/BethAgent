@@ -515,7 +515,7 @@
 
   <!-- NPC_ (Records/Major Records/Npc.cs): DATA in its 11-byte form, the base health (an int32) and the seven
        attributes (FillBinaryDataParseCustom: the last 11 bytes of DATA). An older DATA holds the skills in front of them
-       (Mutagen's OldSkills: 25 bytes with the 14 values, as Fallout3.esm's two such NPCs have it; 39 with the 14
+       (Mutagen's OldSkills: 25 bytes with the 14 values and no offset, as Fallout3.esm's two such NPCs have it; 39 with the 14
        offsets too; a Switch on #length. Another length doesn't fit and goes to Mutagen). DNAM: the skills, 14 values then 14
        offsets (FillBinaryPlayerSkillsCustom, the generated reader of PlayerSkills). -->
   <Record sig="NPC_" object="Npc">
@@ -524,6 +524,7 @@
         <Case value="25">
           <Object field="PlayerSkills">
             <Repeat count="14" field="SkillValues"><U8 field="." /></Repeat>
+            <Repeat count="0" field="SkillOffsets"><U8 field="." /></Repeat>
           </Object>
         </Case>
         <Case value="39">

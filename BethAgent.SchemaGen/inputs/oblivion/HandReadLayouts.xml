@@ -15,13 +15,13 @@
     - Global FLTV: GlobalInt's and GlobalShort's Data are the stored float cut to a whole number; FNAM's character picks
       the class (a Char field).
     - Condition CTDA's first byte (compare operator in the top 4 bits, flags in the low 4): CompareOperator and Flags.
-      An older condition's CTDT isn't laid out: a package that holds one goes to Mutagen (see Define Condition).
+      A package's older condition, CTDT, is laid out with its CTDAs (the SubRepeat's also="CTDT"; see Define Condition).
     - DIAL's QSTI after a QSTR (Mutagen's FillBinaryQuestsCustom adds them to the same list): the language's SubRepeat
       takes one run, so such a topic goes to Mutagen (see Record DIAL).
     - PGRD's PGRR connections and NumConnections (see Record PGRD).
     - Water DATA (2, 42, 62, 86 or 102 bytes; the last 2 are the damage at every length) and CombatStyle CSTD's Flags
       (the byte at 0x50 ORed with the int32 at 0x78 shifted left 8): a length the language can't choose by, a value
-      from two places.
+      from two places. (CSTD's other fields are laid out since 2026-12-19: Record CSTY.)
     - Effect EFID (a check that EFIT names the same effect, no value of its own) and a cell's, worldspace's and
       topic's children and timestamps (group data, not a record's bytes).
 -->
@@ -99,7 +99,7 @@
       </Switch>
       <I32 field="Count" />
     </Sub>
-    <SubRepeat sig="CTDA" field="Conditions"><Use name="Condition" /><I32 field="ThirdParameter" /></SubRepeat>
+    <SubRepeat sig="CTDA" also="CTDT" field="Conditions"><Use name="Condition" /><IfMore><I32 field="ThirdParameter" /></IfMore></SubRepeat>
   </Record>
 
   <!-- A condition, CTDA (Records/Common Subrecords/Condition.cs, ConditionParameters.cs): the first byte holds the compare
@@ -109,8 +109,8 @@
        Condition.FirstParameterIsRecord and SecondParameterIsRecord) makes each parameter a FormID (…Record; the number 0)
        or an int32 (FillBinaryFirstParameterCustom, FillBinarySecondParameterCustom); a CTDA then holds ThirdParameter. An
        older CTDT is the same 20 bytes without it: Mutagen reads it as a CTDA whose ThirdParameter is 0
-       (Condition.CustomRecordTypeTrigger), in the same list. Only CTDA is laid out (the Record's SubRepeat adds
-       ThirdParameter): BethAgent's list reads find a record by CTDT too (the subrecords Mutagen's reader of a list's
+       (Condition.CustomRecordTypeTrigger), in the same list. A package's SubRepeat takes both
+       (also="CTDT"; ThirdParameter only where bytes are left). In any other record only CTDA is laid out: BethAgent's list reads find a record by CTDT too (the subrecords Mutagen's reader of a list's
        entries takes that the schema has no field for, RawList.ForeignSigs) and send it to Mutagen. A Segments
        start="CTDA,CTDT" with a Switch on the start would lay CTDT out too, but the value walk reads a Segments' items as
        runs cut for Mutagen's generated reader of the item, and sent every package to Mutagen. -->
@@ -170,6 +170,66 @@
     <Sub sig="ONAM" optional="true"><Const field="OpenByDefault" value="True" /></Sub>
   </Record>
 
+  <!-- CSTY CSTD (Records/Major Records/CombatStyle.cs): the generated fields with their five Breaks (a CSTD ends at
+       0x54, 0x5C, 0x68, 0x70, 0x78 or 0x7C bytes). Flags is not laid out: its low byte at 0x50 is ORed with the
+       last four bytes shifted left 8 (FillBinarySecondaryFlagsCustom), a value from two places. -->
+  <Record sig="CSTY" object="CombatStyle">
+    <Sub sig="CSTD" optional="true" field="Data">
+      <U8 field="DodgePercentChance" />
+      <U8 field="LeftRightPercentChance" />
+      <Bytes length="2" field="Unknown" />
+      <F32 field="DodgeLeftRightTimerMin" />
+      <F32 field="DodgeLeftRightTimerMax" />
+      <F32 field="DodgeForwardTimerMin" />
+      <F32 field="DodgeForwardTimerMax" />
+      <F32 field="DodgeBackTimerMin" />
+      <F32 field="DodgeBackTimerMax" />
+      <F32 field="IdleTimerMin" />
+      <F32 field="IdleTimerMax" />
+      <U8 field="BlockPercentChance" />
+      <U8 field="AttackPercentChance" />
+      <Bytes length="2" field="Unknown2" />
+      <F32 field="RecoilStaggerBonusToAttack" />
+      <F32 field="UnconsciousBonusToAttack" />
+      <F32 field="HandToHandBonusToAttack" />
+      <U8 field="PowerAttackPercentChance" />
+      <Bytes length="3" field="Unknown3" />
+      <F32 field="RecoilStaggerBonusToPowerAttack" />
+      <F32 field="UnconsciousBonusToPowerAttack" />
+      <U8 field="PowerAttackNormal" />
+      <U8 field="PowerAttackForward" />
+      <U8 field="PowerAttackBack" />
+      <U8 field="PowerAttackLeft" />
+      <U8 field="PowerAttackRight" />
+      <Bytes length="3" field="Unknown4" />
+      <F32 field="HoldTimerMin" />
+      <F32 field="HoldTimerMax" />
+      <U8 why="the low byte of Flags; the rest comes from the last four bytes" />
+      <U8 field="AcrobaticDodgePercentChance" />
+      <Bytes length="2" field="Unknown5" />
+      <IfMore>
+        <F32 field="RangeMultOptimal" />
+        <F32 field="RangeMultMax" />
+        <IfMore>
+          <F32 field="SwitchDistanceMelee" />
+          <F32 field="SwitchDistanceRanged" />
+          <F32 field="BuffStandoffDistance" />
+          <IfMore>
+            <F32 field="RangedStandoffDistance" />
+            <F32 field="GroupStandoffDistance" />
+            <IfMore>
+              <U8 field="RushingAttackPercentChance" />
+              <Bytes length="3" field="Unknown6" />
+              <F32 field="RushingAttackDistanceMult" />
+              <IfMore>
+                <I32 why="the upper bits of Flags, shifted left 8" />
+              </IfMore>
+            </IfMore>
+          </IfMore>
+        </IfMore>
+      </IfMore>
+    </Sub>
+  </Record>
   <!-- SCPT SCHR (ScriptMetaSummary): CompiledSize is the int32 at 8, which the overlay reads where it is
        (ScriptMetaSummaryBinaryOverlay.GetCompiledSizeCustom; the class reader passes over it and takes the compiled
        script's length). The rest is the generated reader's. -->

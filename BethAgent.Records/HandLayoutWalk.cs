@@ -258,12 +258,17 @@ internal sealed class HandLayoutWalk
                 case "SubRepeat":
                 {
                     string sig = A(e, "sig")!;
+                    // also="SIG": a second subrecord Mutagen's reader takes into the same list, in the same run
+                    // (Oblivion's older condition, CTDT, among CTDAs; 2026-12-19)
+                    string? also = A(e, "also");
+                    bool Is(int i) => Sig(i) == sig || (also != null && Sig(i) == also);
                     // at="cursor": the list is where the walk stands, or it has none (an event with no topics doesn't take the next one's)
-                    int j = A(e, "at") == "cursor" ? (cursor < to && Sig(cursor) == sig ? cursor : -1) : Next(sig, cursor, to);
+                    int j = A(e, "at") == "cursor" ? (cursor < to && Is(cursor) ? cursor : -1) : -1;
+                    if (A(e, "at") != "cursor") for (int q = cursor; q < to; q++) if (Is(q)) { j = q; break; }
                     if (j < 0) break;
                     long n = A(e, "count") != null ? Count(A(e, "count"), vars, sig) : long.MaxValue;
                     string list = Join(path, A(e, "field"));
-                    for (int k = 0; k < n && j < to && Sig(j) == sig; k++, j++)
+                    for (int k = 0; k < n && j < to && Is(j); k++, j++)
                     {
                         var v = new Dictionary<string, Var>(vars, StringComparer.Ordinal);
                         if (A(e, "index") is { } ix) v[ix] = new Var(-1, 0, 0, k, null);
@@ -417,7 +422,7 @@ internal sealed class HandLayoutWalk
                 switch (c.Name.LocalName)
                 {
                     case "Segments": continue; // its own items
-                    case "Sub": case "SubRepeat": set.Add(A(c, "sig")!); continue;
+                    case "Sub": case "SubRepeat": set.Add(A(c, "sig")!); if (A(c, "also") is { } more) set.Add(more); continue;
                     case "Generated": foreach (var s in (A(c, "sigs") ?? "").Split(',')) if (s.Length == 4) set.Add(s); continue;
                     case "Use": Walk(_defines.TryGetValue(A(c, "name") ?? "", out var d) ? d : c); continue;
                     default: Walk(c); continue;
@@ -450,7 +455,14 @@ internal sealed class HandLayoutWalk
     void NameEmptyLists(XElement sub, string path)
     {
         foreach (var x in sub.Elements())
-            if (x.Name.LocalName is "Repeat" or "SubRepeat" or "Segments" && A(x, "field") is { } f && f != ".") Name(path, f);
+            if (x.Name.LocalName is "Repeat" or "SubRepeat" or "Segments" && A(x, "field") is { } f && f != ".")
+            {
+                Name(path, f);
+                // (a list Mutagen keeps at N entries, keeps="N", has them without the subrecord: an older Skyrim
+                // weather with no RNAM, QNAM, JNAM or NAM1)
+                if (x.Name.LocalName == "Repeat" && A(x, "keeps") is { } keeps)
+                    for (long k = 0; k < long.Parse(keeps, CultureInfo.InvariantCulture); k++) NameSkipped(x, $"{Join(path, f)}[{k}]");
+            }
     }
 
     /// <summary>The index on the card of the dictionary entry whose Key is the number at offset 0 of subrecord
@@ -663,6 +675,7 @@ internal sealed class HandLayoutWalk
                     // lists, profiler.4)
                     bool reversed = A(e, "reversed") == "true";
                     if (reversed && toEnd) throw new Stop($"{list}: a reversed Repeat with no count");
+                    long read = 0;
                     for (long k = 0; k < count && !(toEnd && c.Left == 0); k++)
                     {
                         if (zeros > 0 && c.Left >= zeros && !Bytes(c, c.P, zeros).ContainsAnyExcept((byte)0)) break;
@@ -670,7 +683,7 @@ internal sealed class HandLayoutWalk
                         // For NotLast: whether this is the last item of a counted Repeat
                         vars[LastVar] = new Var(-1, 0, 0, !toEnd && k == count - 1 ? 1 : 0, null);
                         string item = $"{list}[{(reversed ? count - 1 - k : k)}]";
-                        if (countText != "fit") { Content(e.Elements(), c, item, vars, selector); continue; }
+                        if (countText != "fit") { Content(e.Elements(), c, item, vars, selector); read = k + 1; continue; }
                         // count="fit": an item is read only while a whole one fits in what is left (a cell's traversals:
                         // 52 or 56 bytes by their flags); a part that doesn't fit is left for what follows the Repeat
                         int p0 = c.P;
@@ -681,7 +694,12 @@ internal sealed class HandLayoutWalk
                             foreach (var key in Values.Keys.Where(x => x == item || x.StartsWith(item + ".", StringComparison.Ordinal)).ToList()) Values.Remove(key);
                             break;
                         }
+                        read = k + 1;
                     }
+                    // keeps="N": Mutagen keeps the list at N entries; those the bytes don't reach have these fields as a
+                    // new entry has them (a Fallout 4 weather's cloud layers past the 16 an older PNAM and JNAM hold)
+                    if (Named != null && A(e, "keeps") is { } keeps)
+                        for (long k = read; k < long.Parse(keeps, CultureInfo.InvariantCulture); k++) NameSkipped(e, $"{list}[{k}]");
                     break;
                 }
                 case "Object":

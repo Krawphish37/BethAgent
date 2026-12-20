@@ -369,7 +369,7 @@
   <!-- WTHR clouds (Records/Major Records/Weather.cs): 32 layers spread over RNAM (Y speeds) and QNAM (X speeds), a byte
        each read by ConvertToSpeed ((b - 127) / 127f / 10f); PNAM (colors, eight per layer) and JNAM (alphas, eight floats
        per layer) hold as many layers as they have bytes for (FillBinaryCloudColors, FillBinaryCloudAlphas: up to 32, 16
-       below form version 110); NAM1 the disabled-layer bits (FillBinaryDisabledCloudLayers: Enabled is the bit cleared).
+       below form version 110; keeps="32": a layer they don't reach has no colors and no alphas); NAM1 the disabled-layer bits (FillBinaryDisabledCloudLayers: Enabled is the bit cleared).
        DALC holds the ambient colors (AmbientColors' generated reader), up to eight in a row (sunrise .. late sunset;
        GetBinaryDirectionalAmbientLightingColors: where the next subrecord isn't a DALC the set is a default one, as in
        the 4 weathers of Fallout4.esm that have four), each six directional colors, the specular color and the scale. -->
@@ -377,7 +377,7 @@
     <Sub sig="RNAM"><Repeat count="32" field="Clouds"><U8 field="YSpeed" encoding="speed" /></Repeat></Sub>
     <Sub sig="QNAM"><Repeat count="32" field="Clouds"><U8 field="XSpeed" encoding="speed" /></Repeat></Sub>
     <Sub sig="PNAM">
-      <Repeat count="end" field="Clouds" prefix="true">
+      <Repeat count="end" field="Clouds" prefix="true" keeps="32">
         <Object field="Colors">
           <Color field="Sunrise" /><Color field="Day" /><Color field="Sunset" /><Color field="Night" />
           <Color field="EarlySunrise" /><Color field="LateSunrise" /><Color field="EarlySunset" /><Color field="LateSunset" />
@@ -385,7 +385,7 @@
       </Repeat>
     </Sub>
     <Sub sig="JNAM">
-      <Repeat count="end" field="Clouds" prefix="true">
+      <Repeat count="end" field="Clouds" prefix="true" keeps="32">
         <Object field="Alphas">
           <F32 field="Sunrise" /><F32 field="Day" /><F32 field="Sunset" /><F32 field="Night" />
           <F32 field="EarlySunrise" /><F32 field="LateSunrise" /><F32 field="EarlySunset" /><F32 field="LateSunset" />

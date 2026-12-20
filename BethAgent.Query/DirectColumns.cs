@@ -488,13 +488,14 @@ sealed class DirectList
 
     /// <summary>The direct reader of a list view's named columns; null when one of them, or one of its lists, is read
     /// from the JSON. A translated text needs the query's language.</summary>
-    public static DirectList? For(ViewSpec v, IReadOnlyList<string> columns, string? language = null)
+    public static DirectList? For(ViewSpec v, IReadOnlyList<string> columns, string? language = null, bool storedKey = false)
     {
         if (!v.IsList || v.Lists.Any(l => l.Path.Length == 0)) return null;
         bool flags = v.Lists.Count == 1 && v.Lists[0].Kind == "Flags";
         bool grid = v.Lists[^1].Kind == "Array2D";
-        // (a dictionary keyed by an enum, as the byte reader takes it: RawList.MakeWalk)
-        bool dictionary = v.Lists.Count == 1 && v.Lists[0].Kind == "Dictionary" && RawList.EnumKeyed(v);
+        // (a dictionary keyed by an enum, or laid out by a key the file states (storedKey: a package's Data), as the
+        // byte reader takes them: RawList.MakeWalk)
+        bool dictionary = v.Lists.Count == 1 && v.Lists[0].Kind == "Dictionary" && (storedKey || RawList.EnumKeyed(v));
         if (!flags && !dictionary && v.Lists.Take(v.Lists.Count - (grid ? 1 : 0)).Any(l => l.Kind != "List" && l.Kind != "Array")) return null;
         var cols = new DirectColumn[columns.Count];
         int keyAt = -1;
@@ -540,12 +541,13 @@ sealed class DirectList
             var row = new object?[_levels.Length + _columns.Length];
             for (int k = 0; k < _levels.Length; k++) row[k] = idx[k];
             object entry = item;
-            string? key = null;
+            object? key = null;
             if (_dictionary)
             {
                 var pair = Pairs.GetOrAdd(item.GetType(), t => (Getter(t, "Key"), Getter(t, "Value")));
                 if (pair.Key == null || pair.Value == null) throw new InvalidOperationException($"a dictionary's entry is a {item.GetType().Name}, which has no Key and Value");
-                key = pair.Key(item) is { } ko ? Convert.ToString(ko, CultureInfo.InvariantCulture) : null;
+                // (a key that is a number stays one, as the record's JSON has it: a package data entry's, 92)
+                key = pair.Key(item) switch { null => null, sbyte or byte or short or ushort or int or uint or long => Convert.ToInt64(pair.Key(item), CultureInfo.InvariantCulture), var ko => Convert.ToString(ko, CultureInfo.InvariantCulture) };
                 if (pair.Value(item) is not { } vo) continue;
                 entry = vo;
             }

@@ -137,7 +137,15 @@ sealed partial class RawList
 
     static RawList? WithForeign(RawList? r, ViewSpec v, RecordSchema schema)
     {
-        if (r != null && ForeignSigs(v, schema) is { Count: > 0 } f) r._foreign = f.Select(Sig).ToArray();
+        if (r != null && ForeignSigs(v, schema) is { Count: > 0 } f)
+        {
+            // The value walk reads a foreign subrecord its layout takes into the list itself (a SubRepeat's also="SIG")
+            var left = r._shape == Shape.Walk && v.Types.Count == 1 && v.Lists.Count == 1
+                ? f.Where(s => !schema.Model.HandLayouts.Any(h => h.Kind == "Record" && h.Object == v.Types[0] && h.Element.Elements().Any(e =>
+                    e.Name.LocalName == "SubRepeat" && (string?)e.Attribute("field") == v.Lists[0].Path && (string?)e.Attribute("also") == s))).ToList()
+                : f.ToList();
+            if (left.Count > 0) r._foreign = left.Select(Sig).ToArray();
+        }
         return r;
     }
 
@@ -667,6 +675,7 @@ sealed partial class RawList
         ("I32", "Int32") or ("U32", "UInt32") or ("I16", "Int16") or ("U16", "UInt16") or ("I8", "Int8") or ("U8", "UInt8") => true,
         ("F32", "Float") or ("F16", "Half") or ("P3F32", "P3Float") or ("P3I16", "P3Int16") or ("U64", "UInt64") => true,
         ("U8" or "U16" or "U32" or "I32", "Enum" or "Flags" or FlagsRaw.Kind) => true,
+        ("Bytes", "ByteArray") => true,
         _ => false,
     };
 
@@ -1087,7 +1096,8 @@ sealed partial class RawList
                     after = true;
                     continue;
                 }
-                int size = SizeOf(kind);
+                // (bytes of a stated length: a traversal's last eight, Unknown)
+                int size = kind == "Bytes" ? int.TryParse((string?)e.Attribute("length"), NumberStyles.None, CultureInfo.InvariantCulture, out int bl) && bl > 0 ? bl : -1 : SizeOf(kind);
                 if (size < 0 || kind == "FormID") return null;
                 uint drop = 0;
                 if ((string?)e.Attribute("encoding") is { } enc)

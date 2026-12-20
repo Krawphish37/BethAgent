@@ -3,7 +3,7 @@
 BethAgent is released under the GNU General Public License version 3 (see `LICENSE`), because the libraries it is built on require that.
 
 Most of these libraries are downloaded from nuget.org when you build BethAgent. The exception is Mutagen and its serializer: BethAgent needs a build of them with fixes that aren't in a published version, so their packages are in `packages/`, one build for all six games. Their full source is public, as GPL-3.0 asks:
-- **Mutagen** (Mutagen.Bethesda.Kernel, .Core, .Starfield, .Skyrim, .Fallout4, .Fallout3, which reads New Vegas too, and .Oblivion, all `0.55.0-plain.6`): https://github.com/Krawphish37/Mutagen, branch `clean-base` (the upstream code at version 0.55.0, commit 3a19f92bd3671dbf18ef162cb61031b9629dfaf7, plus the changes on that branch; built from commit add6762b4b927fb06813c577668fa21efe0d08d1).
+- **Mutagen** (Mutagen.Bethesda.Kernel, .Core, .Starfield, .Skyrim, .Fallout4, .Fallout3, which reads New Vegas too, and .Oblivion, all `0.55.0-plain.7`): https://github.com/Krawphish37/Mutagen, branch `clean-base` (the upstream code at version 0.55.0, commit 3a19f92bd3671dbf18ef162cb61031b9629dfaf7, plus the changes on that branch; built from commit add6762b4b927fb06813c577668fa21efe0d08d1).
 - **Mutagen.Bethesda.Serialization** (with .Newtonsoft and .SourceGenerator, `1.38.6-plain.2`): https://github.com/Krawphish37/Mutagen.Bethesda.Serialization, branch `bethagent-games` (the upstream code at tag 1.38.6, commit 55675ef962e7e234fa015122e37f5c1019a04db3, plus the changes on that branch; built from commit ca85d8bdd2ceca55c3af3e61874a49790134dc8f).
 
 Each package's `.nuspec` names the commit it was built from.
@@ -11,7 +11,7 @@ Each package's `.nuspec` names the commit it was built from.
 ## What reads the games (in `bin\` and `packs\<game>\` of the download)
 | Library | Version | License | Source |
 |---|---|---|---|
-| Mutagen.Bethesda.Kernel, .Core, .Starfield, .Skyrim, .Fallout4, .Fallout3, .Oblivion | 0.55.0-plain.6 (modified; in `packages/`) | GPL-3.0-only | https://github.com/Krawphish37/Mutagen (branch `clean-base`; upstream: https://github.com/Mutagen-Modding/Mutagen, version 0.55.0) |
+| Mutagen.Bethesda.Kernel, .Core, .Starfield, .Skyrim, .Fallout4, .Fallout3, .Oblivion | 0.55.0-plain.7 (modified; in `packages/`) | GPL-3.0-only | https://github.com/Krawphish37/Mutagen (branch `clean-base`; upstream: https://github.com/Mutagen-Modding/Mutagen, version 0.55.0) |
 | Mutagen.Bethesda.Serialization, .Newtonsoft | 1.38.6-plain.2 (modified; in `packages/`) | GPL-3.0-only | https://github.com/Krawphish37/Mutagen.Bethesda.Serialization (branch `bethagent-games`; upstream: https://github.com/Mutagen-Modding/Mutagen.Bethesda.Serialization, tag 1.38.6) |
 | Mutagen.Bethesda.Serialization.SourceGenerator (used while building only: it writes code into `BethAgent.Records`) | 1.38.6-plain.2 (modified; in `packages/`) | GPL-3.0-only | as above |
 | Noggog.CSharpExt | 5.0.2 | GPL-3.0 | https://github.com/Noggog/CSharpExt |

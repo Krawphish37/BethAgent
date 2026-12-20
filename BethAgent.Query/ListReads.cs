@@ -181,7 +181,7 @@ public sealed partial class QueryEngine
             foreach (var (v, used) in group)
             {
                 var cols = used.Where(c => !ListFixed.Contains(c)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                if (ListColumns(v, cols) is not { } ordered || DirectList.For(v, ordered, _language) == null || RawList.For(v, ordered, _e._schema, typed) == null) return false;
+                if (ListColumns(v, cols) is not { } ordered || DirectList.For(v, ordered, _language, RawList.StoredKeyed(v, _e._schema)) == null || RawList.For(v, ordered, _e._schema, typed) == null) return false;
             }
             return true;
         }
@@ -233,7 +233,7 @@ public sealed partial class QueryEngine
                     cols.Remove(ViewBuilder.EntryColumn);
                 }
                 if (ListColumns(v, cols) is not { } ordered) return false;
-                var dl = _e._options.DirectColumns ? DirectList.For(v, ordered, _language) : null;
+                var dl = _e._options.DirectColumns ? DirectList.For(v, ordered, _language, RawList.StoredKeyed(v, _e._schema)) : null;
                 reads.Add((v, ordered, dl, dl != null && RawList.For(v, ordered, _e._schema, typed) != null));
             }
             // The typed view joined to a list by FormKey: its named columns, of the copies of the FormKeys that hold the list

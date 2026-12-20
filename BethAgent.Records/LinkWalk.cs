@@ -1627,10 +1627,13 @@ internal sealed partial class ItemLocator
     {
         if (_values == null) return;
         if (d.Breaks == null) { Unread(path, "a value Mutagen works out from where its data ends, after a field of no fixed size"); return; }
+        // Mutagen's overlay sets each break the data doesn't reach past (if (length <= offset) state |= Break_j), so data
+        // that ends before a break's place counts as ending at it: a lighting template's 64-byte DATA, whose ambient
+        // colors end at their own break, 8 bytes before the block's at 72 (Skyrim.esm 07BA87; until 2026-12-19 such a
+        // record went to Mutagen)
         for (int i = 0; i < d.Breaks.Length; i++)
-            if (length == d.Breaks[i]) { _values.Stated(path, d.Def, BreaksFrom(i, d.Breaks.Length)); return; }
-        if (d.Breaks.Length == 0 || length > d.Breaks[^1]) { _values.Stated(path, d.Def, "0"); return; }
-        Unread(path, "its data ends where Mutagen's reader has no version break");
+            if (length <= d.Breaks[i]) { _values.Stated(path, d.Def, BreaksFrom(i, d.Breaks.Length)); return; }
+        _values.Stated(path, d.Def, "0");
     }
 
     /// <summary>A property Mutagen adds beyond its XML (Versioning, a data block's DataTypeState …): no bytes of its own,
