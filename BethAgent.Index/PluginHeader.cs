@@ -118,15 +118,17 @@ public sealed class PluginHeader
             var data = body.Slice(pos + 6, (int)len);
             string name4 = Encoding.ASCII.GetString(body.Slice(pos, 4));
             if (!subs.Contains(name4)) subs.Add(name4);
-            if (sig == Mast && len > 1) masters.Add(Text(data, Encoding.UTF8));
+            // (a master's name as the header's other texts: UTF-8 when it is that, else the game's code page, as Mutagen reads
+            // it. As UTF-8 only, a plugin whose name has an accent was a missing master; GAPS S278)
+            if (sig == Mast && len > 1) masters.Add(StoredText.Read(Cut(data), Windows1252));
             else if (sig == Hedr && len >= 12)
             {
                 version = BinaryPrimitives.ReadSingleLittleEndian(data);
                 numRecords = BinaryPrimitives.ReadUInt32LittleEndian(data[4..]);
                 nextId = BinaryPrimitives.ReadUInt32LittleEndian(data[8..]);
             }
-            else if (sig == Cnam) author = Text(data, Windows1252);
-            else if (sig == Snam) description = Text(data, Windows1252);
+            else if (sig == Cnam) author = StoredText.Read(Cut(data), Windows1252);
+            else if (sig == Snam) description = StoredText.Read(Cut(data), Windows1252);
             else if (sig == Onam) onam += (int)(len / 4);
             else if (sig == Incc && len >= 4) incc = BinaryPrimitives.ReadUInt32LittleEndian(data);
             pos += 6 + (int)len;
@@ -143,12 +145,13 @@ public sealed class PluginHeader
     /// <summary>A zero-ended text, as the header stores its master names, author and description.</summary>
     static string Text(ReadOnlySpan<byte> data, Encoding encoding)
     {
-        int zero = data.IndexOf((byte)0);
-        return encoding.GetString(zero >= 0 ? data[..zero] : data);
+        return encoding.GetString(Cut(data));
     }
 
+    static ReadOnlySpan<byte> Cut(ReadOnlySpan<byte> data) => data.IndexOf((byte)0) is >= 0 and var zero ? data[..zero] : data;
+
     /// <summary>
-    /// The author and the description are read as Windows-1252, as Mutagen reads Starfield's untranslated texts
+    /// The author and the description are read as UTF-8 when they are that, else as Windows-1252, as Mutagen reads Starfield's untranslated texts
     /// (GameConstants.Starfield: NonTranslated and NonLocalized are MutagenEncoding._1252) and xEdit too ("general string
     /// encoding: 1252"): darkstar.esm's German description has "Komplett" then byte FC, which is the letter u with umlaut.
     /// </summary>

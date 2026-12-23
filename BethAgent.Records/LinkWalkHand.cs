@@ -148,6 +148,8 @@ internal sealed partial class ItemLocator
     /// <summary>A value walk's cut lists and objects (the runs give them).</summary>
     HashSet<string>? _cuts;
     string[]? _handObjects, _handValues;
+    /// <summary>The subrecord each object the layout reads as one whole subrecord stands in, by its path.</summary>
+    Dictionary<string, int>? _handSubOf;
 
     /// <summary>The fields the hand-read layouts name in the object at <paramref name="path"/>; null when none does.</summary>
     HashSet<string>? HandNames(string path) => _hand?.Named is { } named && named.TryGetValue(path, out var set) ? set : null;
@@ -185,10 +187,25 @@ internal sealed partial class ItemLocator
         string at = PathOf(prefix, g.Name);
         _handObjects ??= hand.Named!.Keys.Order(StringComparer.Ordinal).ToArray();
         _handValues ??= hand.Values.Keys.Order(StringComparer.Ordinal).ToArray();
+        HashSet<string>? points = null;
         // The objects: by their paths, outer ones first
         foreach (var q in Under(_handObjects, at).OrderBy(x => x.Length))
         {
             if (!Resolve(obj, gen, g, at, q, out var def, out var kindGen, out var named)) { Unread(q, "the schema has no field there"); continue; }
+            // A point the layout lays out as an object of its parts (a navmesh parent's Coordinates, I16 X then I16 Y):
+            // the point's own value, over its parts' bytes when they are its X, Y (and Z) in that order one after
+            // another, as a point of the schema is stored; else unread. Before, nothing was said of the point and a
+            // list view read it as its default, 0, 0 (Skyrim and Fallout 4 navmesh info map parents, GAPS S252)
+            if (def.RefObject == null && PointParts(def.Kind) is { } axes)
+            {
+                (points ??= new(StringComparer.Ordinal)).Add(q);
+                var parts = axes.Select(a => hand.Values.GetValueOrDefault(q + "." + a)).ToList();
+                bool whole = parts.All(v => v != null && v.Const == null && v.Encoding == null && v.Kind == axes.Part && v.Sub == parts[0]!.Sub)
+                    && parts.Select((v, i) => v!.Offset == parts[0]!.Offset + i * PartSize(axes.Part)).All(x => x);
+                if (whole) _values!.Value(named, def, parts[0]!.Sub, parts[0]!.Offset, parts[^1]!.Offset + PartSize(axes.Part));
+                else Unread(named, "the layout lays the point out in parts this walk doesn't join");
+                continue;
+            }
             if (def.RefObject is not { } ro) continue; // a list of plain values: its entries are values
             string? kind = hand.Marks.TryGetValue(q, out var mk) ? mk : TargetsOf(ro) is { Count: 1 } one ? one[0].Name : null;
             if (kind == null) { Unread(named, $"{ro} has {TargetsOf(ro).Count} kinds, and the layout didn't pick one"); continue; }
@@ -208,17 +225,28 @@ internal sealed partial class ItemLocator
             foreach (var d in DerivedStates(_m, kind))
             {
                 if (d.Sig != null || names.Contains(d.Def.Name)) continue;
-                foreach (var (si, sa) in hand.SubAt)
-                    if (sa.Path == q && sa.Element.Attribute("field") != null && si >= 0 && si < _raw.Subrecords.Count)
-                    {
-                        GiveState(PathOf(named, d.Def.Name), d, _raw.Subrecords[si].Length);
-                        break;
-                    }
+                bool given = false;
+                if (_handSubOf == null)
+                {
+                    _handSubOf = new(StringComparer.Ordinal);
+                    foreach (var (i, sa) in hand.SubAt) if (sa.Element.Attribute("field") != null && i >= 0 && i < _raw.Subrecords.Count) _handSubOf.TryAdd(sa.Path, i);
+                }
+                if (_handSubOf.TryGetValue(q, out int si)) { GiveState(PathOf(named, d.Def.Name), d, _raw.Subrecords[si].Length); given = true; }
+                // An object that shares its subrecord with others (a furniture's markers): by the fields the bytes gave it.
+                // The data ended at the first break whose next field isn't there (GAPS S261)
+                if (!given && AfterBreaks(_m, kind) is { } next)
+                {
+                    // (by the sorted paths: a navmesh map of 7,198 entries took a minute when each searched them all, S266)
+                    int at0 = Enumerable.Range(0, next.Length).FirstOrDefault(i => !Under(_handValues, q + "." + next[i]).Any(), -1);
+                    _values!.Stated(PathOf(named, d.Def.Name), d.Def, at0 < 0 ? "0" : BreaksFrom(at0, next.Length));
+                }
             }
         }
         // The values; a text with its length before it at the place Mutagen notes it, the length's bytes included
         foreach (var vp in Under(_handValues, at))
         {
+            // (a point's parts: said with the point)
+            if (points != null && vp.LastIndexOf('.') is > 0 and var dotAt && points.Contains(vp[..dotAt])) continue;
             var v = hand.Values[vp];
             if (!Resolve(obj, gen, g, at, vp, out var def, out _, out var named)) { Unread(vp, "the schema has no field there"); continue; }
             // A value the layout states (a Const): given as stated, with no bytes
@@ -237,6 +265,18 @@ internal sealed partial class ItemLocator
             _values!.LaidOut(named, def, v.Sub, v.Offset - length, v.Offset + v.Size, v.Kind);
         }
     }
+
+    sealed class Axes(string part, params string[] names) : List<string>(names) { public string Part { get; } = part; }
+
+    /// <summary>A point kind's parts as a layout lays them out (I16 or F32 each), in the order the point is stored.</summary>
+    static Axes? PointParts(string kind) => kind switch
+    {
+        "P2Int16" => new Axes("I16", "X", "Y"), "P3Int16" => new Axes("I16", "X", "Y", "Z"),
+        "P2Float" => new Axes("F32", "X", "Y"), "P3Float" => new Axes("F32", "X", "Y", "Z"),
+        _ => null,
+    };
+
+    static int PartSize(string part) => part == "I16" ? 2 : 4;
 
     /// <summary>The paths of a sorted array at <paramref name="at"/> or under it (<c>at.</c>…, <c>at[</c>…).</summary>
     static IEnumerable<string> Under(string[] sorted, string at)

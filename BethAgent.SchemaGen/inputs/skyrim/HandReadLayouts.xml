@@ -21,7 +21,7 @@
     - Conditions (CTDA, every record type): CompareOperator and Flags share one byte, and the parameters follow some 400
       function classes; so condition lists stay with Mutagen.
     - Not attempted: Race BipedObjectNames (a dictionary that skips empty names), FaceFxPhonemes, head data morphs and
-      ExtraNAM2; Perk effects; ImageSpaceAdapter DNAM counts; NavigationMesh NVNM; group data (a cell's, worldspace's
+      ExtraNAM2; ImageSpaceAdapter DNAM counts (perk effects and NavigationMesh NVNM are laid out below); group data (a cell's, worldspace's
       and topic's children and timestamps), which isn't a record's bytes.
     - Package's Data (a dictionary keyed by a stored number, UNAM) is read from the bytes since 2026-12-19 (the list
       reader, RawWalkLists.cs StoredKey), but an entry whose block holds a location (PLDT) or a target (PTDA) when
@@ -323,9 +323,8 @@
       </TypeSwitch>
     </Sub>
   </AnyRecord>
-  <!-- WTHR HNAM (Records/Major Records/Weather.cs, WeatherBinaryCreateTranslation.FillBinaryVolumetricLightingCustom): the
-       four volumetric lightings, FormIDs (before form version 43 an HNAM that isn't 16 bytes is passed over, which the
-       language can't say, so such a record goes to Mutagen).
+  <!-- WTHR HNAM (Weather.xml, WeatherVolumetricLighting: Mutagen's generated reader since the rebuild, no hand-written code):
+       the four volumetric lightings, FormIDs. 95 HNAM in 80 plugins, all 16 bytes; one of another length goes to Mutagen.
        The 32 cloud layers (FillBinaryCloudYSpeeds and the rest): RNAM (Y speeds) and QNAM (X speeds), a byte each read
        by ConvertToSpeed ((b - 127) / 127f / 10f); PNAM the colors, four per layer, as many layers as it has bytes for
        (FillBinaryCloudColors); JNAM the alphas, four floats for each of the 32 (FillBinaryCloudAlphas); NAM1 the
@@ -478,7 +477,7 @@
          (the timer) and IDLA (the idles' FormIDs) in any order;
        - FillBinaryPackageTemplateCustom: PKCU, 12 bytes: the count of data inputs, the template, the data input version;
          then FillPackageData: one value block per data input, each ANAM (its kind as text, which picks the class) and its
-         value: CNAM (Bool: a byte, not zero; Float and ObjectList: a float; Int: a uint32), TPIC (a topic's bytes, kept
+         value: CNAM (Bool: a byte; Float and ObjectList: a float; Int: a uint32), TPIC (a topic's bytes, kept
          whole), PTDA (a target: APackageTarget.CreateFromBinary), PLDT (a location, LocationTargetRadius's reader), PDTO
          (topics, ATopicReferenceBinaryCreateTranslation.Factory); then UNAM (the input's key), BNAM (its name) and PNAM
          (its flags) per input: the k-th UNAM's entry takes the k-th block (the blocks are the dictionary's first entries:
@@ -554,17 +553,17 @@
       <AnyOrder>
         <Sub sig="CNAM" optional="true">
           <Switch on="dataType">
-            <Case value="Bool"><U8 field="Data" encoding="bool" /></Case>
+            <Case value="Bool"><U8 field="Data" /></Case>
             <Case value="Int"><U32 field="Data" /></Case>
             <Case value="Float,ObjectList"><F32 field="Data" /></Case>
           </Switch>
         </Sub>
-        <Sub sig="TPIC" optional="true"><Bytes field="TPIC" /></Sub>
+        <Sub sig="TPIC" optional="true"><FormID field="TPIC" /></Sub>
         <Sub sig="PTDA" optional="true" field="Target"><Use name="PackageTarget" /></Sub>
         <Sub sig="PLDT" optional="true" field="Location"><Use name="LocationTargetRadius" /></Sub>
       </AnyOrder>
       <Switch on="dataType">
-        <Case value="Topic"><Use name="Topics" /><Sub sig="TPIC" optional="true" at="cursor"><Bytes field="TPIC" /></Sub></Case>
+        <Case value="Topic"><Use name="Topics" /><Sub sig="TPIC" optional="true" at="cursor"><FormID field="TPIC" /></Sub></Case>
         <Default />
       </Switch>
     </Segments>
@@ -667,5 +666,282 @@
       <Bytes why="the category and the subtype as stored; Mutagen passes over them" />
     </Sub>
     <Sub sig="TIFC" optional="true"><Bytes why="the count of responses; Mutagen passes over it" /></Sub>
+  </Record>
+  <!-- NAVM NVNM, a navigation mesh's geometry (Data, NavigationMeshData; BethAgent's own, from the decompiled
+       0.55.0-rebuild.2 NavigationMeshDataBinaryCreateTranslation, GAPS S252): the version and CRC; the parent
+       (GetBinaryParent): a FormID, null making a CellNavmeshParent (that null FormID is UnusedWorldspaceParent, then the
+       cell), else a WorldspaceNavmeshParent (the worldspace, then its grid coordinates X, Y); four lists, each a uint32
+       count and its items (vertices; triangles of 16 bytes; edge links; door triangles); the cover triangles
+       (FillBinaryCoverTrianglesLogicCustom: an int32 count, then each triangle's int16 index, whose IsCover Mutagen sets);
+       the grid's divisor, max distances X and Y, min and max; then NavmeshGrid, the bytes to the subrecord's end. -->
+  <Record sig="NAVM" object="NavigationMesh">
+    <Sub sig="NVNM" field="Data">
+      <U32 field="NavmeshVersion" />
+      <U32 field="CrcHash" />
+      <Object field="Parent">
+        <Peek offset="0" type="FormID" name="parentWorld" />
+        <Switch on="parentWorld">
+          <Case value="0" type="CellNavmeshParent">
+            <FormID field="UnusedWorldspaceParent" />
+            <FormID field="Parent" />
+          </Case>
+          <Default type="WorldspaceNavmeshParent">
+            <FormID field="Parent" />
+            <Object field="Coordinates"><I16 field="X" /><I16 field="Y" /></Object>
+          </Default>
+        </Switch>
+      </Object>
+      <U32 name="vertices" />
+      <Repeat count="$vertices" field="Vertices"><P3F32 field="." /></Repeat>
+      <U32 name="triangles" />
+      <Repeat count="$triangles" field="Triangles">
+        <P3I16 field="Vertices" />
+        <I16 field="EdgeLink_0_1" />
+        <I16 field="EdgeLink_1_2" />
+        <I16 field="EdgeLink_2_0" />
+        <U16 field="Flags" />
+        <U16 field="CoverFlags" />
+      </Repeat>
+      <U32 name="edgeLinks" />
+      <Repeat count="$edgeLinks" field="EdgeLinks">
+        <I32 field="Unknown" />
+        <FormID field="Mesh" />
+        <I16 field="TriangleIndex" />
+      </Repeat>
+      <U32 name="doorTriangles" />
+      <Repeat count="$doorTriangles" field="DoorTriangles">
+        <I16 field="TriangleBeforeDoor" />
+        <I32 field="Unknown" />
+        <FormID field="Door" />
+      </Repeat>
+      <U32 name="coverTriangles" />
+      <Bytes length="$coverTriangles*2" why="each cover triangle's int16 index: Mutagen sets that triangle's IsCover" />
+      <U32 field="NavmeshGridDivisor" />
+      <F32 field="MaxDistanceX" />
+      <F32 field="MaxDistanceY" />
+      <P3F32 field="Min" />
+      <P3F32 field="Max" />
+      <Bytes field="NavmeshGrid" />
+    </Sub>
+    <!-- ONAM (NavigationMesh.cs, from 0.55.0-rebuild.3): links, but for one record (01CD4A:Skyrim.esm) whose bytes are not -->
+    <Sub sig="ONAM" optional="true" formids="true">
+      <Switch on="#formids">
+        <Case value="1"><Repeat count="end" field="ONAM"><FormID field="." /></Repeat><Null field="ONAMUnknown" /></Case>
+        <Default><Bytes field="ONAMUnknown" /><Null field="ONAM" /></Default>
+      </Switch>
+    </Sub>
+  </Record>
+  <!-- NAVI NVMI, one map info (MapInfos, NavigationMapInfo; BethAgent's own, from the decompiled 0.55.0-rebuild.2
+       NavigationMapInfoBinaryCreateTranslation, GAPS S252): the navigation mesh, Unknown, the point and
+       PreferredMergesFlag; three lists, each a uint32 count and its items (MergedTo and PreferredMerges, FormIDs;
+       LinkedDoors, an int32 and the door); then, when bytes are left: the island (FillBinaryIslandCustom: a byte, and when
+       it isn't 0 the island's min and max, a uint32 count and its triangles, a uint32 count and its vertices), Unknown2,
+       and the parent (GetParent): a FormID, null making a NavigationMapInfoCellParent (that null as the int32 Unused,
+       then the cell), else a NavigationMapInfoWorldParent (the worldspace, then its grid coordinates X, Y). -->
+  <Record sig="NAVI" object="NavigationMeshInfoMap">
+    <SubRepeat sig="NVMI" field="MapInfos">
+      <FormID field="NavigationMesh" />
+      <I32 field="Unknown" />
+      <P3F32 field="Point" />
+      <U32 field="PreferredMergesFlag" />
+      <U32 name="mergedTo" />
+      <Repeat count="$mergedTo" field="MergedTo"><FormID field="." /></Repeat>
+      <U32 name="preferredMerges" />
+      <Repeat count="$preferredMerges" field="PreferredMerges"><FormID field="." /></Repeat>
+      <U32 name="linkedDoors" />
+      <Repeat count="$linkedDoors" field="LinkedDoors">
+        <I32 field="Unknown" />
+        <FormID field="Door" />
+      </Repeat>
+      <IfMore>
+        <U8 name="island" />
+        <Switch on="island">
+          <Case value="0"><Null field="Island" /></Case>
+          <Default>
+            <Object field="Island">
+              <P3F32 field="Min" />
+              <P3F32 field="Max" />
+              <U32 name="triangles" />
+              <Repeat count="$triangles" field="Triangles"><P3I16 field="." /></Repeat>
+              <U32 name="vertices" />
+              <Repeat count="$vertices" field="Vertices"><P3F32 field="." /></Repeat>
+            </Object>
+          </Default>
+        </Switch>
+        <I32 field="Unknown2" />
+        <Object field="Parent">
+          <Peek offset="0" type="FormID" name="parentWorld" />
+          <Switch on="parentWorld">
+            <Case value="0" type="NavigationMapInfoCellParent">
+              <I32 field="Unused" />
+              <FormID field="ParentCell" />
+            </Case>
+            <Default type="NavigationMapInfoWorldParent">
+              <FormID field="ParentWorldspace" />
+              <Object field="ParentWorldspaceCoord"><I16 field="X" /><I16 field="Y" /></Object>
+            </Default>
+          </Switch>
+        </Object>
+      </IfMore>
+    </SubRepeat>
+  </Record>
+  <!-- EXPL DATA (BethAgent's own, from the decompiled 0.55.0-rebuild.2 ExplosionBinaryCreateTranslation and
+       ExplosionStoredData, GAPS S252): 40, 44, 48 or 52 bytes. Today's order: the light, the two sounds, the impact data
+       set, the placed object and the spawn projectile; Force, Damage, Radius, ISRadius (40 bytes); VerticalOffsetMult
+       (44); the flags (48); the sound level (52). Two older forms (ExplosionStoredData.FormOf): up to form version 28 in
+       40 or 44 bytes, Fallout 3's order (Force, Damage, Radius, the light, Sound1, the flags, ISRadius, the impact data
+       set, Sound2, then Unknown); up to form version 30 in 48 bytes, today's order without VerticalOffsetMult. The flags
+       and the sound level are passed over here (Mutagen's Flags reader). -->
+  <Record sig="EXPL" object="Explosion">
+    <Sub sig="DATA" optional="true">
+      <Switch on="#length">
+        <Case value="40,44">
+          <Switch on="#formVersion">
+            <Case value="0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28">
+              <F32 field="Force" />
+              <F32 field="Damage" />
+              <F32 field="Radius" />
+              <FormID field="Light" />
+              <FormID field="Sound1" />
+              <Bytes length="4" why="the flags, as Mutagen's Flags reader takes them" />
+              <F32 field="ISRadius" />
+              <FormID field="ImpactDataSet" />
+              <FormID field="Sound2" />
+              <Bytes field="Unknown" />
+            </Case>
+            <Default>
+              <FormID field="Light" />
+            <FormID field="Sound1" />
+            <FormID field="Sound2" />
+            <FormID field="ImpactDataSet" />
+            <FormID field="PlacedObject" />
+            <FormID field="SpawnProjectile" />
+            <F32 field="Force" />
+            <F32 field="Damage" />
+            <F32 field="Radius" />
+            <F32 field="ISRadius" />
+              <IfMore><F32 field="VerticalOffsetMult" /></IfMore>
+            </Default>
+          </Switch>
+        </Case>
+        <Case value="48">
+          <Switch on="#formVersion">
+            <Case value="0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30">
+              <FormID field="Light" />
+            <FormID field="Sound1" />
+            <FormID field="Sound2" />
+            <FormID field="ImpactDataSet" />
+            <FormID field="PlacedObject" />
+            <FormID field="SpawnProjectile" />
+            <F32 field="Force" />
+            <F32 field="Damage" />
+            <F32 field="Radius" />
+            <F32 field="ISRadius" />
+              <Bytes length="8" why="the flags and the sound level, as Mutagen's readers take them" />
+            </Case>
+            <Default>
+              <FormID field="Light" />
+            <FormID field="Sound1" />
+            <FormID field="Sound2" />
+            <FormID field="ImpactDataSet" />
+            <FormID field="PlacedObject" />
+            <FormID field="SpawnProjectile" />
+            <F32 field="Force" />
+            <F32 field="Damage" />
+            <F32 field="Radius" />
+            <F32 field="ISRadius" />
+              <F32 field="VerticalOffsetMult" />
+              <Bytes length="4" why="the flags, as Mutagen's Flags reader takes them" />
+            </Default>
+          </Switch>
+        </Case>
+        <Default>
+          <FormID field="Light" />
+            <FormID field="Sound1" />
+            <FormID field="Sound2" />
+            <FormID field="ImpactDataSet" />
+            <FormID field="PlacedObject" />
+            <FormID field="SpawnProjectile" />
+            <F32 field="Force" />
+            <F32 field="Damage" />
+            <F32 field="Radius" />
+            <F32 field="ISRadius" />
+          <F32 field="VerticalOffsetMult" />
+          <Bytes length="8" why="the flags and the sound level, as Mutagen's readers take them" />
+        </Default>
+      </Switch>
+    </Sub>
+  </Record>
+  <!-- PERK effects (BethAgent's own, from the decompiled 0.55.0-rebuild.2 PerkBinaryCreateTranslation.ParseEffect and
+       ReadPayload, GAPS S252): each effect runs PRKE .. PRKF. PRKE: the type (0 quest, 1 ability, 2 entry point), rank,
+       priority. Then, in any order (ReadPayload): DATA by the type (a quest, its stage and 3 bytes; an ability; an entry
+       point, its function and the condition tab count), the conditions (PRKC and CTDA, generated), EPFT (the parameter
+       type), EPFD (the parameters, by the function and the parameter type: a float; two floats; the actor value, stored as
+       a float, and a float; a leveled item; a spell; a text), EPF2 the button label, EPF3 the script flags and fragment
+       index. -->
+  <Record sig="PERK" object="Perk">
+    <Segments start="PRKE" end="PRKF" field="Effects">
+      <Sub sig="PRKE">
+        <U8 name="effectType" />
+        <U8 field="Rank" />
+        <U8 field="Priority" />
+      </Sub>
+      <AnyOrder>
+        <Generated sigs="PRKC,CTDA,CIS1,CIS2" />
+        <Sub sig="DATA">
+          <Switch on="effectType">
+            <Case value="0" type="PerkQuestEffect">
+              <FormID field="Quest" />
+              <U8 field="Stage" />
+              <Bytes length="3" field="Unknown" />
+            </Case>
+            <Case value="1" type="PerkAbilityEffect">
+              <FormID field="Ability" />
+            </Case>
+            <Case value="2">
+              <U8 field="EntryPoint" />
+              <U8 name="function" />
+              <U8 field="PerkConditionTabCount" />
+              <Switch on="function">
+                <Case value="1"><Const field="Modification" value="Set" /></Case>
+                <Case value="2"><Const field="Modification" value="Add" /></Case>
+                <Case value="3"><Const field="Modification" value="Multiply" /></Case>
+                <Case value="4" type="PerkEntryPointAddRangeToValue" />
+                <Case value="5" type="PerkEntryPointModifyActorValue"><Const field="Modification" value="AddAVMult" /></Case>
+                <Case value="12" type="PerkEntryPointModifyActorValue"><Const field="Modification" value="SetToAVMult" /></Case>
+                <Case value="13" type="PerkEntryPointModifyActorValue"><Const field="Modification" value="MultiplyAVMult" /></Case>
+                <Case value="14" type="PerkEntryPointModifyActorValue"><Const field="Modification" value="MultiplyOnePlusAVMult" /></Case>
+                <Case value="6" type="PerkEntryPointAbsoluteValue"><Const field="Negative" value="False" /></Case>
+                <Case value="7" type="PerkEntryPointAbsoluteValue"><Const field="Negative" value="True" /></Case>
+                <Case value="8" type="PerkEntryPointAddLeveledItem" />
+                <Case value="9" type="PerkEntryPointAddActivateChoice" />
+                <Case value="10" type="PerkEntryPointSelectSpell" />
+                <Case value="11" type="PerkEntryPointSelectText" />
+                <Case value="15" type="PerkEntryPointSetText" />
+              </Switch>
+            </Case>
+          </Switch>
+        </Sub>
+        <Sub sig="EPFT" optional="true"><U8 name="parameterType" /></Sub>
+        <Sub sig="EPFD" optional="true">
+          <Switch on="function">
+            <Case value="1,2,3">
+              <Switch on="parameterType">
+                <Case value="1" type="PerkEntryPointModifyValue"><F32 field="Value" /></Case>
+                <Case value="2" type="PerkEntryPointModifyValues"><F32 field="Value" /><F32 field="Value2" /></Case>
+              </Switch>
+            </Case>
+            <Case value="4"><F32 field="From" /><F32 field="To" /></Case>
+            <Case value="5,12,13,14"><Bytes length="4" why="the actor value, stored as a float: Mutagen casts it to ActorValue" /><F32 field="Value" /></Case>
+            <Case value="8"><FormID field="Item" /></Case>
+            <Case value="9,10"><FormID field="Spell" /></Case>
+            <Case value="11"><ZString field="Text" /></Case>
+            <Case value="15"><LString field="Text" /></Case>
+          </Switch>
+        </Sub>
+        <Sub sig="EPF2" optional="true"><LString field="ButtonLabel" /></Sub>
+        <Sub sig="EPF3" optional="true"><Object field="Flags"><U16 field="Flags" /><U16 field="FragmentIndex" /></Object></Sub>
+      </AnyOrder>
+    </Segments>
   </Record>
 </HandReadLayouts>

@@ -78,7 +78,7 @@ static class TextTests
 
         // A plugin with its text in English only: that text, and a note
         var one = c.Ok("SELECT EditorID, Name, text(Name, 'ja') FROM Armor WHERE Name <> '' ORDER BY 1 LIMIT 1", OneLanguage);
-        Check(Equals(one.Rows[0][1], one.Rows[0][2]) && one.Notes.Any(n => n.Contains("in English only", StringComparison.Ordinal) && n.Contains("no Japanese text", StringComparison.Ordinal)),
+        Check(Equals(one.Rows[0][1], one.Rows[0][2]) && one.Notes.Any(n => n.Contains("in one language only", StringComparison.Ordinal) && n.Contains("no Japanese text", StringComparison.Ordinal)),
             $"{OneLanguage}: '{one.Rows[0][1]}' / '{one.Rows[0][2]}' / {string.Join(" / ", one.Notes)}");
 
         // A plain text from a subquery can't be told in another language: NULL and the way to ask

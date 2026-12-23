@@ -10,10 +10,11 @@ namespace BethAgent.Compare;
 
 public readonly record struct HeaderNumbers(uint VersionControl, ushort FormVersion, ushort Version2)
 {
-    /// <summary>The one line an ITM answer gives once, when any of its ITMs has a header that differs from its master's.</summary>
-    /// <summary>The one line an answer gives once, when any of its comparisons went through a partial form (GAPS S50).</summary>
-    public const string PartialExplanation = "A partial form (record flag 0x4000) holds only some of a record's fields; the game keeps the version before it for the rest. Such a record is compared as the game merges it: the partial form's fields over the version before it. The row says where.";
+    /// <summary>The one line an answer gives once, when any of its comparisons went through a partial form (GAPS S50): which version
+    /// it was laid over, by this answer's rule and by the others' (S286).</summary>
+    public const string PartialExplanation = "A partial form (record flag 0x4000) holds only some of a record's fields; the game keeps the version before it for the rest. Such a record is compared merged: its fields over the version before it among its plugin's own masters, which is what the plugin was built on. (compare versions, and every question about the winning version, takes the version before it in the load order.) The row says which version that was.";
 
+    /// <summary>The one line an ITM answer gives once, when any of its ITMs has a header that differs from its master's.</summary>
     public const string ItmExplanation = "BethAgent compares a record's data (its subrecords and flags), not its header; a row names the header numbers that differ (this plugin's first, then the master's). xEdit may not show such a record as an ITM.";
 
     /// <summary>An ITM row's text: "identical to Starfield.esm", and when the header differs, "identical to Starfield.esm

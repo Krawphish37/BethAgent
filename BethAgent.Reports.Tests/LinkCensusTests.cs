@@ -229,7 +229,9 @@ static class LinkCensusTests
             var others = s.Index.Plugins.Where(p => p.Segment != null && PluginSet.IsOfficial(p.Name) && !p.Name.Equals("Starfield.esm", StringComparison.OrdinalIgnoreCase)).Select(p => p.Name).ToList();
             sets.Add(($"the other {others.Count} official plugins", string.Join(",", others)));
         }
-        if (mods) sets.Add(("kgcdoom.esm + cryomancer_z.esm", "kgcdoom.esm,cryomancer_z.esm"));
+        // (a mod that may be gone from Data)
+        var here = new[] { "kgcdoom.esm", "cryomancer_z.esm" }.Where(m => s.Index.Plugin(m)?.Segment != null).ToList();
+        if (mods && here.Count > 0) sets.Add((string.Join(" + ", here), string.Join(",", here)));
         try
         {
             foreach (var (shown, plugins) in sets)

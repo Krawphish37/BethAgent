@@ -50,6 +50,21 @@ public sealed class SubrecordLengths
 
     /// <summary>The shortest length with data (a sometimes-empty kind's; else Min).</summary>
     public long MinData { get; internal set; } = long.MaxValue;
+
+    /// <summary>Each length the kind comes in (GAPS S240): how many subrecords, the records' form versions, the first record.</summary>
+    public readonly SortedDictionary<long, LengthCount> ByLength = new();
+}
+
+/// <summary>One length of one kind: its subrecords, the form versions of the records that hold them, a sample record.</summary>
+public sealed class LengthCount
+{
+    public long Uses;
+    public ushort FormMin = ushort.MaxValue, FormMax;
+    public RecordRef First;
+    public string? Sample { get; internal set; }
+    // (Oblivion's records have no form version)
+    internal const bool HasForms = GameInfo.HeaderLength == 24;
+    public string FormText => !HasForms ? "" : FormMin == FormMax ? $"form {FormMin}, " : $"form {FormMin}-{FormMax}, ";
 }
 
 public sealed class SubrecordLengthsReport(ReportSession session)
@@ -69,9 +84,14 @@ public sealed class SubrecordLengthsReport(ReportSession session)
     {
         public uint Sig; public int Times, Empty; public long Min, Max, MinData;
         public List<string>? EmptyRuns;
+        /// <summary>The first one's length, and the others' (most records hold one).</summary>
+        public long Len1; public List<long>? MoreLens;
     }
 
-    readonly record struct Stepped(int Set, int Entry, string RecordSig, List<Met>? Met, bool Unreadable);
+    readonly record struct Stepped(int Set, int Entry, string RecordSig, List<Met>? Met, bool Unreadable, ushort Form);
+
+    /// <summary>The lengths a kind shows with their counts under --detail (GAPS S240); the JSON has every one.</summary>
+    public const int ShownLengths = 12;
 
     public SubrecordLengthsAnswer Lengths(SubrecordsOptions o) => session.Run(scope =>
     {
@@ -80,10 +100,10 @@ public sealed class SubrecordLengthsReport(ReportSession session)
         bool every = asked is "*" || asked.Equals("all", StringComparison.OrdinalIgnoreCase);
         var sigs = every ? new List<string>() : SubrecordsReport.Signatures(o.Signatures);
         var want = every ? null : sigs.Select(s => BinaryPrimitives.ReadUInt32LittleEndian(Encoding.Latin1.GetBytes(s))).ToArray();
-        var set = PluginSet.Parse(session.Index, o.In, "@official");
+        var set = PluginSet.Parse(session, o.In, "@all");
         string? onlyType = SubrecordsReport.TypeSig(session, o.Type);
         var answer = new SubrecordLengthsAnswer { Set = set, Asked = every ? new List<string> { "*" } : sigs, Type = onlyType };
-        var index = session.Index;
+        var index = set.Index;
         var sets = new List<ReadSet>();
         foreach (var p in set.Plugins)
         {
@@ -107,9 +127,10 @@ public sealed class SubrecordLengthsReport(ReportSession session)
         foreach (var r in RecordPipeline.Read<Stepped>(sets, (in PipelineRecord rec, List<Stepped> output) =>
         {
             string rsig = rec.Plugin.Segment!.SignatureOf(rec.Header);
-            if (rec.Problem != PipelineProblem.None) { output.Add(new Stepped(rec.Set, rec.EntryIndex, rsig, null, true)); return; }
+            if (rec.Problem != PipelineProblem.None) { output.Add(new Stepped(rec.Set, rec.EntryIndex, rsig, null, true, 0)); return; }
             var met = Step(rec.Data, want, runNames);
-            if (met != null) output.Add(new Stepped(rec.Set, rec.EntryIndex, rsig, met, false));
+            ushort form = rec.Head.Length >= 24 ? BinaryPrimitives.ReadUInt16LittleEndian(rec.Head[20..]) : (ushort)0;
+            if (met != null) output.Add(new Stepped(rec.Set, rec.EntryIndex, rsig, met, false, form));
         }, new PipelineOptions { Stats = stats }))
         {
             if (r.Unreadable) { answer.Unreadable++; continue; }
@@ -129,6 +150,8 @@ public sealed class SubrecordLengthsReport(ReportSession session)
                     if (k.FirstEmpty.Count < KeptEmpty) k.FirstEmpty.Add(rr);
                 }
                 if (m.Empty < m.Times && k.FirstData.Count < KeptData) k.FirstData.Add(rr);
+                Count(k, m.Len1, rr, r.Form);
+                if (m.MoreLens != null) foreach (long len in m.MoreLens) Count(k, len, rr, r.Form);
             }
         }
         for (int s = 0; s < sets.Count; s++) { answer.Records += stats.Records[s]; answer.Bytes += stats.StoredBytes[s]; answer.Inflated += stats.Compressed[s]; }
@@ -139,14 +162,25 @@ public sealed class SubrecordLengthsReport(ReportSession session)
                 k.EmptySamples = k.FirstEmpty.Select(x => index.Describe(x).Label).ToList();
                 if (k.Class == LengthClass.SometimesEmpty) k.DataSamples = k.FirstData.Select(x => index.Describe(x).Label).ToList();
             }
+            if (k.ByLength.Count > 1)
+                foreach (var lc in k.ByLength.Values.OrderByDescending(x => x.Uses).Take(ShownLengths)) lc.Sample = index.Describe(lc.First).Label;
             answer.Kinds.Add(k);
         }
         foreach (var s in sigs) if (!answer.Kinds.Any(k => k.Subrecord == s)) answer.Missing.Add(s);
         answer.Read.Add($"the subrecords of {ReportAnswer.N(answer.Records)} records ({Sizes.Text(answer.Bytes)} as stored, {ReportAnswer.N(answer.Inflated)} inflated) of {ReportAnswer.Plural(answer.PluginsRead, "plugin")}, from the files' bytes on {PipelineOptions.DefaultThreads} threads (no record read through Mutagen)");
         if (answer.Unreadable > 0) answer.Notes.Add($"{ReportAnswer.Plural(answer.Unreadable, "record")} couldn't be read from the file (cut short, or compressed data that doesn't inflate) and aren't counted.");
         if (set.WinnersOnly) answer.Notes.Add("@winners: each record counts once, in the version the game uses.");
+        set.SayLeftOut(answer.Notes, onlyType);
         return answer;
     });
+
+    static void Count(SubrecordLengths k, long len, RecordRef rr, ushort form)
+    {
+        if (!k.ByLength.TryGetValue(len, out var lc)) k.ByLength[len] = lc = new LengthCount { First = rr };
+        lc.Uses++;
+        if (form < lc.FormMin) lc.FormMin = form;
+        if (form > lc.FormMax) lc.FormMax = form;
+    }
 
     static string SigText(uint sig) { Span<byte> b = stackalloc byte[4]; BinaryPrimitives.WriteUInt32LittleEndian(b, sig); return Encoding.Latin1.GetString(b); }
 
@@ -174,6 +208,7 @@ public sealed class SubrecordLengthsReport(ReportSession session)
                 int k = met.FindIndex(m => m.Sig == sig);
                 var m = k >= 0 ? met[k] : new Met { Sig = sig, Min = long.MaxValue, MinData = long.MaxValue };
                 m.Times++;
+                if (m.Times == 1) m.Len1 = data.Length; else (m.MoreLens ??= new()).Add(data.Length);
                 m.Min = Math.Min(m.Min, data.Length); m.Max = Math.Max(m.Max, data.Length);
                 if (data.Length == 0) { m.Empty++; (m.EmptyRuns ??= new()).Add(run); }
                 else m.MinData = Math.Min(m.MinData, data.Length);
@@ -238,11 +273,27 @@ public sealed class SubrecordLengthsAnswer : ReportAnswer
             body.Rows.Add("|---|---|---|---|---|");
             foreach (var k in rest) body.Rows.Add($"| {k.RecordSig} | {k.Subrecord} | {k.LengthsText} | {N(k.Uses)} | {N(k.Records)} |");
         }
+        // Each length with its count, for the kinds that come in more than one (GAPS S240)
+        var many = Kinds.Where(k => k.ByLength.Count > 1).ToList();
+        if (options.Detail && many.Count > 0)
+        {
+            body.Rows.Add("");
+            body.Rows.Add($"Each length, for the {Plural(many.Count, "kind")} with more than one length (subrecords of that length; the form versions of the records that hold them; the first record; the {SubrecordLengthsReport.ShownLengths} most used of a kind, the JSON has all):");
+            foreach (var k in many)
+            {
+                var top = k.ByLength.OrderByDescending(x => x.Value.Uses).ThenBy(x => x.Key).Take(SubrecordLengthsReport.ShownLengths).OrderBy(x => x.Key).ToList();
+                string more = k.ByLength.Count > top.Count ? $"; and {Plural(k.ByLength.Count - top.Count, "length")} more" : "";
+                body.Rows.Add($"- {k.RecordSig} {k.Subrecord}: " + string.Join("; ", top.Select(x => $"{N(x.Key)} bytes x{N(x.Value.Uses)} ({x.Value.FormText}{x.Value.Sample})")) + more);
+            }
+        }
+        else if (many.Count > 0) body.Rows.Add($"{Plural(many.Count, "kind")} with more than one length: --detail gives each length with its count.");
         foreach (var s in Missing)
-            body.Rows.Add($"{s}: no record in {Set.Shown}{(Type != null ? $" of type {Type}" : "")} holds it.");
+            body.Rows.Add($"{s}: no record in {Set.Shown}{(Type != null ? $" of type {Type}" : "")} holds it{Set.ButNot(Type)}.");
 
         static int KeptOf(SubrecordLengths k) => k.EmptySamples.Count;
     }
+
+    const int JsonLengths = 12;
 
     protected override void Fill(JsonObject json)
     {
@@ -269,5 +320,12 @@ public sealed class SubrecordLengthsAnswer : ReportAnswer
         json["otherColumns"] = new JsonArray("recordType", "subrecord", "lengths", "min", "max", "subrecords", "records");
         json["other"] = new JsonArray(Kinds.Where(k => k.Empty == 0).Select(k => (JsonNode)new JsonArray(k.RecordSig, k.Subrecord, ClassName(k.Class), k.Min, k.Max, k.Uses, k.Records)).ToArray());
         json["missing"] = new JsonArray(Missing.Select(s => (JsonNode)s).ToArray());
+        // Each length of the kinds that come in more than one (GAPS S240): [length, subrecords, form min, form max]; the
+        // most used ones of a kind that has many (--detail's text lists them all): every subrecord of a big plugin came to
+        // more than one answer may hold
+        json["lengthsNotListed"] = new JsonObject(Kinds.Where(k => k.ByLength.Count > JsonLengths).Select(k => KeyValuePair.Create($"{k.RecordSig} {k.Subrecord}", (JsonNode?)(k.ByLength.Count - JsonLengths))));
+        json["lengthColumns"] = new JsonArray("length", "subrecords", "formMin", "formMax");
+        json["byLength"] = new JsonObject(Kinds.Where(k => k.ByLength.Count > 1).Select(k => KeyValuePair.Create($"{k.RecordSig} {k.Subrecord}",
+            (JsonNode?)new JsonArray(k.ByLength.OrderByDescending(x => x.Value.Uses).ThenBy(x => x.Key).Take(JsonLengths).OrderBy(x => x.Key).Select(x => (JsonNode)new JsonArray(x.Key, x.Value.Uses, LengthCount.HasForms ? x.Value.FormMin : null, LengthCount.HasForms ? x.Value.FormMax : null)).ToArray()))));
     }
 }

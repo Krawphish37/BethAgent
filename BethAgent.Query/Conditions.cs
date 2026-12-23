@@ -80,6 +80,25 @@ public sealed partial class QueryEngine
     internal IReadOnlyList<string> ConditionFields => ConditionSigs.SelectMany(_schema.TypesOf).Distinct().SelectMany(t => _schema.Model.Expand(t))
         .Where(r => r.Def.RefObject is { } o && ConditionObjects.Contains(o)).Select(r => r.Def.Name).Distinct(StringComparer.Ordinal).ToList();
 
+    HashSet<string>? _heldApart;
+    /// <summary>The lists that have the name of a list of conditions and hold something else, each as "Type Field": a Fallout 3 or
+    /// New Vegas perk effect's tabs, Effects[*].Conditions, whose own Conditions are the conditions. Each tab was a condition of
+    /// its own with no function (GAPS S279).</summary>
+    internal bool HoldsTabs(string type, string field)
+    {
+        lock (_dataClasses)
+        {
+            if (_heldApart == null)
+            {
+                var names = ConditionFields.ToHashSet(StringComparer.Ordinal);
+                _heldApart = ConditionSigs.SelectMany(_schema.TypesOf).Distinct().SelectMany(t => _schema.Model.Expand(t)
+                    .Where(r => r.InList && names.Contains(r.Def.Name) && r.PlainPath.EndsWith("[*]", StringComparison.Ordinal) && r.Def.RefObject is { } o && !ConditionObjects.Contains(o))
+                    .Select(r => t + " " + r.PlainPath[..^3])).ToHashSet(StringComparer.Ordinal);
+            }
+            return _heldApart.Contains(type + " " + field);
+        }
+    }
+
     /// <summary>A condition function's name by its index (Mutagen's Condition.Function), or null.</summary>
     internal string? FunctionName(long index)
     {
@@ -97,14 +116,20 @@ public sealed partial class QueryEngine
         {
             if (_dataClasses.TryGetValue(cls, out var have)) return have;
             var model = _schema.Model;
+            string plainName = cls.EndsWith("ConditionData", StringComparison.Ordinal) ? cls[..^"ConditionData".Length] : cls;
             int? fn = model.Objects.TryGetValue(cls, out var def) && int.TryParse(def.ConditionFunction, NumberStyles.Integer, CultureInfo.InvariantCulture, out int f) ? f : null;
+            // Skyrim's definitions give a class no number (every Function there was empty, GAPS S279): the function of the class's name
+            int? ByName(string n) => (int?)_schema.Enum(GameInfo.FunctionEnum)?.FirstOrDefault(m => m.Name.Equals(n, StringComparison.Ordinal))?.Value;
+            fn ??= ByName(plainName);
+            // (GetVATSValue has a class for each thing it asks, GetVATSValueWeapon ...: one number, and each its own name)
+            int? several = fn == null && plainName.StartsWith("GetVATSValue", StringComparison.Ordinal) ? ByName("GetVATSValue") : null;
             // The parameters are the class's own fields in file order, but those Mutagen names unused: a CTDA has two
             // parameter slots, each a 4-byte value (CTDA) and a string (CIS1, CIS2), and one of the two is unused
             // (GetVMQuestVariable's second parameter is the string; GetIsVoiceType's first is VoiceTypeOrList). As
             // Mutagen's own Parameter1 and Parameter2 (StringParameter1, StringParameter2 for a string).
             var own = model.Shallow(cls).Select(r => r.Def).Where(d => d.Object == cls && !d.Name.Contains("Unused", StringComparison.Ordinal)).OrderBy(d => d.Ord).ToList();
-            string name = fn is int i && FunctionName(i) is { } n ? n : cls.EndsWith("ConditionData", StringComparison.Ordinal) ? cls[..^"ConditionData".Length] : cls;
-            return _dataClasses[cls] = new ConditionRows.DataClass(fn, name, own.ElementAtOrDefault(0), own.ElementAtOrDefault(1));
+            string name = fn is int i && FunctionName(i) is { } n ? n : plainName;
+            return _dataClasses[cls] = new ConditionRows.DataClass(fn ?? several, name, own.ElementAtOrDefault(0), own.ElementAtOrDefault(1));
         }
     }
 
@@ -160,6 +185,7 @@ public sealed partial class QueryEngine
                     _req.Cancel.ThrowIfCancellationRequested();
                     string path = JsonPathToField(r.GetString(6));
                     var (field, idx) = FieldOf(path);
+                    if (WholeConditions && _e.HoldsTabs(r.GetString(1), field)) continue;
                     var v = Take(r.GetString(7));
                     ins.Text(1, r.GetString(0)); ins.Text(2, r.GetString(1)); ins.Text(3, r.IsDBNull(2) ? null : r.GetString(2));
                     ins.Text(4, r.IsDBNull(3) ? null : r.GetString(3)); ins.Int(5, r.IsDBNull(4) ? null : r.GetInt64(4)); ins.Int(6, r.IsDBNull(5) ? null : r.GetInt64(5));
@@ -224,6 +250,10 @@ public sealed partial class QueryEngine
             string? runOn = data.ValueKind == JsonValueKind.Object ? Str(data, "RunOnType") ?? EnumDefault(GameInfo.RunOnEnum) : null;
             // Oblivion: a flag says it
             if (runOn == null && WholeConditions) runOn = flagsText.Contains("RunOnTarget", StringComparison.Ordinal) ? "Target" : "Subject";
+            // Fallout 3's oldest conditions (20 bytes, no Run On) say it by the same flag (568 of Fallout3.esm, all of them "Subject"
+            // until 1.1; GAPS S278). New Vegas has the same class
+            bool oldTarget = (GameInfo.Pack == "Fallout3" || GameInfo.Pack == "FalloutNV") && flagsText.Contains("\"RunOnTarget\"", StringComparison.Ordinal);
+            if (oldTarget && runOn == EnumDefault(GameInfo.RunOnEnum)) runOn = "Target";
             string? reference = data.ValueKind == JsonValueKind.Object ? Link(data, "Reference") : null;
             string? comparison = Str(c, "CompareOperator") ?? EnumDefault(GameInfo.CompareEnum);
             object? value = null; string? global = null;
@@ -265,7 +295,7 @@ public sealed partial class QueryEngine
 
         static string? Str(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
-        static string? Link(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { } s && s != "Null" ? s : null;
+        static string? Link(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s && s != "Null" ? s : null;
 
         /// <summary>A JSON value as SQLite reads it from JSON: integers as integers, other numbers as reals, a null link
         /// ("Null") as NULL, objects and lists as their JSON text.</summary>

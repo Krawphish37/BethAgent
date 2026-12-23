@@ -59,9 +59,9 @@ No record has the ID 00039E in Starfield.esm (3,829,246 records looked at), and 
 `Held by` lists the plugins that hold the record, the winner first. A plugin marked `(not loaded)` is in Data but the game doesn't load it.
 
 **Searching texts** (`text`, used instead of `query`): a .NET regular expression held against every text the game shows (names, descriptions, book texts, dialogue lines, quest objectives and log entries, game settings, perk entry texts) of each plugin's own records. `(?i)` ignores letter case; `[^\x00-\x7F]` finds text outside plain ASCII. A row gives the record, the field, the text around the first match, and where the text is.
-- `from`: `stored` (text stored in plugins without strings files, read as Mutagen reads it, code page 1252), `strings` (the strings files of localized plugins, in `language`), or `both` (the default).
+- `from`: `stored` (text stored in plugins without strings files, read as UTF-8 when all of its bytes are valid UTF-8, else as code page 1252; every tool reads such a text the same way, and how the game itself shows a UTF-8 text stored in a plugin isn't known), `strings` (the strings files of localized plugins, in `language`), or `both` (the default).
 - `world: true` adds placed references' own texts (map markers' names): 0.1 to 1.7 s more over the whole load order.
-- `plain: true` adds the plain text fields that are never translated and are stored in every plugin: EditorIDs, a quest's summary and its log entries' notes, components' node names and file paths, script names, property names and string properties. Such a row says `plain text`. Not with `from: "strings"`.
+- `plain: true` adds the plain text fields that are never translated and are stored in every plugin: EditorIDs, a quest's summary and its log entries' notes, the paths of models, textures and sounds, the texts of conditions (a script's variable: `Conditions[*].Param2`), components' node names, script names, property names and string properties. Such a row says `plain text`. Not with `from: "strings"`.
 ```text
 > beth_find {"text": "LLInjection", "plain": true, "in": "atom74.esm"}
 8 text(s) in 1 plugin(s) fit /LLInjection/ (the stored text of 0 plugin(s) with no strings files and the English strings files of 1 localized plugin(s), and the plain text fields of all 1): atom74.esm 8.
@@ -76,7 +76,7 @@ No record has the ID 00039E in Starfield.esm (3,829,246 records looked at), and 
 ## beth_record: one record
 Arguments: `record`, `plugin`, `view`, `fields`. The record is read live from the plugin file.
 - `record` is a FormKey, an EditorID, or a FormID with `plugin`. A name that fits several records lists them and picks none. When one record of that EditorID is in a loaded plugin and the others are only in plugins that aren't loaded, the loaded one is read and a note names the others.
-- `plugin` says whose version to read: a name in Data or a file path. Left out, it is the version the game uses. **The third line of every answer says which version was read, and why.**
+- `plugin` says whose version to read: a name in Data or a file path. Left out, it is the version the game uses. **The third line of every answer says which version was read, and why.** Where the version the game uses is a partial form (a record that holds only what its plugin changes: `sql.md`, Partial forms), the card, `json` and `fields` views show the record the game has, laid over the version before it, and the third line says over which. With a plugin named, and in the `raw`, `evidence` and `verify` views, it is as that plugin wrote it.
 - **A record of over 16 MB** (Starfield.esm's navmesh info map) is read in parts without `allow_heavy`: the card and json views give it a part at a time (each item of a big list is a part; the cursor goes on), verify checks it part by part, fields and evidence read only the fields named. `allow_heavy` reads it whole.
 - **A plugin's name** (`darkstar.esm`), or a plugin file's path, **is its header** (TES4): its flags, HEDR (version, number of records, next object ID), masters, author, description and overridden forms. The card, fields, json, raw and evidence views take it; evidence names e.g. `Flags`, `Stats.NumRecords`, `MasterReferences[0].Master`. Every plugin's header at once is `beth_query`'s `Plugins` view (`sql.md`).
 
@@ -229,7 +229,7 @@ Arguments: `what`, `filter`. It reads the schema only, never a plugin. The schem
 
 ```text
 > beth_describe {"what": "WEAP", "filter": "damage"}
-# Weapon (WEAP): 13 rows matching "damage" (14 paths: the ones that repeat are put together)
+# Weapon (WEAP): 12 rows matching "damage" (13 paths: the ones that repeat are put together)
 Fields named so come first, then fields whose readable or xEdit name holds it, then fields that only sit inside one that does.
 
 | Path | Sig | Type | xEdit name | Notes |
@@ -242,7 +242,7 @@ Fields named so come first, then fields whose readable or xEdit name holds it, t
 | MeleeBashDamage | WMEL | Float, 4 B @1 | Bash Damage |  |
 | PowerDamageMultiplier | QNAM | Float, 4 B @28 | Power Damage Multiplier |  |
 …
-[source] schema b88edabef26c25a4, made from Mutagen 0.55.0-fixes.17's record definitions (no plugin read)
+[source] schema 4787c395776dfd90, made from Mutagen 0.55.0-rebuild.7's record definitions (no plugin read)
 [cost] 14 ms
 
 > beth_describe {"what": "Weapon.AttackDamage"}
@@ -257,7 +257,7 @@ Fields named so come first, then fields whose readable or xEdit name holds it, t
 
 > beth_describe {"what": "SoundLevel"}
 # SoundLevel: an enum of 6 values (a field holds one)
-Used by 9 field(s): AcousticSpace.SoundDetectionLevel, Door.SoundLevel, Explosion.SoundLevel, Impact.SoundLevel, MagicEffect.CastingSoundLevel, Projectile.SoundLevel, SoundMarker.Level, Weapon.SoundLevel, Weapon.MeleeDetectionSoundLevel.
+Used by 7 field(s): AcousticSpace.SoundDetectionLevel, Door.SoundLevel, Explosion.SoundLevel, Impact.SoundLevel, MagicEffect.CastingSoundLevel, Projectile.SoundLevel, Weapon.SoundLevel.
 
 | Name | Value | xEdit name |
 |---|---|---|
@@ -284,7 +284,7 @@ Arguments: `record`, `direction`, `in`, `types`, `world`, `plugin`.
 - `types`: only records of these types.
 - **World data left out offers the world link index.** The line under the count says how to search it now (`world: true`, its time) and, for plugins without a world link index, `world: "save_index"`: search it now and then save the index (its size and build time), after which refs into world data answers in about 0.2 s. `sources` searches the placed references of a plugin with more than 300,000 of them by their bytes (seconds), says so, and offers `allow_heavy: "save_index"` to save its world link index for next time; it leaves them out, with `allow_heavy` to search them, only when that search would take over 10 s. Saving is the user's choice: tell them the size.
 - **The `Searched:` line says what was and wasn't searched.** World records (cells' content, placed references, navmeshes, terrain) aren't in the link index. They are read from the world link index of a plugin that has one (made only when the user asks: `beth_run ["indexes", "build", "world"]`); for the others `world: true` searches their bytes, and the line says what that would cost.
-- `Wins` says whether that plugin's version of the pointing record is the one the game uses.
+- `Wins` says whether that plugin's version of the pointing record is the one the game uses. "yes, under A.esp's partial form": A.esp's version wins, but leaves this field to the one it lies on, so the game has the link.
 - **A form list's AddToList** (ANAM): the game adds that form list's entries to the list it names. A row at `AddToList` says so; a row at `Items[*]` of a form list that names another in AddToList says where its entries go. For a form list asked about, a note names the form lists that add their entries to it (and how many entries that adds) and the list its own entries go to. `sources` follows the same links.
 
 ```text
@@ -480,19 +480,19 @@ Arguments: `plugin`, `what`, `world`, `beside`, `like_xedit`, `detail`. Several 
 
 | `what` | Does |
 |---|---|
-| `records` (default) | 19 checks, each PASS, WARN or ERROR, then the records each found (below) |
+| `records` (default) | Up to 19 checks (each game has the ones that fit it), each PASS, WARN or ERROR, then the records each found (below) |
 | `itm` | Only the overrides that change nothing, every one |
-| `assets` | Every file path on the plugin's records, held against the loose files and the archives in Data: found, missing, or only in an archive the game doesn't load |
-| `materials` | The plugin's meshes, the materials they use, and those materials' textures: what is missing |
+| `assets` | Every file path on the plugin's records, held against the loose files and the archives in Data: found, missing, or only in an archive the game doesn't load. Sounds, music, interface files and videos are looked for under their folders; a sound named `.wav` counts as there when its `.xwm`, `.ogg` or `.mp3` is |
+| `materials` | Starfield only (the other games' materials aren't read: an error says so). The plugin's meshes, the materials they use, and those materials' textures: what is missing |
 | `roundtrip` | Reads the plugin and writes it through Mutagen into the scratch folder, then compares the two files byte for byte |
 | `all` | `records`, `assets`, `materials` and `roundtrip`, one after another |
 
-- **The 19 checks:** masters present; masters load before the plugin; the header has one size; FormIDs fit the plugin's size; FormIDs name the plugin or one of its masters; own FormIDs are stored one way (a Small or Medium plugin names its own records by its full index, 03000866 as the Creation Kit writes it, or by its size's form, FE001866 or FD010866 as xEdit and Mutagen write it; the game reads both alike, and a file that mixes them is a WARN: darkstarpatch_bublumi.esm); own FormIDs use a form the plugin's size has (FE only in a Small plugin, FD only in a Medium one); links point at records that exist; links point at the right kind of record; links stay inside the plugin and its masters; overrides keep their base record's type; overrides have a record to override; no FormKey is used twice; no deleted records; EditorIDs are unique in the plugin; new EditorIDs don't repeat a master's; no identical-to-master overrides (ITMs); every record can be read; stored text reads one way (text stored in the plugin outside plain ASCII, which Mutagen reads as code page 1252 and a UTF-8 reader reads otherwise: economy.esm's Samson’s Art).
-- **World data** (cells, placed references, navmeshes, terrain) is left out of the checks that read records unless `world: true`.
+- **The checks** (19 in Starfield, 16 in Skyrim and Fallout 4, 15 in the older games): masters present; masters load before the plugin; the header has one size; FormIDs fit the plugin's size; FormIDs name the plugin or one of its masters; own FormIDs are stored one way (a Small or Medium plugin names its own records by its full index, 03000866 as the Creation Kit writes it, or by its size's form, FE001866 or FD010866 as xEdit and Mutagen write it; the game reads both alike, and a file that mixes them is a WARN: darkstarpatch_bublumi.esm); own FormIDs use a form the plugin's size has (FE only in a Small plugin, FD only in a Medium one); links point at records that exist; links point at the right kind of record; links stay inside the plugin and its masters; overrides keep their base record's type; overrides have a record to override; no FormKey is used twice; no deleted records; EditorIDs are unique in the plugin; new EditorIDs don't repeat a master's; no identical-to-master overrides (ITMs); every record can be read; stored text reads one way (text stored in the plugin outside plain ASCII, which a code page 1252 reader and a UTF-8 reader read differently (BethAgent: UTF-8 when all of its bytes are that, else code page 1252): economy.esm's Samson’s Art).
+- **World data** (cells, placed references, navmeshes, terrain) is left out of the checks that read records unless `world: true`. Every record header is judged all the same.
 - **`beside`**: for a plugin file outside Data, read the archives that sit beside it, not the ones in Data.
 - **`detail`** lists every finding, not the first of each.
 - **`like_xedit: true`** gives the ITM verdict the way xEdit does: it also counts as ITMs the overrides that differ only in unknown or unused bytes, in the order of lists the game sorts (keywords, outfit items, factions, script properties), in a worldspace's offset tables, by an added XLRL on a temporary reference, or in plain text against the same English text; each such row names the rule. The strict verdict is the default. `beth_compare` with `kind: "plugin_vs_masters"` takes it too.
-- **A big plugin is heavy.** Starfield.esm answers `Not run. The checks of Starfield.esm read 434,970 of its 3,829,246 records: about 30 s and 1.7 GB of memory.` and its round trip `about 71 s and 13.8 GB of memory`.
+- **A big plugin is heavy,** and is checked all the same. Only where the user turned `askBeforeHeavy` on does Starfield.esm answer `Not run. The checks of Starfield.esm read 434,970 of its 3,829,246 records: about 30 s and 1.7 GB of memory.` and its round trip `about 71 s and 13.8 GB of memory`.
 - On the command line the exit code is 0 when nothing is wrong, 1 when a check found errors or the round trip differs, 2 for an error line, 7 for a heavy check that wasn't allowed.
 
 ```text
@@ -541,9 +541,10 @@ A material that is no `.mat` file is looked up in the compiled material database
 ```text
 
 > beth_check {"plugin": "atom74.esm", "what": "roundtrip"}
-Round trip of atom74.esm: IDENTICAL. Read and written through Mutagen 0.55.0-fixes.17, the copy equals the file byte for byte: 84,868 bytes, 317 records.
+Round trip of atom74.esm: DIFFERENT. Read and written through Mutagen 0.55.0-rebuild.7, the copy differs from the file: the first different byte is at 136 (0x88). The file has 84,868 bytes, the copy 84,868.
+  The first difference is in ma_ccAtom74Dusty (00099A:atom74.esm), a KYWD, 15 bytes into the record. record with view raw shows its bytes, view verify checks that one record.
 ```
-On a difference the round trip names the record the first different byte is in.
+On a difference the round trip names the record the first different byte is in. A difference isn't a fault in the plugin by itself: this one is a record's own FormID, stored in the short form of a Small plugin and written with the full index, the same record (`view: "verify"` says equal). In Skyrim and the older games Mutagen writes parts of many records in another order, so a copy is hardly ever the same byte for byte.
 
 ## beth_saved: the stored queries
 Arguments: `action` (`list`, `show`, `run`, `check`, `save`), `name`, `args`, `sql`, `rows`. `references/sql.md` lists the queries and says how to write one.
@@ -562,20 +563,24 @@ shipped.weapon-ammo (plugins kgcdoom.esm; plugin=kgcdoom.esm): The weapons of a 
 | Verb | Answers | Arguments |
 |---|---|---|
 | `leveled <list>` | What a leveled list can give: every entry with level, count, chance of nothing and conditions, and the lists under it, each from the version the game uses | `--in <plugin>`, `--depth N` (default 8) |
-| `dialogue <quest or topic>` | What a quest's characters say: topics and lines with the speaker, the text, the conditions, the scene a line starts and the stage it sets | `--in <plugin>` |
-| `sources <plugin>` | How the player gets each item a plugin adds: a recipe, a quest, a vendor, a container, a placed copy, an NPC, through leveled lists, form lists and outfits | `--types WEAP,ARMO`, `--item <record>`, `--with <plugins>`, `--only`, `--depth N`, `--scan`, `--allow-heavy`, `--allow-heavy=save-index` |
-| `archive <plugin, .ba2 or all>` | What is inside BA2 archives: a summary, or `list [<pattern>]`, `find <text>`, `show <path>`, `extract <pattern> --to <folder>` (never into the game's folders); `grep <text>`: which files hold a text (a material or texture path, a script string): the contents of the archived files and of the loose files the game reads in their place, each hit with its file, offset and the text around it (a UTF-16 text file, such as the interface's `translate_*.txt`, is read as UTF-16). `--count`: no hits listed, the hits and files per kind of file (per archive with `--detail`): "how many meshes name this?". `encoding`: how each file's text is written (ASCII, UTF-8, Windows-1252, mixed, UTF-16, binary), a string table string by string with the strings not in UTF-8. It says the files, bytes and time first; over 10 s it is "Not run" until `allow_heavy` | `--beside`, `--all` (every row on one page); grep: `--regex` (`^`/`$` a line, `\A` the file's start), `--ext mat,nif` (textures, sounds, video only when named), `--folder materials`, `--count`, `--allow-heavy`; encoding: `--ext strings,txt`, `--folder`, `--count`, `--detail` (every file and string) |
+| `dialogue <quest or topic>` | What a quest's characters say: topics and lines with the speaker, the text, the conditions, the scene a line starts and the stage it sets. A topic whose winner is a partial form is shown as the game has it, and its row says so | `--in <plugin>` |
+| `sources <plugin>` | How the player gets each item a plugin adds: a recipe, a quest, a vendor, a container, a placed copy, an NPC or a creature, through leveled lists, form lists and outfits. "yes" where a record shows it; "unclear" where one only names the item, or where it stands only in a test cell (told by the cell's EditorID); "no" for a list that isn't used, such as the own inventory of an NPC that takes its inventory from a template | `--types WEAP,ARMO`, `--item <record>`, `--with <plugins>`, `--only`, `--depth N`, `--scan`, `--allow-heavy`, `--allow-heavy=save-index` |
+| `archive <plugin, .ba2 or all>` | What is inside BA2 archives: a summary, or `list [<pattern>]`, `find <text>`, `show <path>`, `extract <pattern> --to <folder>` (never into the game's folders; a file that is already there stays and is listed, `--overwrite` replaces it; a file several archives hold comes from the one the game loads, `show`'s too, with why in the answer: the later plugin's; of the game's own archives its patch archive, then the order in its ini. Where the order isn't known, as between two archives of one mod, or of two mods in New Vegas and Fallout 3, the answer says so and names the one taken); an archive cut short in a download is named and its missing files with it; `grep <text>`: which files hold a text (a material or texture path, a script string): the contents of the archived files and of the loose files the game reads in their place, each hit with its file, offset and the text around it (a UTF-16 text file, such as the interface's `translate_*.txt`, is read as UTF-16). `--count`: no hits listed, the hits and files per kind of file (per archive with `--detail`): "how many meshes name this?". `encoding`: how each file's text is written (ASCII, UTF-8, Windows-1252, mixed, UTF-16, binary), a string table string by string with the strings not in UTF-8. It says the files, bytes and time first; over 10 s it is "Not run" until `allow_heavy` | `--beside`, `--all` (every row on one page); grep: `--regex` (`^`/`$` a line, `\A` the file's start), `--ext mat,nif` (textures, sounds, video only when named), `--folder materials`, `--count`, `--allow-heavy`; encoding: `--ext strings,txt`, `--folder`, `--count`, `--detail` (every file and string) |
 | `assets <plugin>` | The same report as `beth_check` with `what: "assets"` | `--world`, `--beside` |
 | `materials <plugin>` | The same report as `beth_check` with `what: "materials"` | `--beside` |
 | `scripts <plugin>` | A plugin's Papyrus scripts as source (with loose libraries and parents its scripts use); each attached by which records, or to nothing; missing scripts; the code that reaches records without a link (GetFormFromFile, GetForm, IsPluginInstalled) and the records it hands out (AddItem, PlaceAtMe … on what they return or on a script property, with each attaching record's value) | `--find <text>`, `--show <script>`, `--calls` (only that code, every call, no decompiler), `--no-records` |
 | `changes [<plugin>]` | The same report as `beth_loadorder` with `view: "changes"` | `--since <day>`, `--all` |
-| `profile <Type.Path ...>` | What a field holds across many plugins: per plugin the records and values; distinct values, the most common, the share of zeros; for 4-byte values how many read as a float, as a FormID of a record in Data (which types) or as a strings ID; samples with their record. A link field: what it points at (distinct records, their types, null links, links to records no plugin holds, the most used targets) | `--in` (names, `*`, `@official`, `@loaded`, `@winners` the default, `@all`), `--samples N`, `--detail`, `--allow-heavy` |
+| `profile <Type.Path ...>` | What a field holds across many plugins: per plugin the records and values; distinct values, the most common, the share of zeros; for 4-byte values how many read as a float, as a FormID of a record in Data (which types) or as a strings ID; samples with their record. A link field: what it points at (distinct records, their types, null links, links to records no plugin holds, the most used targets). It counts what the files hold: a partial form as its plugin wrote it | `--in` (names, `*`, `@official`, `@loaded`, `@winners` the default, `@all`), `--samples N`, `--detail`, `--allow-heavy` |
 | `profile --unknown` | The same for every field the schema marks unknown, of `--type` or of every type | `--type`, `--in` |
-| `profile --groups` | The GRUP headers: each group's label, type, stamp, version, the Unknown at bytes 20-23, size, what is right inside it | `--in` (default `@loaded`), `--type CELL`, `--group 0x2A3F0`, `--list` |
-| `profile --conditions` | The condition census: every condition (CTDA) of every record that can hold one, counted by function (index and name): conditions, records, plugins, record types, samples. The rows themselves are `beth_query`'s `Conditions` view | `--in`, `--type`, `--function 961` (or a name): that function alone |
-| `profile --subrecords STRD[,XTV2]` | Which record types hold these subrecords, from the files' bytes: the records that hold each, how many times, the plugins, a sample, beside the types whose fields the schema puts there | `--in` (default `@official`), `--type` |
-| `profile --subrecords A,B\|* --order` | In what orders a type's subrecords come, from the files' bytes on all cores: each record's subrecords in file order (the named ones, others between as `…`, a unit repeated in a row as `(A B)+`), records grouped by order, with plugins, a sample and how often each unit repeats | `--type PACK`, `--in` |
-| `profile --subrecords *` (no `--order`) | What a type's records hold, from the files' bytes on all cores: records, bytes in the file and as read; every subrecord (records that hold it, times, bytes, largest); every link field whose place the bytes give (links, distinct targets, records), and the other link fields with the `profile` call that counts them | `--type CELL`, `--in` |
+| `profile --groups` | The GRUP headers: each group's label, type, stamp, version, the Unknown at bytes 20-23, size, how many records and groups are right inside it. For one plugin, a row per group, with the types of its records in file order (`NAVM ×2, REFR ×40, ACHR`) and which cells, worlds, topics and quests in it have no group of their own (`--detail` names them all) | `--in` (default `@loaded`), `--type CELL`, `--group 0x2A3F0`, `--list` |
+| `profile --conditions` | The condition census: every condition (CTDA) of every record that can hold one, counted by function (index and name): conditions, records, plugins, record types, samples. The rows themselves are `beth_query`'s `Conditions` view | `--in` (default `@winners`), `--type`, `--function 961` (or a name): that function alone |
+| `profile --subrecords STRD[,XTV2]` | Which record types hold these subrecords, from the files' bytes: the records that hold each, how many times, the plugins, a sample, beside the types whose fields the schema puts there | `--in` (default `@all`), `--type` |
+| `profile --subrecords A,B\|* --order` | In what orders a type's subrecords come, from the files' bytes on all cores: each record's subrecords in file order (the named ones, others between as `…`, a unit repeated in a row as `(A B)+`), records grouped by order, with plugins, a sample and how often each unit repeats | `--type PACK`, `--in` (default `@all`) |
+| `profile --subrecords BFCB --values [--bytes 226-227 [--every 28]]` | The values one subrecord holds, or only the bytes named: each distinct value with its count, records and a sample; `--detail` lists them all, in pages. `--every 28`: the same bytes again in each 28-byte entry of a packed list (`--bytes 0 --every 28`; after a 4-byte count `--bytes 4 --every 28`) | `--in`, `--type` |
+| `profile --subrecords NVMI --fits` | Whether each such subrecord fits its hand-read layout to the last byte: fits, ends early, bytes left over (how many, all zero or not), per record type, with sample records | `--in`, `--type` |
+| `profile --subrecords X --lengths` | How long the subrecord is, by form version and record type | `--in`, `--type` |
+| `profile --formids` | How the plugins store their own FormIDs and their masters' (full index, FE, FD) | `--in`, `--type` |
+| `profile --subrecords *` (no `--order`) | What a type's records hold, from the files' bytes on all cores: records, bytes in the file and as read; every subrecord (records that hold it, times, bytes, largest); every link field whose place the bytes give (links, distinct targets, records), and the other link fields with the `profile` call that counts them | `--type CELL`, `--in` (default `@all`) |
 | `indexes [show]` | What BethAgent keeps on disk (`indexes\` in its home): each index's size, the plugins it covers, its age, what it speeds up, the parts kept for plugins no longer in Data | `build [header\|links\|world\|all] [--in <plugins>]`, `drop header\|links\|world\|all [--in <plugins>]`, `--allow-heavy` |
 
 ```text
@@ -589,6 +594,7 @@ kgcDoom_WEAP_SuperShotgun (007751:kgcdoom.esm) WEAP "Super Shotgun": Quest, Worl
   - Quest: kgcDoom_MQ01 (00759C:kgcdoom.esm) script property (VMAD.Scripts[0].Properties[30].Object)
   - Placed: placed in cell kgcDoomHoldingCell (00762C:kgcdoom.esm)
 …
+[notes] "yes" is said of a source whose records show it: a recipe with its bench, a reward, an alias that creates the item, a merchant's chest, and a copy, a container or a carrier placed in a cell. A quest, a line or a script that only names the item is "unclear" …
 [notes] Papyrus code is read only to tell an injector: a script on a record that holds the item (or its list) in a property is one when its compiled code calls AddForm on a leveled list held in a property with it. …
 [notes] Vendors are found the way the game finds them: a faction's merchant container (Faction.MerchantContainer, VENC) is a placed chest, its base container's items are the faction's stock, and the NPCs in the faction sell them. …
 
@@ -685,7 +691,7 @@ Lines of the scripts of atom74.esm that contain "AddForm": 26 in 2 scripts (2 sc
 …
 ```
 - **`scripts` needs Champollion** (the Papyrus decompiler) the first time it meets a plugin's scripts: in `tools\champollion` of the BethAgent home, or named by `champollion` in `bethagent.json`, or by the `BETHAGENT_CHAMPOLLION` variable. The sources are then kept under `kept\scripts` in the home, so a later call needs no decompiler.
-- **`sources` doesn't read script code.** An item a script adds through a FormID it builds itself leaves no link in a record; the note says so.
+- **`sources` reads scripts only to see whether they give the item.** Skyrim, Fallout 4 and Starfield: the compiled code of a script that holds the item (or its list) in a property, for a call of `AddForm` on a leveled list or form list. A quest whose code isn't found, or shows no such call, is also told by a struct that pairs the item with a list or by the script's name; each source says which. Oblivion, Fallout 3 and New Vegas: the scripts in the records that name the item, for a `player.AddItem` line: "yes" in a quest's stage or a dialogue line, "unclear" in any other script. An item a script adds through a FormID it builds itself leaves no link in a record, so it isn't found: `scripts <plugin> --calls` (the older games: `scripts <plugin> --find AddItem`) lists such lines.
 
 ## beth_job and beth_status
 - **`beth_job`** (`job`, `wait_seconds`, `cancel`): a call that takes over 45 s answers `Still working on it (job …)`. `beth_job` with that number collects the answer, says it is still working, or cancels it. An answer is kept for an hour, and not across a service restart.

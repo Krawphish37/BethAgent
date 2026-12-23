@@ -27,7 +27,7 @@ namespace BethAgent.Engine
     public sealed class WorldReader
     {
         /// <summary>Changes whenever a byte reader changes what it finds: part of the world link files' builder key.</summary>
-        public const int Version = 2;
+        public const int Version = 4;   // 4: Oblivion's 20-byte record header (GAPS S266)
 
         /// <summary>The paths the byte readers give, as the walk names them.</summary>
         public static readonly string[] ReaderPaths =
@@ -36,11 +36,11 @@ namespace BethAgent.Engine
             "NavmeshGeometry.Parent.Parent", "NavmeshGeometry.Parent.ParentWorld", "NavmeshGeometry.EdgeLinks[*].Mesh", "NavmeshGeometry.DoorTriangles[*].Door",
             "SurfacePatterns[*]", "SurfacePatterns2[*]",
             "MapInfos[*].NavigationMesh", "MapInfos[*].MergedTo[*]", "MapInfos[*].PreferredMerges[*]", "MapInfos[*].LinkedDoors[*].Door",
-            "MapInfos[*].Traversals[*].CellOrObject", "MapInfos[*].Traversals[*].Traversal", "MapInfos[*].Traversals[*].FromNavmesh", "MapInfos[*].Traversals[*].ToNavmesh",
-            "MapInfos[*].PathingCell.ParentWorld", "MapInfos[*].PathingCell.ParentCell", "MapInfos[*].DynamicLinkedDoors[*].Door",
+            "MapInfos[*].Unknown2[*].Unknown2", "MapInfos[*].Unknown2[*].Unknown3", "MapInfos[*].Unknown2[*].Unknown8", "MapInfos[*].Unknown2[*].Unknown9",
+            "MapInfos[*].PathingCell.ParentWorld", "MapInfos[*].PathingCell.ParentCell",
         };
         const int FTraversal = 0, FNavParent = 1, FNavUnusedWorld = 2, FNavEdge = 3, FNavDoor = 4, FPatterns = 5, FPatterns2 = 6,
-            FMiMesh = 7, FMiMerged = 8, FMiPreferred = 9, FMiDoor = 10, FMiTravCell = 11, FMiTravTrav = 12, FMiTravFrom = 13, FMiTravTo = 14, FMiWorld = 15, FMiCell = 16, FMiDynamicDoor = 17;
+            FMiMesh = 7, FMiMerged = 8, FMiPreferred = 9, FMiDoor = 10, FMiTravCell = 11, FMiTravTrav = 12, FMiTravFrom = 13, FMiTravTo = 14, FMiWorld = 15, FMiCell = 16;
 
         const uint Xxxx = 0x58585858, Bfcb = 0x42434642, Bfce = 0x45434642;
         const uint SigCell = 0x4C4C4543, SigNavm = 0x4D56414E, SigSftr = 0x52544653, SigNavi = 0x4956414E;
@@ -52,7 +52,7 @@ namespace BethAgent.Engine
         readonly RecordSchema _schema;
         readonly Func<string, int> _fieldId;
         readonly int[] _readerIds;
-        readonly Mutagen.Bethesda.Serialization.FormLinkPlaceCollector _sink = RecordLinks.Collector();
+        readonly LinkSink _sink = RecordLinks.Collector();
         int[] _sinkIds = Array.Empty<int>();
         readonly Dictionary<(ulong Target, int Field), uint> _agg = new();
         readonly List<(int From, int To)> _cuts = new();
@@ -83,7 +83,7 @@ namespace BethAgent.Engine
 
         /// <summary>
         /// Reads one world record's links into <paramref name="rows"/> (one row per target and field, with its count).
-        /// <paramref name="head"/> is the record's 24-byte header, <paramref name="data"/> its subrecords, inflated.
+        /// <paramref name="head"/> is the record's header (24 bytes; Oblivion's 20), <paramref name="data"/> its subrecords, inflated.
         /// </summary>
         public How Read(Plugin plugin, int entry, ReadOnlySpan<byte> head, ReadOnlySpan<byte> data, List<WorldRow> rows, out string? why, out long foreign)
         {
@@ -138,11 +138,11 @@ namespace BethAgent.Engine
             foreach (var (from, to) in _cuts) cut += to - from;
             int size = data.Length - cut;
             // A new array each time: Mutagen's object may keep slices of the bytes it was given
-            var bytes = new byte[24 + size];
+            var bytes = new byte[RawRecord.HeaderLength + size];
             head.CopyTo(bytes);
             BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(4), (uint)size);
             BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(8), BinaryPrimitives.ReadUInt32LittleEndian(head[8..]) & ~RawRecord.CompressedFlag);
-            int at = 24, pos = 0;
+            int at = RawRecord.HeaderLength, pos = 0;
             foreach (var (from, to) in _cuts)
             {
                 data[pos..from].CopyTo(bytes.AsSpan(at)); at += from - pos; pos = to;
@@ -230,7 +230,7 @@ namespace BethAgent.Engine
         // ---------------------------------------------------------------- The byte readers (BethAgent.Records\WorldBytes.cs)
         /// <summary>WorldBytes' field numbers as this reader's: the two kinds of navmesh parent are one path to the walk.</summary>
         static readonly int[] FromBytes = { FTraversal, FNavParent, FNavParent, FNavUnusedWorld, FNavEdge, FNavDoor, FPatterns, FPatterns2,
-            FMiMesh, FMiMerged, FMiPreferred, FMiDoor, FMiTravCell, FMiTravTrav, FMiTravFrom, FMiTravTo, FMiWorld, FMiCell, FMiDynamicDoor };
+            FMiMesh, FMiMerged, FMiPreferred, FMiDoor, FMiTravCell, FMiTravTrav, FMiTravFrom, FMiTravTo, FMiWorld, FMiCell };
 
         /// <summary>Takes WorldBytes' links into the record's rows: a null link isn't listed (the walk doesn't list it).</summary>
         sealed class Sink(WorldReader reader) : IWorldLinkSink

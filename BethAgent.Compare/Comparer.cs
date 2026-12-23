@@ -33,10 +33,19 @@ public sealed partial class Comparer
 
     public Comparer(CompareSession session) { Session = session; }
 
-    DiffOptions Options(Func<string, string> label, Func<string, string>? canonA = null, Func<string, string>? canonB = null) =>
-        new() { Label = label, CanonA = canonA, CanonB = canonB, Language = Session.Language.ToString() };
+    /// <summary>Whether the answer will be asked for as JSON: only then do its differences keep their values as JSON.</summary>
+    public bool KeepValues { get; set; } = true;
 
-    RecordDiff Diff(RecordView a, RecordView b, DiffOptions options) => Session.Differ.Diff(a.Type, a.Json, b.Type, b.Json, options);
+    DiffOptions Options(Func<string, string> label, Func<string, string>? canonA = null, Func<string, string>? canonB = null, bool keepCanon = false) =>
+        new() { Label = label, CanonA = canonA, CanonB = canonB, Language = Session.Language.ToString(), KeepValues = KeepValues, KeepCanon = keepCanon };
+
+    RecordDiff Diff(RecordView a, RecordView b, DiffOptions options)
+    {
+        var diff = Session.Differ.Diff(a.Type, a.Json, b.Type, b.Json, options);
+        if (!diff.DifferentTypes) diff.TextForms.AddRange(TextForms.Between(a.Engine, a.Ref, b.Engine, b.Ref));
+        CompareSession.AddMove(diff, a.Info, b.Info, options);
+        return diff;
+    }
 
     /// <summary>
     /// The version of a record before a plugin's own: the last of the plugin's masters, in the order its header

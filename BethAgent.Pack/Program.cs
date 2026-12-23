@@ -137,6 +137,7 @@ namespace BethAgent
             {
                 using var p = System.Diagnostics.Process.Start(psi);
                 if (p == null) return false;
+                BethAgent.Service.ServiceHost.EndsWithThis(p);
                 p.WaitForExit();
                 Environment.ExitCode = p.ExitCode;
                 return true;

@@ -205,7 +205,9 @@ static class Stored
         new("leveled-adds", $"plugin={KGC}", new[] { 36 }), new("leveled-adds", $"plugin={DS}", new[] { 1 }),
         new("leveled-list", $"record=LL_Weapon_ccAtom74 plugin={A74}", new[] { 1 }),
         new("item-sources", $"record=ccAtom74 plugin={A74},{SF}", new[] { 1 }),
-        new("multi-edits", "type=Weapon", new[] { 1 }),
+        new("multi-edits", "type=Weapon min=1", new[] { 1 }),
+        new("perks", $"plugin={SF} record=Skill_Ballistics", new[] { 1 }), new("perks", $"plugin={SF} entrypoint=ModGunRangeMult", new[] { 40 }),
+        new("spells", $"plugin={SF} pattern=Legendary_Armor", new[] { 1 }), new("enchantments", $"plugin={SF} pattern=Clothing", new[] { 10 }),
         new("broken-links", $"plugin={KGC} all=1", new[] { 1 }), new("broken-links", $"plugin={KGC}", new[] { 0 }), new("broken-links", $"plugin={A74}", new[] { 0 }),
         new("scripts-used", $"plugin={KGC}", new[] { 21, 0 }),
         new("recipes-by-workbench", $"plugin={A74}", new[] { 1 }), new("recipes-by-workbench", $"plugin={A74} workbench=Weapon", new[] { 1 }),
@@ -219,7 +221,7 @@ static class Stored
         new("weapon-ammo", $"plugin={A74}", new[] { 3 }), new("weapon-ammo", $"plugin={SF} ammo=777mm", new[] { 21 }),
         new("keyword-users", $"plugin={SF} keyword=WeaponTypeShotgun type=Weapon", new[] { 5 }),
         new("unused", $"plugin={KGC}", new[] { 1 }), new("unused", $"plugin={KGC} all=1 type=COBJ", new[] { 55 }),
-        new("npc-template", "record=LvlCrimsonFleet_Boss_Male_Aggro", new[] { 1, 2 }), new("npc-template", $"from={KGC} part=Inventory", new[] { 16 }),
+        new("npc-template", "record=LvlCrimsonFleet_Boss_Male_Aggro", new[] { 1, 2 }), new("npc-template", $"from={KGC} part=Inventory", new[] { 11 }), // (16 until 2026-12-21, 11 since: DarkStar's patches win some of its NPCs)
     };
 
     public static string Shipped(Ctx c)
@@ -520,7 +522,8 @@ static class Stored
             said.Add($"item-sources ccAtom74 in {A74} and {SF}: {want.Count} sources through {depth.Count - 1} leveled lists");
         }
 
-        // multi-edits: every loaded plugin's weapons, as Mutagen's load order has them
+        // multi-edits: every loaded plugin's weapons, as Mutagen's load order has them; min=1 (no weapon of today's load
+        // order has 2 changes)
         {
             var loaded = MutagenOrder.Loaded(c);
             var holders = new Dictionary<FormKey, List<string>>();
@@ -530,14 +533,20 @@ static class Stored
                     if (!holders.TryGetValue(w.FormKey, out var list)) holders[w.FormKey] = list = new List<string>();
                     list.Add(m.ModKey.FileName.String);
                 }
-            var want = holders.Where(h => h.Value.Count(p => !p.Equals(h.Key.ModKey.FileName.String, StringComparison.OrdinalIgnoreCase)) >= 2)
+            var want = holders.Where(h => h.Value.Count(p => !p.Equals(h.Key.ModKey.FileName.String, StringComparison.OrdinalIgnoreCase)) >= 1)
                 .Select(h => Line(h.Key, h.Value.Count(p => !p.Equals(h.Key.ModKey.FileName.String, StringComparison.OrdinalIgnoreCase)), string.Join(" < ", h.Value), h.Value[^1])).ToList();
-            Same("multi-edits of Weapon", Cols(Ok(lib, "multi-edits", "type=Weapon").Tables[0].Answer, "FormKey", "Edits", "Chain", "Winner"), want, ordered: false);
-            said.Add($"multi-edits Weapon: {want.Count} weapons changed by 2 or more of {loaded.Count} loaded plugins");
+            Same("multi-edits of Weapon", Cols(Ok(lib, "multi-edits", "type=Weapon min=1").Tables[0].Answer, "FormKey", "Edits", "Chain", "Winner"), want, ordered: false);
+            said.Add($"multi-edits Weapon: {want.Count} weapons changed by 1 or more of {loaded.Count} loaded plugins");
+            // Given the same plugins by name (the plugins scope, GAPS S249): the same answer, where it failed on IsWinner
+            var named = lib.Run(new StoredRunRequest { Name = "multi-edits", Arguments = Args("type=Weapon min=1"), Scope = ScopeKind.Plugins,
+                Plugins = loaded.Select(m => m.ModKey.FileName.String).ToList(), PageRows = 1_000_000 });
+            Check(named.Error == null, $"multi-edits with the plugins named: {named.Error}");
+            if (named.Error == null) Same("multi-edits of Weapon, the plugins named", Cols(named.Tables[0].Answer, "FormKey", "Edits", "Chain", "Winner"), want, ordered: false);
+            said.Add($"the same with the {loaded.Count} plugins named");
             if (c.Heavy)
             {
                 // By type, from the record headers of the whole load order (about 9 million rows): the Weapon line must say the same
-                var byType = Ok(lib, "multi-edits", "", heavy: true).Tables[0].Answer;
+                var byType = Ok(lib, "multi-edits", "min=1", heavy: true).Tables[0].Answer;
                 var weaponLine = Cols(byType, "Type", "Records").FirstOrDefault(l => l.StartsWith("weapon |", StringComparison.Ordinal));
                 Check(weaponLine == $"weapon | {want.Count}", $"multi-edits by type says \"{weaponLine}\" for weapons; Mutagen counts {want.Count}");
                 said.Add($"multi-edits by type: {byType.TotalRows} record types, Weapon {want.Count}");

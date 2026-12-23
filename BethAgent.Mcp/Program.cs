@@ -35,6 +35,22 @@ public static class Program
             })
             .WithStdioServerTransport();
         server.WithTools<NewTools>();
+        // What a call gives is held against what its tool takes before the library binds it, which drops an argument the
+        // tool doesn't have and gives no reason for a missing or a wrong one (ToolCheck; GAPS S279)
+        server.WithRequestFilters(filters => filters.AddCallToolFilter(next => async (request, ct) =>
+        {
+            string tool = request.Params.Name;
+            string? wrong = ToolCheck.Check(tool, request.Params.Arguments, out var given);
+            if ((Bridge.NoHome() ?? wrong) is { } line) return Bridge.Error(line, ToolCheck.WantsJson(given));
+            request.Params.Arguments = given;
+            try { return await next(request, ct); }
+            catch (Exception e) when (e is not (OperationCanceledException or ModelContextProtocol.McpException))
+            {
+                // The library would answer "An error occurred invoking 'beth_...'." and nothing else
+                Console.Error.WriteLine($"[bethagent-mcp] {tool}: {e}");
+                return Bridge.Error($"Error: {tool} stopped: {e.Message.Split('\n')[0].TrimEnd('.', '\r')}. Fix: ask again; beth_status shows whether the service is well.", ToolCheck.WantsJson(given));
+            }
+        }));
         try
         {
             await builder.Build().RunAsync();
@@ -52,9 +68,10 @@ public static class Program
     static string FindHome(string[] args)
     {
         int i = Array.FindIndex(args, a => a.Equals("--home", StringComparison.OrdinalIgnoreCase));
-        if (i >= 0 && i + 1 < args.Length && Directory.Exists(args[i + 1])) return Path.GetFullPath(args[i + 1]);
+        // (one that isn't there too: every answer names it then, Bridge.NoHome, and no other is used)
+        if (i >= 0 && i + 1 < args.Length) { Bridge.HomeFrom = "--home"; return Path.GetFullPath(args[i + 1]); }
         string? env = Environment.GetEnvironmentVariable("BETHAGENT_HOME");
-        if (!string.IsNullOrWhiteSpace(env) && Directory.Exists(env)) return Path.GetFullPath(env);
+        if (!string.IsNullOrWhiteSpace(env)) { Bridge.HomeFrom = "BETHAGENT_HOME"; return Path.GetFullPath(env); }
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir != null)
         {

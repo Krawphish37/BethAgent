@@ -85,6 +85,34 @@ public static class CardDefaults
     /// <summary>Top-level Mutagen names. A type shows those it has that are always there (not "may be absent").</summary>
     public static readonly string[] LookedFor = { "ObjectBounds", "Value", "BaseValue", "Weight", "BaseWeight", "AttackDamage", "Damage", "ArmorRating" };
 
+    static readonly string[] OfConditions = { "CompareOperator", "ComparisonValue" };
+
+    /// <summary>Gives every condition of a card its comparison and its value where they are the default (EqualTo, 0), which the JSON
+    /// leaves out: "GetPlayerInSEWorld" and nothing else read as "must be so" where it must be 0 (GAPS S279).</summary>
+    public static void AddToConditions(RecordSchema schema, List<CardField> fields)
+    {
+        foreach (var f in fields)
+        {
+            if (f.Children == null) continue;
+            AddToConditions(schema, f.Children);
+            if (f.Object is not ("Condition" or "ConditionFloat" or "ConditionGlobal")) continue;
+            var props = schema.Props(f.Object).ToList();
+            foreach (string name in OfConditions)
+            {
+                if (f.Children.Any(c => c.Name == name) || name == "ComparisonValue" && f.Children.Any(c => c.Name == "ComparisonGlobal")) continue;
+                int own = props.FindIndex(p => p.Name == name);
+                if (own < 0 || props[own].Main.Nullable || FieldLookup.DefaultOf(schema, props[own].Main) is not ({ } json, var text)) continue;
+                var before = props.Take(own).Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+                var main = props[own].Main;
+                f.Children.Insert(f.Children.FindLastIndex(c => before.Contains(c.Name)) + 1, new CardField
+                {
+                    Name = name, Readable = string.IsNullOrWhiteSpace(main.Readable) ? CardBuilder.Spaced(name) : main.Readable!.Trim(), Signature = main.Subrecord ?? "CTDA", Kind = main.Kind,
+                    Json = json, Text = text ?? (json is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var s) ? s : json.ToJsonString()), Unit = main.Unit, IsDefault = true, Up = f,
+                });
+            }
+        }
+    }
+
     /// <summary>Adds a line for each looked-for field the card lacks, in the schema's order, marked as the default.</summary>
     public static void Add(RecordSchema schema, string type, Card card)
     {
@@ -337,7 +365,12 @@ public sealed class Card
 }
 
 /// <summary>Where a field sits in the file, carried down the walk the way the schema's own expansion carries it.</summary>
-readonly record struct FileContext(string? Subrecord, string? Map, int? Base, string? Generic);
+/// <param name="EntryBase">For an entry of a list that sits inside one subrecord with the others: where the entry begins
+/// in it. 0 for anything else.</param>
+/// <param name="ListBytes">Inside such an entry: the bytes the list's entries take together (-1: they have no one size).
+/// Only a subrecord of just that length is the list and nothing else, so that the entries' places are known (a surface
+/// block's UnknownItems stand after three texts and a count, 2990F9:Starfield.esm).</param>
+readonly record struct FileContext(string? Subrecord, string? Map, int? Base, string? Generic, int EntryBase = 0, int? ListBytes = null);
 
 /// <summary>Walks a record's JSON beside the schema.</summary>
 public sealed class CardBuilder
@@ -411,7 +444,7 @@ public sealed class CardBuilder
         string? sub = SchemaModel.MapSig(map, raw);
         int? abs = f.Offset == null ? null : f.OffsetRel ? ctx.Base + f.Offset : f.Offset;
         string? gen = f.GenericArg == "T" ? ctx.Generic : f.GenericArg;
-        return (sub, abs, new FileContext(sub, map, f.StartsSubrecord ? 0 : abs, gen), f.Enum == "T" ? ctx.Generic : f.Enum);
+        return (sub, abs, new FileContext(sub, map, f.StartsSubrecord ? ctx.EntryBase : abs, gen, 0, ctx.ListBytes), f.Enum == "T" ? ctx.Generic : f.Enum);
     }
 
     string Readable(string name, string plain, FieldDef? def)
@@ -435,7 +468,7 @@ public sealed class CardBuilder
         CardField Value(string k, string text, string? bytes = null, IReadOnlyList<string>? languages = null, string? note = null) => new()
         {
             Name = name, Readable = readable, Signature = sub, Kind = k, Json = value, Text = text,
-            Unknown = unknown, Bytes = unknown ? bytes ?? SliceOrEncode(def!, sub, abs, value) : bytes, Evidence = evidence, Unit = def?.Unit,
+            Unknown = unknown, Bytes = unknown ? bytes ?? SliceOrEncode(def!, sub, abs, value, ctx.ListBytes) : bytes, Evidence = evidence, Unit = def?.Unit,
             Languages = languages, InSchema = def != null || structural || isItem, Note = note,
         };
         CardField Parent(string k, List<CardField> children, string? variant = null, string? obj = null)
@@ -490,6 +523,10 @@ public sealed class CardBuilder
                 var itemProp = itemDef == null ? null : new SchemaProp { Name = name, Main = itemDef };
                 string itemPlain = itemDef == null || def == null ? Plain(plain + "[*]", "") : PlainOf(plain, def, itemDef);
                 var items = new List<CardField>(a.Count);
+                // Entries side by side in the list's own subrecord (a location's ACPR): each begins its size after the one
+                // before. Without this every entry took the first one's place, and an unknown field's bytes with it (S66)
+                bool shared = itemDef != null && def is { Kind: "List" or "Array", Subrecord: { } own } && itemDef.Subrecord == own;
+                int? entrySize = !shared ? null : itemDef!.Size ?? (itemDef.RefObject is { } io && _schema.Model.Objects.TryGetValue(io, out var eo) ? eo.FixedSize : null);
                 int[]? read = ListItems != null && ListItems.TryGetValue(plain, out var r) && r.Length == a.Count ? r : null;
                 for (int i = 0; i < a.Count; i++)
                 {
@@ -509,7 +546,7 @@ public sealed class CardBuilder
                     }
                     // A grid is a list of rows: each row is the same field again, and its items are the grid's items
                     else if (a[i] is JsonArray && def is { Kind: "Array2D" } && itemDef != null) items.Add(Field(def, prop, index, a[i], plain, ctx));
-                    else items.Add(Field(itemDef, itemProp, index, a[i], itemPlain, itemDef == null ? childCtx : ctx));
+                    else items.Add(Field(itemDef, itemProp, index, a[i], itemPlain, itemDef == null ? childCtx : shared ? ctx with { EntryBase = i * (entrySize ?? 0), ListBytes = entrySize is int es ? a.Count * es : -1 } : ctx));
                 }
                 return Parent(def == null ? "List" : kind, items);
             }
@@ -519,6 +556,8 @@ public sealed class CardBuilder
                 if (el.ValueKind == JsonValueKind.String)
                 {
                     string s = el.GetString()!;
+                    // A link the record has no subrecord for (GAPS S277): the serializer writes ""
+                    if (kind == "FormLink" && s.Length == 0) return Value(kind, "", "(none: the record has no such subrecord)");
                     if (kind is "FormLink" or "FormKey" || RecordSplit.IsFormKey(s) || (s == "Null" && kind == "FormLinkOrIndex"))
                         return Value(def == null ? "FormLink" : kind, kind == "FormKey" ? s : _label(s));
                     // A byte field with no bytes: the serializer writes "0x" (1.38.6-fixes.2 on; "[]" before). The card
@@ -622,10 +661,15 @@ public sealed class CardBuilder
     /// An unknown field's bytes. The file's own bytes wherever they can be told: the field's slice when the schema
     /// knows its offset and size and the record has that subrecord once; the whole subrecord when the field is all
     /// of it; for a text, the subrecord that holds that text. Otherwise the value written out the way the file
-    /// stores its kind.
+    /// stores its kind. File bytes are shown only when they are this value's: a field inside a list, or after a part
+    /// that is present by its flags, doesn't stand at the schema's place (GAPS S279).
     /// </summary>
-    string? SliceOrEncode(FieldDef def, string? sub, int? abs, JsonNode? value)
+    string? SliceOrEncode(FieldDef def, string? sub, int? abs, JsonNode? value, int? listBytes = null)
     {
+        string? written = Encode(def.Kind, def.Size, value);
+        // The value's own bytes: a byte array's, or its kind's (a bool's byte may be any but 0)
+        string? own = written ?? (def.Kind == "ByteArray" && value is JsonValue av && av.TryGetValue<string>(out var hex) && hex.StartsWith("0x", StringComparison.Ordinal) ? SpacedHex(hex.AsSpan(2)) : null);
+        bool Fits(string bytes) => own == null || bytes == own || def.Kind == "Bool" && bytes.Length == own.Length && (bytes.Replace("0", "").Trim().Length > 0) == own.Contains('1');
         if (sub != null)
         {
             if (!_rawAsked) { _rawAsked = true; _rawRecord = _raw?.Invoke(); }
@@ -639,23 +683,36 @@ public sealed class CardBuilder
                         (_bySignature.TryGetValue(s.Signature, out var l) ? l : _bySignature[s.Signature] = new List<RawSubrecord>()).Add(s);
                 }
                 var hits = _bySignature.TryGetValue(sub, out var found) ? found : NoSubrecords;
-                if (hits.Count == 1 && !def.InList)
+                if (hits.Count == 1 && !def.InList && (listBytes == null || listBytes == hits[0].Length))
                 {
                     if (abs != null && def.Size is int size && size > 0 && abs.Value + size <= hits[0].Length)
-                        return RawRecord.Hex(_rawRecord.Content(hits[0]).Slice(abs.Value, size));
-                    if (def.Offset == null && def.Subrecord == sub)
-                        return RawRecord.Hex(_rawRecord.Content(hits[0]));
+                    {
+                        string slice = RawRecord.Hex(_rawRecord.Content(hits[0]).Slice(abs.Value, size));
+                        if (Fits(slice)) return slice;
+                    }
+                    else if (def.Offset == null && def.Subrecord == sub && def.Kind != "String")
+                    {
+                        string all = RawRecord.Hex(_rawRecord.Content(hits[0]));
+                        if (Fits(all)) return all;
+                    }
                 }
                 if (def.Kind == "String" && hits.Count <= 256 && value is JsonValue sv && sv.TryGetValue<string>(out var text))
                 {
                     // Several subrecords of this kind (one per list item): the one that holds this text
-                    var utf8 = Encoding.UTF8.GetBytes(text); var latin = Encoding.Latin1.GetBytes(text);
+                    var forms = TextEncodings.Forms(text, def.Translated).ToList();
                     foreach (var h in hits)
                     {
                         var content = _rawRecord.Content(h);
                         var body = content.Length > 0 && content[^1] == 0 ? content[..^1] : content;
-                        if (body.SequenceEqual(utf8) || body.SequenceEqual(latin)) return RawRecord.Hex(content);
+                        foreach (var form in forms) if (body.SequenceEqual(form)) return RawRecord.Hex(content);
                     }
+                    // One among other values of the subrecord: its letters, with the closing zero only where one follows
+                    if (hits.Count == 1 && text.Length > 0)
+                        foreach (var form in forms)
+                        {
+                            var content = _rawRecord.Content(hits[0]); int at = content.IndexOf(form);
+                            if (at >= 0) return RawRecord.Hex(content.Slice(at, form.Length + (at + form.Length < content.Length && content[at + form.Length] == 0 && (at < 4 || BinaryPrimitives.ReadUInt32LittleEndian(content[(at - 4)..]) != form.Length) ? 1 : 0)));
+                        }
                 }
             }
         }
@@ -665,7 +722,7 @@ public sealed class CardBuilder
             BinaryPrimitives.WriteUInt32LittleEndian(b, id);
             return RawRecord.Hex(b);
         }
-        return Encode(def.Kind, def.Size, value);
+        return own;
     }
 
     /// <summary>A value as little-endian bytes of its kind, or null when the kind has no one fixed form.</summary>
@@ -689,6 +746,7 @@ public sealed class CardBuilder
                 case "Float" when el.ValueKind == JsonValueKind.Number: BinaryPrimitives.WriteSingleLittleEndian(b, el.GetSingle()); return RawRecord.Hex(b[..4]);
                 case "Double" when el.ValueKind == JsonValueKind.Number: BinaryPrimitives.WriteDoubleLittleEndian(b, el.GetDouble()); return RawRecord.Hex(b[..8]);
                 case "Half" when FieldLookup.TryReadHalf(el, out Half h): BinaryPrimitives.WriteHalfLittleEndian(b, h); return RawRecord.Hex(b[..2]);
+                case "Guid" when el.ValueKind == JsonValueKind.String && Guid.TryParse(el.GetString(), out var guid): return RawRecord.Hex(guid.ToByteArray());
                 case "String" when el.ValueKind == JsonValueKind.String:
                     // A text as the file stores it: its bytes and a closing zero
                     return RawRecord.Hex(Encoding.UTF8.GetBytes(el.GetString()! + (char)0));
@@ -697,6 +755,13 @@ public sealed class CardBuilder
                     var parts = el.GetString()!.Split(',');
                     var all = new byte[parts.Length * 4];
                     for (int i = 0; i < parts.Length; i++) BinaryPrimitives.WriteSingleLittleEndian(all.AsSpan(i * 4), float.Parse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture));
+                    return RawRecord.Hex(all);
+                }
+                case "P2Int16" or "P3Int16" when el.ValueKind == JsonValueKind.String:
+                {
+                    var parts = el.GetString()!.Split(',');
+                    var all = new byte[parts.Length * 2];
+                    for (int i = 0; i < parts.Length; i++) BinaryPrimitives.WriteInt16LittleEndian(all.AsSpan(i * 2), short.Parse(parts[i], NumberStyles.Integer, CultureInfo.InvariantCulture));
                     return RawRecord.Hex(all);
                 }
                 case "Bool" when el.ValueKind is JsonValueKind.True or JsonValueKind.False:
@@ -723,6 +788,12 @@ public sealed class TextCensus
     public int Missing { get; private set; }
     /// <summary>The languages those texts do have.</summary>
     public SortedSet<string> Held { get; } = new(StringComparer.Ordinal);
+    /// <summary>Texts whose ID gave no text in any language, and the first such ID.</summary>
+    public int NoText { get; private set; }
+    public uint? FirstId { get; private set; }
+    /// <summary>The string ID (not 0) of a text that has no text in any language; null for any other.</summary>
+    public static uint? HasNoText(JsonObject o) =>
+        SerializerNotes.StringId(o) is { Key: not 0 } id && (o["Values"] is not JsonArray { Count: > 0 } && o["Value"] is not JsonValue) ? id.Key : null;
     /// <summary>Texts given from the plugin's own strings tables, by the ID in their tag (GAPS S190).</summary>
     public int FromTables { get; private set; }
 
@@ -736,7 +807,9 @@ public sealed class TextCensus
         switch (node)
         {
             case JsonObject o when IsText(o):
-                if (o["Values"] is JsonArray values)
+                // (an ID with no text in any language: no strings file, a broken one, or none that holds it, GAPS S279)
+                if (HasNoText(o) is { } id) { NoText++; FirstId ??= id; }
+                else if (o["Values"] is JsonArray values)
                 {
                     var have = values.OfType<JsonObject>().Select(v => v["Language"]?.GetValue<string>() ?? "").ToList();
                     if (have.Count > 0 && !have.Contains(language, StringComparer.OrdinalIgnoreCase))
@@ -749,11 +822,13 @@ public sealed class TextCensus
                 // table's text is given, TagTexts.cs)
                 else if (!language.Equals("English", StringComparison.OrdinalIgnoreCase) && o["Tables"] is JsonObject tables && tables.Any(t => t.Key.Equals(language, StringComparison.OrdinalIgnoreCase)))
                     FromTables++;
-                else if (o["Value"] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0
-                         && o["TargetLanguage"]?.GetValue<string>() is { } stored && !stored.Equals(language, StringComparison.OrdinalIgnoreCase))
+                else if (o["Value"] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 && SerializerNotes.StringId(o) == null
+                         && !language.Equals("English", StringComparison.OrdinalIgnoreCase))
                 {
+                    // (a stored text names the language it was read in, from 0.55.0-rebuild.3; until then always English. The
+                    // plugin has the one text, whatever language is asked)
                     OneLanguage++;
-                    Stored.Add(stored);
+                    Stored.Add("one language");
                 }
                 break;
             case JsonObject o:

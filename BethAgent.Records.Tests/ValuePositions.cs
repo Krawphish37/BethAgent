@@ -95,6 +95,13 @@ static partial class ValuePositions
                             continue;
                         }
                         if (!byPath.ContainsKey(path) && HandReadThere(path, w.Sub, w.At, w.End)) { Interlocked.Increment(ref handRead); continue; }
+                        // A condition's string parameter (CIS1, CIS2): the walk names it by the function's FirstParameter or
+                        // SecondParameter, Mutagen notes it as the condition's own StringParameter1 or 2 (rebuild.2), the same bytes
+                        if (!byPath.ContainsKey(path) && raw.Subrecords[w.Sub].Signature is "CIS1" or "CIS2"
+                            && (raw.Subrecords[w.Sub].Signature == "CIS1" ? (".FirstParameter", ".StringParameter1") : (".SecondParameter", ".StringParameter2")) is var (own, str)
+                            && path.EndsWith(own, StringComparison.Ordinal)
+                            && byPath.TryGetValue(path[..^own.Length] + str, out var sp) && sp.Any(v => v.SubrecordIndex == w.Sub && v.Offset == w.At && v.Offset + v.Length == w.End))
+                            continue;
                         if (!byPath.TryGetValue(path, out var at))
                         {
                             var there = pos.Positions.Where(v => v.SubrecordIndex == w.Sub).Select(v => $"{v.Path} {v.Kind} {v.Offset}+{v.Length}").Take(4).ToList();

@@ -27,7 +27,7 @@ namespace BethAgent.Service
     /// <summary>A caller's request to the service.</summary>
     public sealed class Request
     {
-        /// <summary>run | job | cancel | status | stop | ping | more</summary>
+        /// <summary>run | job | cancel | status | config | stop | ping | more</summary>
         public string Op { get; set; } = "run";
         public string[]? Args { get; set; }
         public string? Cwd { get; set; }
@@ -55,6 +55,12 @@ namespace BethAgent.Service
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int HeavyMB { get; set; }
         /// <summary>A name the caller picks for this call, so it can cancel it before it has been told the job number.</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Key { get; set; }
+        /// <summary>
+        /// The caller's own BETHAGENT_ variables, names in capitals (<see cref="Wire.CallerEnv"/>; GAPS S279). The service
+        /// keeps the ones it was started with: it says so in an answer when a call has another Data folder or load order,
+        /// and takes from here only the game to use when the call names none (BETHAGENT_GAME).
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, string>? Env { get; set; }
 
         [JsonIgnore] public bool WantsParts => Structured || Tool != null || PageChars > 0 || Cursor != null;
     }
@@ -88,6 +94,9 @@ namespace BethAgent.Service
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public FailInfo? Failure { get; set; }
         /// <summary>Set when a heavy command wasn't run: the caller didn't allow it, or memory was short.</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public HeavyInfo? Heavy { get; set; }
+        /// <summary>Set when this page begins inside a table: that table's header line, which was on an earlier page. The
+        /// text stays as it was cut; the JSON form needs it to give the rows their columns (GAPS S279).</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? TableHead { get; set; }
     }
 
     public sealed class MoreInfo
@@ -271,6 +280,26 @@ namespace BethAgent.Service
         /// <summary>A short name for one call, for Request.Key.</summary>
         public static string NewKey() => Guid.NewGuid().ToString("N")[..16];
 
+        /// <summary>This program's own BETHAGENT_ variables, for <see cref="Request.Env"/>; null when it has none.</summary>
+        public static Dictionary<string, string>? CallerEnv()
+        {
+            var env = new Dictionary<string, string>();
+            foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables())
+                if (e.Key is string name && name.StartsWith("BETHAGENT_", StringComparison.OrdinalIgnoreCase) && e.Value is string { Length: > 0 } value) env[name.ToUpperInvariant()] = value;
+            return env.Count > 0 ? env : null;
+        }
+
+        /// <summary>An error line ("Error: ... Fix: ...") in its parts. A line with no fix in it has none.</summary>
+        public static FailInfo ParseFailure(string line)
+        {
+            line = line.Trim();
+            int f = line.IndexOf(" Fix: ", StringComparison.Ordinal);
+            return new FailInfo { Message = line, Fix = f >= 0 ? line[(f + 6)..].Trim() : null };
+        }
+
+        /// <summary>A reply that is an error of the caller's side (the agent server, the command line), in the parts every other one has.</summary>
+        public static Reply Failed(string line) => new() { Done = true, Code = 2, Answer = line.TrimEnd() + "\n", Failure = ParseFailure(line) };
+
         /// <summary>
         /// A structured reply as the text of the output contract (design\agent-first\ARCHITECTURE.md section 7): the answer,
         /// then [more], [notes], [source] and [cost] lines for the parts that are set.
@@ -283,7 +312,9 @@ namespace BethAgent.Service
                 sb.Append(r.Failure.Message).Append('\n');
             if (r.More is { } m)
             {
-                string range = m.From <= 1 ? $"{m.Shown:N0} of {m.Total:N0} {m.Unit} shown" : $"{m.Unit} {m.From:N0} to {m.From + m.Shown - 1:N0} of {m.Total:N0} shown";
+                // A last page whose tool gave no count says where it began, never "rows 125 to 124 of 124" (GAPS S279)
+                string range = m.From <= 1 ? $"{m.Shown:N0} of {m.Total:N0} {m.Unit} shown" : Uncounted(m) ? $"{m.Unit} from {m.From:N0} on shown"
+                    : $"{m.Unit} {m.From:N0} to {m.From + m.Shown - 1:N0} of {m.Total:N0} shown";
                 sb.Append("[more] ").Append(range).Append(m.Cursor != null ? $". Next: cursor \"{m.Cursor}\".\n" : ". That is the end.\n");
             }
             foreach (var n in r.Notes ?? Array.Empty<string>()) sb.Append("[notes] ").Append(n).Append('\n');
@@ -309,12 +340,16 @@ namespace BethAgent.Service
             return sb.ToString();
         }
 
+        /// <summary>A page after the first with no rows counted on it: the tool didn't say how many it shows.</summary>
+        static bool Uncounted(MoreInfo m) => m.From > 1 && m.Shown <= 0;
+
         static readonly JsonSerializerOptions Relaxed = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
         /// <summary>
         /// A structured reply as one JSON object (format "json", command line --json): the same parts as fields.
         /// "answer" is the answer's text. When that text holds a Markdown table, "table" has its columns and rows as
-        /// lists (cells as text). When the tool itself answered with a JSON object (beth_query, beth_saved, beth_compare
+        /// lists (cells as text); with more than one, "table" is the first and "tables" has every one, each with the line
+        /// over it as its title (GAPS S279). When the tool itself answered with a JSON object (beth_query, beth_saved, beth_compare
         /// and the reports, asked for json), that object is "data" and there is no "answer".
         /// </summary>
         public static string RenderJson(Reply r)
@@ -329,12 +364,19 @@ namespace BethAgent.Service
             else
             {
                 o["answer"] = text;
-                if (TableOf(text) is { } table) o["table"] = table;
+                var tables = TablesOf(text, r.TableHead);
+                if (tables.Count > 0)
+                {
+                    var first = tables[0].DeepClone().AsObject();
+                    first.Remove("title");
+                    o["table"] = first;
+                    if (tables.Count > 1) o["tables"] = new System.Text.Json.Nodes.JsonArray(tables.ToArray<System.Text.Json.Nodes.JsonNode?>());
+                }
             }
             if (r.Failure != null) o["error"] = new System.Text.Json.Nodes.JsonObject { ["message"] = r.Failure.Message, ["fix"] = r.Failure.Fix };
-            else if (r.Error != null) o["error"] = new System.Text.Json.Nodes.JsonObject { ["message"] = r.Error };
+            else if (r.Error != null && ParseFailure(r.Error) is var e) o["error"] = new System.Text.Json.Nodes.JsonObject { ["message"] = e.Message, ["fix"] = e.Fix };
             if (r.Heavy != null) o["heavy"] = new System.Text.Json.Nodes.JsonObject { ["estimateMB"] = r.Heavy.EstimateMB, ["what"] = r.Heavy.What, ["reason"] = r.Heavy.Reason, ["availableMB"] = r.Heavy.AvailableMB, ["saveIndex"] = r.Heavy.SaveIndex?.ToJson() };
-            if (r.More is { } m) o["more"] = new System.Text.Json.Nodes.JsonObject { ["from"] = m.From, ["shown"] = m.Shown, ["total"] = m.Total, ["unit"] = m.Unit, ["cursor"] = m.Cursor };
+            if (r.More is { } m) o["more"] = new System.Text.Json.Nodes.JsonObject { ["from"] = m.From, ["shown"] = Uncounted(m) ? null : (System.Text.Json.Nodes.JsonNode?)m.Shown, ["total"] = Uncounted(m) ? null : (System.Text.Json.Nodes.JsonNode?)m.Total, ["unit"] = m.Unit, ["cursor"] = m.Cursor };
             o["notes"] = new System.Text.Json.Nodes.JsonArray((r.Notes ?? Array.Empty<string>()).Select(n => (System.Text.Json.Nodes.JsonNode?)n).ToArray());
             o["source"] = new System.Text.Json.Nodes.JsonArray((r.Source ?? Array.Empty<SourceInfo>()).Select(x => (System.Text.Json.Nodes.JsonNode?)(x.Text != null && x.Bytes == 0 && x.Key.Length == 0
                 ? new System.Text.Json.Nodes.JsonObject { ["text"] = x.Text }
@@ -342,24 +384,48 @@ namespace BethAgent.Service
             if (r.Cost is { } c)
                 o["cost"] = new System.Text.Json.Nodes.JsonObject { ["ms"] = c.Ms, ["queuedMs"] = c.QueuedMs, ["memMB"] = c.MemMB, ["read"] = new System.Text.Json.Nodes.JsonArray((c.Read ?? Array.Empty<string>()).Select(x => (System.Text.Json.Nodes.JsonNode?)x).ToArray()) };
             if (r.Job != null) o["job"] = r.Job;
+            if (!r.Done && r.State != null) o["state"] = r.State; // still working: beth_job collects it
             o["exitCode"] = r.Code;
             return o.ToJsonString(Relaxed) + "\n";
         }
 
-        /// <summary>The first Markdown table of a text (a header line, a |---| line, rows) as columns and rows. Null when it has none.</summary>
-        static System.Text.Json.Nodes.JsonObject? TableOf(string text)
+        /// <summary>
+        /// Every Markdown table of a text (a header line, a |---| line, rows), in order, as columns and rows, with the line
+        /// over it as its title. <paramref name="open"/>: the header of the table the text begins inside of
+        /// (<see cref="Reply.TableHead"/>), whose rows then come first.
+        /// </summary>
+        static List<System.Text.Json.Nodes.JsonObject> TablesOf(string text, string? open)
         {
+            var found = new List<System.Text.Json.Nodes.JsonObject>();
             var lines = text.Split('\n');
-            for (int i = 0; i + 1 < lines.Length; i++)
+            int at = 0;
+            if (open != null) at = Take(open, IsRule(lines[0].Trim()) ? 1 : 0, null);
+            for (; at + 1 < lines.Length; at++)
             {
-                string head = lines[i].Trim(), rule = lines[i + 1].Trim();
-                if (head.Length < 2 || head[0] != '|' || rule.Length < 3 || rule[0] != '|' || rule.IndexOf('-') < 0 || rule.AsSpan().IndexOfAnyExcept("|-: ") >= 0) continue;
-                var rows = new System.Text.Json.Nodes.JsonArray();
-                for (int j = i + 2; j < lines.Length && lines[j].TrimStart().StartsWith('|'); j++)
-                    rows.Add(new System.Text.Json.Nodes.JsonArray(Cells(lines[j]).Select(c => (System.Text.Json.Nodes.JsonNode?)c).ToArray()));
-                return new System.Text.Json.Nodes.JsonObject { ["columns"] = new System.Text.Json.Nodes.JsonArray(Cells(head).Select(c => (System.Text.Json.Nodes.JsonNode?)c).ToArray()), ["rows"] = rows };
+                string head = lines[at].Trim();
+                if (head.Length < 2 || head[0] != '|' || !IsRule(lines[at + 1].Trim())) continue;
+                int over = at - 1;
+                while (over >= 0 && lines[over].Trim().Length == 0) over--;
+                string? title = over >= 0 && lines[over].TrimStart()[0] != '|' ? lines[over].Trim() : null;
+                at = Take(head, at + 2, title) - 1;
             }
-            return null;
+            return found;
+
+            // The rows from a line on, as a table with this header. Returns the line after the last of them
+            int Take(string head, int row, string? title)
+            {
+                var rows = new System.Text.Json.Nodes.JsonArray();
+                for (; row < lines.Length && lines[row].TrimStart().StartsWith('|'); row++)
+                    rows.Add(new System.Text.Json.Nodes.JsonArray(Cells(lines[row]).Select(c => (System.Text.Json.Nodes.JsonNode?)c).ToArray()));
+                var table = new System.Text.Json.Nodes.JsonObject();
+                if (title != null) table["title"] = title;
+                table["columns"] = new System.Text.Json.Nodes.JsonArray(Cells(head).Select(c => (System.Text.Json.Nodes.JsonNode?)c).ToArray());
+                table["rows"] = rows;
+                found.Add(table);
+                return row;
+            }
+
+            static bool IsRule(string rule) => rule.Length >= 3 && rule[0] == '|' && rule.IndexOf('-') >= 0 && rule.AsSpan().IndexOfAnyExcept("|-: ") < 0;
 
             static List<string> Cells(string line)
             {

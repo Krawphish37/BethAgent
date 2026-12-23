@@ -295,8 +295,8 @@
        then the object templates. -->
   <!-- WRLD (Records/Major Records/Worldspace.cs): ONAM, NAM0 and NAM9 are read by hand so that a partial form (record
        flag 0x4000) can be without them (AmericaRising2.esm, WRLD 00003C and 000F94: no ONAM; mfc2026_endalz_archive.esm,
-       WRLD 00003C: only its EDID). ONAM: the world map's offset scale, and from 16 bytes on the cell offset
-       (FillBinaryWorldMapOffsetScaleCustom). NAM0 and NAM9: the object bounds, two floats each, kept as the stored
+       WRLD 00003C: only its EDID). ONAM: the world map's offset scale and the cell offset, 16 bytes (Mutagen refuses any
+       other length: WorldspaceStoredBounds.Exact). NAM0 and NAM9: the object bounds, two floats each, kept as the stored
        number / 4096 (FillBinaryObjectBoundsMinCustom, FillBinaryObjectBoundsMaxCustom). P2F32: two floats, a P2Float;
        encoding="div:N" on a float: the stored number over N. -->
   <Record sig="WRLD" object="Worldspace">
@@ -372,18 +372,25 @@
     </Sub>
   </Record>
   <!-- RACE: 32 NAME subrecords name the biped slots in order (Records/Major Records/Race.cs,
-       FillBinaryBipedObjectsDictionary). The RBPC after them (one condition actor value per slot) isn't laid out: below
-       form version 78 Mutagen reads each as an index into the plugin's records (GetNthFormKey), which the language can't
-       say, and a Versioning would give those records' conditions as null. -->
+       FillBinaryBipedObjectsDictionary). The RBPC after them holds one condition actor value per slot: from form version
+       78 a FormID each (laid out here: GAPS S252, the decompiled 0.55.0-rebuild.2 reader); below it Mutagen reads each as
+       an index into the plugin's records (GetNthFormKey), which the language can't say, so the Switch has no Case for it
+       and the walk reports it unread. -->
   <Record sig="RACE" object="Race">
     <SubRepeat sig="NAME" count="32" field="BipedObjects">
       <ZString field="Name" />
     </SubRepeat>
+    <Sub sig="RBPC" at="cursor" optional="true">
+      <Switch on="#formVersion">
+        <Case value="78..65535"><Repeat count="32" field="BipedObjects"><FormID field="Conditions" /></Repeat></Case>
+      </Switch>
+    </Sub>
   </Record>
   <!-- WTHR clouds (Records/Major Records/Weather.cs): 32 layers spread over RNAM (Y speeds) and QNAM (X speeds), a byte
        each read by ConvertToSpeed ((b - 127) / 127f / 10f); PNAM (colors, eight per layer) and JNAM (alphas, eight floats
-       per layer) hold as many layers as they have bytes for (FillBinaryCloudColors, FillBinaryCloudAlphas: up to 32, 16
-       below form version 110; keeps="32": a layer they don't reach has no colors and no alphas); NAM1 the disabled-layer bits (FillBinaryDisabledCloudLayers: Enabled is the bit cleared).
+       per layer), four of each up to form version 109 (WeatherBinaryCreateTranslation.HasFourTimes: 0.55.0-rebuild.4),
+       hold as many layers as they have bytes for (FillBinaryCloudColors, FillBinaryCloudAlphas: up to 32; keeps="32": a
+       layer they don't reach has no colors and no alphas); NAM1 the disabled-layer bits (FillBinaryDisabledCloudLayers: Enabled is the bit cleared).
        DALC holds the ambient colors (AmbientColors' generated reader), up to eight in a row (sunrise .. late sunset;
        GetBinaryDirectionalAmbientLightingColors: where the next subrecord isn't a DALC the set is a default one, as in
        the 4 weathers of Fallout4.esm that have four), each six directional colors, the specular color and the scale. -->
@@ -394,7 +401,10 @@
       <Repeat count="end" field="Clouds" prefix="true" keeps="32">
         <Object field="Colors">
           <Color field="Sunrise" /><Color field="Day" /><Color field="Sunset" /><Color field="Night" />
-          <Color field="EarlySunrise" /><Color field="LateSunrise" /><Color field="EarlySunset" /><Color field="LateSunset" />
+          <Switch on="#formVersion">
+            <Case value="0..109"><Const field="Versioning" value="0" /></Case>
+            <Case value="110..65535"><Color field="EarlySunrise" /><Color field="LateSunrise" /><Color field="EarlySunset" /><Color field="LateSunset" /></Case>
+          </Switch>
         </Object>
       </Repeat>
     </Sub>
@@ -402,7 +412,10 @@
       <Repeat count="end" field="Clouds" prefix="true" keeps="32">
         <Object field="Alphas">
           <F32 field="Sunrise" /><F32 field="Day" /><F32 field="Sunset" /><F32 field="Night" />
-          <F32 field="EarlySunrise" /><F32 field="LateSunrise" /><F32 field="EarlySunset" /><F32 field="LateSunset" />
+          <Switch on="#formVersion">
+            <Case value="0..109" />
+            <Case value="110..65535"><F32 field="EarlySunrise" /><F32 field="LateSunrise" /><F32 field="EarlySunset" /><F32 field="LateSunset" /></Case>
+          </Switch>
         </Object>
       </Repeat>
     </Sub>
@@ -757,5 +770,316 @@
         </Switch>
       </Sub>
     </Segments>
+  </Record>
+  <!-- CELL XCRI (BethAgent's own, from the decompiled 0.55.0-rebuild.2 CellBinaryCreateTranslation
+       .FillBinaryCombinedMeshLogicCustom, GAPS S252): a uint32 count of combined meshes, a uint32 count of uint32s in the
+       references (two to each, so it must be even, else Mutagen refuses the record), the meshes (uint32s), then the
+       references (the placed object and its combined mesh). -->
+  <Record sig="CELL" object="Cell">
+    <Sub sig="XCRI">
+      <U32 name="meshes" />
+      <U32 name="referenceWords" />
+      <Repeat count="$meshes" field="CombinedMeshes"><U32 field="." /></Repeat>
+      <Repeat count="$referenceWords/2" field="CombinedMeshReferences">
+        <FormID field="Reference" />
+        <U32 field="CombinedMesh" />
+      </Repeat>
+    </Sub>
+  </Record>
+  <!-- NAVI NVMI (BethAgent's own, from the decompiled 0.55.0-rebuild.2 NavigationMapInfoBinaryCreateTranslation and
+       NavigationMeshInfoMap.xml, GAPS S252): the navigation mesh, Unknown, the point, UnknownFloat; three lists, each a
+       uint32 count and its items (MergedTo and PreferredMerges, FormIDs; LinkedDoors, an int32 and the door); then, when
+       bytes are left: the island (FillBinaryIslandCustom: a byte, and when it isn't 0 the island's min and max, a uint32
+       count and its triangles, a uint32 count and its vertices), Unknown2, and the parent (FillBinaryParentCustom): a
+       FormID; when it is null, a NavigationMapInfoCellParent, the cell in the next 4 bytes; else a
+       NavigationMapInfoWorldspaceParent, that FormID the worldspace, then its grid coordinates. -->
+  <Record sig="NAVI" object="NavigationMeshInfoMap">
+    <SubRepeat sig="NVMI" field="MapInfos">
+      <FormID field="NavigationMesh" />
+      <I32 field="Unknown" />
+      <P3F32 field="Point" />
+      <F32 field="UnknownFloat" />
+      <U32 name="mergedTo" />
+      <Repeat count="$mergedTo" field="MergedTo"><FormID field="." /></Repeat>
+      <U32 name="preferredMerges" />
+      <Repeat count="$preferredMerges" field="PreferredMerges"><FormID field="." /></Repeat>
+      <U32 name="linkedDoors" />
+      <Repeat count="$linkedDoors" field="LinkedDoors">
+        <I32 field="Unknown" />
+        <FormID field="Door" />
+      </Repeat>
+      <IfMore>
+        <U8 name="island" />
+        <Switch on="island">
+          <Case value="0"><Null field="Island" /></Case>
+          <Default>
+            <Object field="Island">
+              <P3F32 field="Min" />
+              <P3F32 field="Max" />
+              <U32 name="triangles" />
+              <Repeat count="$triangles" field="Triangles"><P3I16 field="." /></Repeat>
+              <U32 name="vertices" />
+              <Repeat count="$vertices" field="Vertices"><P3F32 field="." /></Repeat>
+            </Object>
+          </Default>
+        </Switch>
+        <I32 field="Unknown2" />
+        <Object field="Parent">
+          <Peek offset="0" type="FormID" name="parentWorld" />
+          <Switch on="parentWorld">
+            <Case value="0" type="NavigationMapInfoCellParent">
+              <Bytes length="4" why="the null worldspace that says the parent is a cell" />
+              <FormID field="Cell" />
+            </Case>
+            <Default type="NavigationMapInfoWorldspaceParent">
+              <FormID field="Worldspace" />
+              <Object field="Coord"><I16 field="X" /><I16 field="Y" /></Object>
+            </Default>
+          </Switch>
+        </Object>
+      </IfMore>
+    </SubRepeat>
+  </Record>
+  <!-- QUST aliases (BethAgent's own, from the decompiled 0.55.0-rebuild.2 QuestBinaryCreateTranslation
+       .FillBinaryAliasParseCustom and Quest.xml, GAPS S252): ANAM (NextAliasID) when it comes first; then while the next
+       subrecord is ALST, ALLS, ALCS or ALMI: ALST starts a QuestReferenceAlias and ALLS a QuestLocationAlias (the
+       start's uint32 the ID, the rest read by the alias's generated reader to its ALED), ALCS or ALMI a
+       QuestCollectionAlias (CollectionAlias items, each ALCS and ALMI, read while the next subrecord is one of them: a
+       reference alias written after them, ALST to ALED, is an alias of its own). Any other subrecord ends the list. -->
+  <Record sig="QUST" object="Quest">
+    <Segments start="ALST,ALLS,ALCS,ALMI" end="ALED" runs="ALCS,ALMI" field="Aliases" reader="generated" startName="aliasStart">
+      <Switch on="aliasStart">
+        <Case value="ALST" type="QuestReferenceAlias"><Sub sig="ALST" at="cursor"><U32 field="ID" /></Sub></Case>
+        <Case value="ALLS" type="QuestLocationAlias"><Sub sig="ALLS" at="cursor"><U32 field="ID" /></Sub></Case>
+        <Case value="ALCS,ALMI" type="QuestCollectionAlias" />
+      </Switch>
+    </Segments>
+  </Record>
+  <!-- PACK (BethAgent's own, from the decompiled 0.55.0-rebuild.2 PackageBinaryCreateTranslation, APackageTarget
+       .CreateFromBinary, PackageIdles-, PackageEvent- and PackageBranchBinaryCreateTranslation and Package.xml, GAPS S252);
+       the same form as Skyrim's:
+       - idles (FillBinaryAnimationsCustom): IDLF, then IDLC (a byte count), IDLT (the timer) and IDLA (the idles'
+         FormIDs) in any order, then IDLB;
+       - FillBinaryPackageTemplateCustom: PKCU, 12 bytes: the count of data inputs, the template, the data input version;
+         then FillPackageData: one value block per data input, each ANAM (its kind as text, which picks the class) and its
+         value: CNAM (Bool: a byte, not zero; Float and ObjectList: a float; Int: a uint32), TPIC (kept whole), PTDA (a
+         target: a uint32 picks the class, 0 a specific reference, 1 an object ID, 3 a linked reference, 7 a keyword: a
+         FormID each; 2 an object type, 4 an alias, 5 interrupt data, 6 self, 8 unknown: a number each; then
+         CountOrDistance), PLDT (LocationTargetRadius), PDTO (topics); then UNAM (the input's key), BNAM (its name) and
+         PNAM (its flags) per input: the k-th UNAM's entry takes the k-th block;
+       - FillBinaryXnamMarkerCustom: XNAM (kept whole), then the procedure tree, PackageBranch items each starting at
+         ANAM, read by the generated reader but for PFO2 (FillBinaryFlagsOverrideCustom: the flags override, and when
+         another PFO2 follows at once, FlagsOverrideUnused); then AbsorbPackageData: UNAM, BNAM, PNAM again;
+       - an event (POBA, POEA or POCA, then INAM) holds topics (PackageEventBinaryCreateTranslation.FillBinaryTopicsCustom). -->
+  <Define name="PackageFlagsOverride">
+    <U32 field="SetFlags" />
+    <U32 field="ClearFlags" />
+    <U16 field="SetInterruptFlags" />
+    <U16 field="ClearInterruptFlags" />
+    <U8 field="PreferredSpeed" />
+    <Bytes length="3" field="Unknown" />
+  </Define>
+  <Define name="PackageTarget">
+    <U32 name="targetType" />
+    <Switch on="targetType">
+      <Case value="0" type="PackageTargetSpecificReference"><FormID field="Reference" /></Case>
+      <Case value="1" type="PackageTargetObjectID"><FormID field="Reference" /></Case>
+      <Case value="2" type="PackageTargetObjectType"><I32 field="Type" /></Case>
+      <Case value="3" type="PackageTargetLinkedReference"><FormID field="Keyword" /></Case>
+      <Case value="4" type="PackageTargetAlias"><I32 field="Alias" /></Case>
+      <Case value="5" type="PackageTargetInterruptData"><U32 field="Data" /></Case>
+      <Case value="6" type="PackageTargetSelf"><I32 field="Data" /></Case>
+      <Case value="7" type="PackageTargetKeyword"><FormID field="Keyword" /></Case>
+      <Case value="8" type="PackageTargetUnknown"><I32 field="Data" /></Case>
+    </Switch>
+    <I32 field="CountOrDistance" />
+  </Define>
+  <Record sig="PACK" object="Package">
+    <Object field="IdleAnimations" optional="true">
+      <Sub sig="IDLF"><U8 field="Type" /></Sub>
+      <AnyOrder>
+        <Sub sig="IDLC" optional="true"><U8 name="idleCount" why="the count of idles; Mutagen checks it against IDLA's" /></Sub>
+        <Sub sig="IDLT" optional="true"><F32 field="TimerSetting" /></Sub>
+        <Sub sig="IDLA" optional="true"><Repeat count="end" field="Animations"><FormID field="FormKey" /></Repeat></Sub>
+      </AnyOrder>
+      <Sub sig="IDLB" optional="true" at="cursor"><I32 field="IDLB" /></Sub>
+    </Object>
+    <Sub sig="PKCU">
+      <U32 name="dataCount" why="the count of data inputs; Mutagen counts the UNAM entries instead" />
+      <FormID field="PackageTemplate" />
+      <I32 field="DataInputVersion" />
+    </Sub>
+    <Segments start="ANAM" field="Data" reader="generated" at="cursor" prefix="true">
+      <Sub sig="ANAM">
+        <ZString name="dataType" />
+        <Switch on="dataType">
+          <Case value="Bool" type="PackageDataBool" />
+          <Case value="Int" type="PackageDataInt" />
+          <Case value="Float" type="PackageDataFloat" />
+          <Case value="ObjectList" type="PackageDataObjectList" />
+          <Case value="Location" type="PackageDataLocation" />
+          <Case value="SingleRef" type="PackageDataTarget"><Const field="Type" value="SingleRef" /></Case>
+          <Case value="TargetSelector" type="PackageDataTarget"><Const field="Type" value="Target" /></Case>
+          <Case value="Topic" type="PackageDataTopic" />
+        </Switch>
+      </Sub>
+      <AnyOrder>
+        <Sub sig="CNAM" optional="true">
+          <Switch on="dataType">
+            <Case value="Bool"><U8 field="Data" encoding="bool" /></Case>
+            <Case value="Int"><U32 field="Data" /></Case>
+            <Case value="Float,ObjectList"><F32 field="Data" /></Case>
+          </Switch>
+        </Sub>
+        <Sub sig="TPIC" optional="true"><Bytes field="TPIC" /></Sub>
+        <Sub sig="PTDA" optional="true" field="Target"><Use name="PackageTarget" /></Sub>
+        <Sub sig="PLDT" optional="true" field="Location"><Use name="LocationTargetRadius" /></Sub>
+      </AnyOrder>
+      <Switch on="dataType">
+        <Case value="Topic"><Use name="Topics" /><Sub sig="TPIC" optional="true" at="cursor"><Bytes field="TPIC" /></Sub></Case>
+        <Default />
+      </Switch>
+    </Segments>
+    <Segments start="UNAM" field="Data" key="I8" reader="generated" at="cursor">
+      <Sub sig="UNAM"><I8 name="key" /></Sub>
+      <Sub sig="BNAM" optional="true" at="cursor"><ZString field="Name" /></Sub>
+      <Sub sig="PNAM" optional="true" at="cursor"><I32 field="Flags" /></Sub>
+    </Segments>
+    <Sub sig="XNAM"><Bytes field="XnamMarker" /></Sub>
+    <Segments start="ANAM" field="ProcedureTree" reader="generated" at="cursor">
+      <Generated sigs="CITC,CTDA,CIS1,CIS2,PRCB,PNAM,FNAM,PKC2,PFOR" />
+      <Sub sig="PFO2" optional="true" field="FlagsOverride"><Use name="PackageFlagsOverride" /></Sub>
+      <Sub sig="PFO2" optional="true" at="cursor" field="FlagsOverrideUnused"><Use name="PackageFlagsOverride" /></Sub>
+      <Generated sigs="PFOR" />
+    </Segments>
+    <Segments start="UNAM" field="Data" key="I8" reader="generated" at="cursor">
+      <Sub sig="UNAM"><I8 name="key" /></Sub>
+      <Sub sig="BNAM" optional="true" at="cursor"><ZString field="Name" /></Sub>
+      <Sub sig="PNAM" optional="true" at="cursor"><I32 field="Flags" /></Sub>
+    </Segments>
+    <Object field="OnBegin" optional="true"><Sub sig="POBA" /><Generated sigs="INAM" /><Use name="Topics" /></Object>
+    <Object field="OnEnd" optional="true"><Sub sig="POEA" /><Generated sigs="INAM" /><Use name="Topics" /></Object>
+    <Object field="OnChange" optional="true"><Sub sig="POCA" /><Generated sigs="INAM" /><Use name="Topics" /></Object>
+  </Record>
+  <!-- FSTS (BethAgent's own, from the decompiled 0.55.0-rebuild.2 FootstepSetBinaryCreateTranslation
+       .FillBinaryCountCustom and GetListCounts, GAPS S252; Skyrim's form, with Fallout 4's list names): XCNT holds five
+       counts (it must be 20 bytes), DATA the five lists' FormIDs one list after the other, in the lists' order; a DATA
+       longer than the counts say is passed over to its end. -->
+  <Record sig="FSTS" object="FootstepSet">
+    <Sub sig="XCNT">
+      <U32 name="walk" />
+      <U32 name="run" />
+      <U32 name="sprint" />
+      <U32 name="sneak" />
+      <U32 name="swim" />
+    </Sub>
+    <Sub sig="DATA" at="cursor">
+      <Repeat count="$walk" field="WalkFootsteps"><FormID field="FormKey" /></Repeat>
+      <Repeat count="$run" field="RunFootsteps"><FormID field="FormKey" /></Repeat>
+      <Repeat count="$sprint" field="SprintFootsteps"><FormID field="FormKey" /></Repeat>
+      <Repeat count="$sneak" field="SneakFootsteps"><FormID field="FormKey" /></Repeat>
+      <Repeat count="$swim" field="SwimFootsteps"><FormID field="FormKey" /></Repeat>
+      <IfMore><Bytes why="past the counted FormIDs: Mutagen moves to the subrecord's end" /></IfMore>
+    </Sub>
+  </Record>
+  <!-- PERK effects (BethAgent's own, from the decompiled 0.55.0-rebuild.2 PerkBinaryCreateTranslation.ParseEffect and
+       ReadPayload, GAPS S252; Starfield's form without ranks): each effect runs PRKE .. PRKF. PRKE: the type (0 quest,
+       1 ability, 2 entry point), rank, priority. Then, in any order: DATA by the type (a quest and its stage; an ability;
+       an entry point, its function and the condition tab count), the conditions (PRKC and CTDA, generated), EPFT (the
+       parameter type), EPFD (the parameters, by the function and the parameter type: a float; two floats; an actor value
+       and a float; a leveled item; a spell; a text), EPF2 the button label, EPF3 the flags, EPFB the entry ID. -->
+  <Record sig="PERK" object="Perk">
+    <Segments start="PRKE" end="PRKF" field="Effects">
+      <Sub sig="PRKE">
+        <U8 name="effectType" />
+        <U8 field="Rank" />
+        <U8 field="Priority" />
+      </Sub>
+      <AnyOrder>
+        <Generated sigs="PRKC,CTDA,CIS1,CIS2" />
+        <Sub sig="DATA">
+          <Switch on="effectType">
+            <Case value="0" type="PerkQuestEffect">
+              <FormID field="Quest" />
+              <U16 field="Stage" />
+            </Case>
+            <Case value="1" type="PerkAbilityEffect">
+              <FormID field="Ability" />
+            </Case>
+            <Case value="2">
+              <U8 field="EntryPoint" />
+              <U8 name="function" />
+              <U8 field="PerkConditionTabCount" />
+              <Switch on="function">
+                <Case value="1"><Const field="Modification" value="Set" /></Case>
+                <Case value="2"><Const field="Modification" value="Add" /></Case>
+                <Case value="3"><Const field="Modification" value="Multiply" /></Case>
+                <Case value="4" type="PerkEntryPointAddRangeToValue" />
+                <Case value="5" type="PerkEntryPointModifyActorValue"><Const field="Modification" value="AddAVMult" /></Case>
+                <Case value="12" type="PerkEntryPointModifyActorValue"><Const field="Modification" value="SetToAVMult" /></Case>
+                <Case value="13" type="PerkEntryPointModifyActorValue"><Const field="Modification" value="MultiplyAVMult" /></Case>
+                <Case value="14" type="PerkEntryPointModifyActorValue"><Const field="Modification" value="MultiplyOnePlusAVMult" /></Case>
+                <Case value="6" type="PerkEntryPointAbsoluteValue"><Const field="Negative" value="False" /></Case>
+                <Case value="7" type="PerkEntryPointAbsoluteValue"><Const field="Negative" value="True" /></Case>
+                <Case value="8" type="PerkEntryPointAddLeveledItem" />
+                <Case value="9" type="PerkEntryPointAddActivateChoice" />
+                <Case value="10" type="PerkEntryPointSelectSpell" />
+                <Case value="11" type="PerkEntryPointSelectText" />
+                <Case value="15" type="PerkEntryPointSetText" />
+              </Switch>
+            </Case>
+          </Switch>
+        </Sub>
+        <Sub sig="EPFT" optional="true"><U8 name="parameterType" /></Sub>
+        <Sub sig="EPFD" optional="true">
+          <Switch on="function">
+            <Case value="1,2,3">
+              <Switch on="parameterType">
+                <Case value="1" type="PerkEntryPointModifyValue"><F32 field="Value" /></Case>
+                <Case value="2" type="PerkEntryPointModifyValues"><F32 field="Value" /><F32 field="Value2" /></Case>
+              </Switch>
+            </Case>
+            <Case value="4"><F32 field="From" /><F32 field="To" /></Case>
+            <Case value="5,12,13,14"><FormID field="ActorValue" /><F32 field="Value" /></Case>
+            <Case value="8"><FormID field="Item" /></Case>
+            <Case value="9,10"><FormID field="Spell" /></Case>
+            <Case value="11"><ZString field="Text" /></Case>
+            <Case value="15"><LString field="Text" /></Case>
+          </Switch>
+        </Sub>
+        <Sub sig="EPF2" optional="true"><LString field="ButtonLabel" /></Sub>
+        <Sub sig="EPF3" optional="true"><U16 field="Flags" /></Sub>
+        <Sub sig="EPFB" optional="true"><U16 field="PerkEntryID" /></Sub>
+      </AnyOrder>
+    </Segments>
+  </Record>
+  <!-- FURN SNAM (BethAgent's own, from the decompiled 0.55.0-rebuild.2 FurnitureBinaryCreateTranslation.FillBinaryMarkers
+       and Furniture.xml FurnitureMarkerParameters, GAPS S252): the markers one after the other to the subrecord's end,
+       each the offset, the rotation, then (after a Break) the keyword, then (after a Break) the entry types and 3
+       bytes; in a form below version 125 each marker has 20 bytes (no entry types), the last one the rest. -->
+  <Record sig="FURN" object="Furniture">
+    <Sub sig="SNAM" optional="true">
+      <Switch on="#formVersion">
+        <Case value="0..124">
+          <Repeat count="end" field="MarkerParameters">
+            <P3F32 field="Offset" />
+            <F32 field="RotationZ" />
+            <IfMore><FormID field="Keyword" /></IfMore>
+          </Repeat>
+        </Case>
+        <Default>
+          <Repeat count="end" field="MarkerParameters">
+            <P3F32 field="Offset" />
+            <F32 field="RotationZ" />
+            <IfMore>
+              <FormID field="Keyword" />
+              <IfMore><U8 field="EntryTypes" /><Bytes length="3" field="Unknown" /></IfMore>
+            </IfMore>
+          </Repeat>
+        </Default>
+      </Switch>
+    </Sub>
+    <!-- FillBinaryFlags2 (MNAM): each low bit set enables the marker of that number, and adds the ones the list lacks -->
+    <Require bits="MNAM:3FFFFF" field="MarkerParameters" />
   </Record>
 </HandReadLayouts>

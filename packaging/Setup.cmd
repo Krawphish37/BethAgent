@@ -14,8 +14,9 @@ echo BethAgent is in: %H%
 echo.
 
 rem .NET is inside bin\: nothing has to be installed first.
+rem (not "if errorlevel 1": .NET's own errors have negative numbers, which that lets through)
 "%H%\bin\BethAgent.exe" version
-if errorlevel 1 (
+if not "%errorlevel%"=="0" (
   echo BethAgent didn't start. If Windows blocked it, see "If Windows warns you" in README.md.
   goto :end
 )
@@ -60,7 +61,7 @@ echo Registering BethAgent with %APP% for all your projects...
 if not "%APP%"=="Claude Code" echo   with: %CLAUDE%
 call "%CLAUDE%" mcp remove bethagent --scope user >nul 2>nul
 call "%CLAUDE%" mcp add bethagent --scope user -- "%H%\bin\BethAgent.exe" mcp --home "%H%"
-if errorlevel 1 goto :failed
+if not "%errorlevel%"=="0" goto :failed
 echo.
 if "%APP%"=="Claude Code" goto :donecli
 echo Done. In the Claude desktop app, start a new session in the Code tab and ask it something like

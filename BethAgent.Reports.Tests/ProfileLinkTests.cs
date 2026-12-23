@@ -20,23 +20,23 @@ static class ProfileLinkTests
         var parts = new List<string>();
         var s = ctx.Session;
         var report = new ProfileReport(s);
-        var a = report.Run(report.Plan(new ProfileOptions { Fields = new[] { "PlacedObject.GroupedPackIn.TopLevelPackIn", "PlacedObject.GroupedPackIn.ChildPackIn", "PlacedObject.GroupedPackIn.GroupMarkerReference" }, In = string.Join(",", Plugins) }));
+        var a = report.Run(report.Plan(new ProfileOptions { Fields = new[] { "PlacedObject.GroupedPackIn.GNAM", "PlacedObject.GroupedPackIn.JNAM", "PlacedObject.GroupedPackIn.HNAM" }, In = string.Join(",", Plugins) }));
         ctx.WriteReport("profile-links.txt", a.ToText(new ReportTextOptions { Detail = true }));
 
         // Mutagen read directly: each placed object's GroupedPackIn
-        var uses = new Dictionary<string, Dictionary<FormKey, long>> { ["TopLevelPackIn"] = new(), ["ChildPackIn"] = new(), ["GroupMarkerReference"] = new() };
-        var nulls = new Dictionary<string, long> { ["TopLevelPackIn"] = 0, ["ChildPackIn"] = 0, ["GroupMarkerReference"] = 0 };
+        var uses = new Dictionary<string, Dictionary<FormKey, long>> { ["GNAM"] = new(), ["JNAM"] = new(), ["HNAM"] = new() };
+        var nulls = new Dictionary<string, long> { ["GNAM"] = 0, ["JNAM"] = 0, ["HNAM"] = 0 };
         foreach (string p in Plugins)
             foreach (var r in s.Engine.Sessions.Get(p).Mod.EnumerateMajorRecords<IPlacedObjectGetter>())
             {
                 if (r.GroupedPackIn is not { } g) continue;
-                foreach (var (name, link) in new[] { ("TopLevelPackIn", g.TopLevelPackIn.FormKeyNullable), ("ChildPackIn", g.ChildPackIn.FormKeyNullable), ("GroupMarkerReference", g.GroupMarkerReference.FormKeyNullable) })
+                foreach (var (name, link) in new[] { ("GNAM", g.GNAM.FormKeyNullable), ("JNAM", g.JNAM.FormKeyNullable), ("HNAM", g.HNAM.FormKeyNullable) })
                 {
                     if (link is not { IsNull: false } k) { nulls[name]++; continue; }
                     uses[name][k] = uses[name].GetValueOrDefault(k) + 1;
                 }
             }
-        foreach (var name in new[] { "TopLevelPackIn", "ChildPackIn", "GroupMarkerReference" })
+        foreach (var name in new[] { "GNAM", "JNAM", "HNAM" })
         {
             var f = a.Fields.Single(x => x.Target.Name == "PlacedObject.GroupedPackIn." + name);
             var lc = f.Links ?? throw new TestFailed($"{name}: no link census");
@@ -132,5 +132,25 @@ static class ProfileLinkTests
             }
         }
         Group(pos, data.Length);
+    }
+
+    /// <summary>B25 (GAPS S256): what an answer didn't look at. A constructible object's FULL is in no official plugin and in
+    /// thousands of darkstar.esm's records: the default looks at every plugin and finds them; over @official the answer says,
+    /// in its row and in a note, how many other plugins hold such records and how to look at them; over @all nothing is said.</summary>
+    public static string Scope(Ctx ctx)
+    {
+        var report = new SubrecordsReport(ctx.Session);
+        var all = report.Census(new SubrecordsOptions { Signatures = "FULL", Type = "COBJ" });
+        Ctx.Check(all.Holders.Any(h => h.RecordSig == "COBJ" && h.Records > 2000) && all.Set.Plugins.Count == all.Set.Index.Plugins.Count && !all.Notes.Any(n => n.Contains("Not looked at", StringComparison.Ordinal)),
+            $"COBJ FULL with no --in: {all.Holders.Sum(h => h.Records)} records over {all.Set.Shown}; notes: {string.Join(" | ", all.Notes)}");
+        var official = report.Census(new SubrecordsOptions { Signatures = "FULL", Type = "COBJ", In = "@official" });
+        long left = official.Set.Index.Plugins.Where(p => !official.Set.Plugins.Contains(p)).Sum(p => official.Set.Index.Stats(p.Name).Where(s => s.Signature == "COBJ").Sum(s => (long)s.Count));
+        string note = official.Notes.FirstOrDefault(n => n.StartsWith("Not looked at: ", StringComparison.Ordinal)) ?? "(none)";
+        Ctx.Check(!official.Holders.Any(h => h.RecordSig == "COBJ") && left > 2000 && note.Contains($"{left:N0} COBJ records in ", StringComparison.Ordinal) && note.Contains("--in @all", StringComparison.Ordinal), $"over @official: {left:N0} COBJ left out, the note says: {note}");
+        string text = official.ToText(new ReportTextOptions());
+        Ctx.Check(text.Contains("other plugins in Data not looked at: --in @all)", StringComparison.Ordinal), $"the answer that finds nothing doesn't say what it left out: {text[..Math.Min(400, text.Length)]}");
+        var winners = report.Census(new SubrecordsOptions { Signatures = "FULL", Type = "COBJ", In = "@winners" });
+        Ctx.Check(winners.Notes.Any(n => n.Contains("Copies of a record that another plugin overrides were not looked at", StringComparison.Ordinal)), $"@winners: {string.Join(" | ", winners.Notes)}");
+        return $"COBJ FULL: {all.Holders.Where(h => h.RecordSig == "COBJ").Sum(h => h.Records):N0} records by default; over @official none, and it says so: {note}";
     }
 }

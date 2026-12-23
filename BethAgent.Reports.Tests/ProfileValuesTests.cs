@@ -19,10 +19,28 @@ static class ProfileValuesTests
 
     public static string Values(Ctx ctx)
     {
+        // A short value may be a number as well as a text: both are shown (GAPS S273)
+        Check(SubrecordValuesReport.Show(new byte[] { 0xFF, 0xFF, 0x4B, 0 }).Shown == "\"ÿÿK\" (FF FF 4B 00)" && SubrecordValuesReport.Show(new byte[] { 0x4B, 0 }).Shown == "\"K\" (4B 00)" && SubrecordValuesReport.Show("BGSScannable\0"u8).Shown == "\"BGSScannable\"", "a short value shows its bytes too");
         var parts = new List<string> { Made(ctx), Official(ctx) };
         try { new SubrecordValuesReport(ctx.Session).Values(new SubrecordsOptions { Signatures = "*", In = "sfta01.esm" }); throw new TestFailed("--values took *"); }
         catch (ReportException e) { Check(e.Message.Contains("--values counts the values of the subrecords named", StringComparison.Ordinal), e.Line); }
         parts.Add("* refused");
+        // GAPS S238: past the 200 the JSON keeps, --detail lists every value, each with its sample, and the text pages
+        {
+            var obnd = new SubrecordValuesReport(ctx.Session).Values(new SubrecordsOptions { Signatures = "OBND", Type = "STAT", In = "Starfield.esm" });
+            var g = obnd.Groups.Single(x => x.Run.Length == 0);
+            string all = obnd.ToText(new ReportTextOptions { Detail = true, MaxChars = int.MaxValue });
+            int rows = all.Split('\n').Count(l => l.StartsWith("| OBND | the record | ", StringComparison.Ordinal));
+            string last = g.Sorted[^1].Shown;
+            Check(g.Values.Count > SubrecordValuesAnswer.Kept && rows == g.Values.Count && all.Contains($"| {last} |", StringComparison.Ordinal) && !all.Contains("more value", StringComparison.Ordinal)
+                && g.Sorted.All(v => v.Sample != null), $"OBND of Starfield.esm's STAT: {N(g.Values.Count)} distinct values, {N(rows)} rows under --detail");
+            var page1 = obnd.ToText(new ReportTextOptions { Detail = true, MaxChars = 20000 }, out int next);
+            var page2 = obnd.ToText(new ReportTextOptions { Detail = true, MaxChars = 20000, Cursor = next }, out _);
+            Check(next > 0 && page2 != page1, $"--detail in pages: the second page starts at {next}");
+            var shortText = obnd.ToText(new ReportTextOptions());
+            Check(shortText.Contains("(--detail lists every one, in pages)", StringComparison.Ordinal), "without --detail: " + shortText[^Math.Min(800, shortText.Length)..]);
+            parts.Add($"OBND of Starfield.esm's STAT: all {N(g.Values.Count)} values under --detail, in pages");
+        }
         if (ctx.CanRunToday)
         {
             string text = ctx.Today("profile__values", "profile", "--subrecords", "BFCB", "--values", "--type", "STAT", "--in", "sfta01.esm")!;
@@ -71,7 +89,31 @@ static class ProfileValuesTests
         };
         Check(got.SequenceEqual(want), $"made:\n{string.Join("\n", got)}\nwritten:\n{string.Join("\n", want)}");
         Check(a.Records == 3 && a.Inflated == 1 && a.ToText().Contains("XNAM: no record in", StringComparison.Ordinal), $"made: {a.Records} records, {a.Inflated} inflated; XNAM said");
-        return "made plugin: BFCB's 5 texts and forms (a leading space, lower case, no closing zero), KWDA in a component and in the record, 3 long DATA told apart, a compressed record";
+        // GAPS S236: only some bytes of each subrecord; one that ends before them is counted by its length
+        string Vals(SubrecordValuesAnswer x, string sub) => string.Join(" | ", x.Groups.Where(g => g.Subrecord == sub).Select(g => $"[{g.Run}] " + string.Join("; ", g.Sorted.Select(v => $"{v.Shown} {v.Uses}"))));
+        var r98 = new SubrecordValuesReport(session).Values(new SubrecordsOptions { Signatures = "DATA", In = plugin, Bytes = "98-99" });
+        var r99 = new SubrecordValuesReport(session).Values(new SubrecordsOptions { Signatures = "DATA,KWDA", In = plugin, Bytes = "99-150" });
+        var k4 = new SubrecordValuesReport(session).Values(new SubrecordsOptions { Signatures = "KWDA", In = plugin, Bytes = "4" });
+        string got98 = Vals(r98, "DATA"), got99 = Vals(r99, "DATA"), gotK = Vals(r99, "KWDA"), got4 = Vals(k4, "KWDA");
+        Check(got98 == "[] 00 00 1; 01 01 1; 01 02 1"
+            && got99 == "[] (the subrecord is 100 bytes long: it ends before byte 150) 2; " + string.Join(" ", Enumerable.Repeat("00", 48)) + " … (52 bytes) 1"
+            && gotK == "[] (the subrecord is 4 bytes long: it ends before byte 150) 1 | [\"BGSKeywordForm_Component\"] (the subrecord is 8 bytes long: it ends before byte 150) 2"
+            && got4 == "[] (the subrecord is 4 bytes long: it ends before byte 4) 1 | [\"BGSKeywordForm_Component\"] 02 2"
+            && r98.ToText().Contains("The values of bytes 98-99 of DATA in", StringComparison.Ordinal) && k4.ToText().Contains("The values of byte 4 of KWDA", StringComparison.Ordinal),
+            $"--bytes: 98-99 {got98}; 99-150 {got99}; KWDA {gotK}; KWDA byte 4 {got4}");
+        // GAPS S274: one place of each entry of a packed list; a last entry cut short is counted by the subrecord's length
+        SubrecordValuesAnswer Each(string bytes, int? every) => new SubrecordValuesReport(session).Values(new SubrecordsOptions { Signatures = "KWDA", In = plugin, Bytes = bytes, Every = every });
+        string e1 = Vals(Each("0", 4), "KWDA"), e2 = Vals(Each("4", 4), "KWDA"), e3 = Vals(Each("0-3", 5), "KWDA");
+        Check(e1 == "[] 03 1 | [\"BGSKeywordForm_Component\"] 01 2; 02 2"
+            && e2 == "[] (the subrecord is 4 bytes long: it ends before byte 4) 1 | [\"BGSKeywordForm_Component\"] 02 2"
+            && e3 == "[] 03 08 00 00 1 | [\"BGSKeywordForm_Component\"] (the subrecord is 8 bytes long: it ends before byte 8) 2; 01 08 00 00 2"
+            && Each("0", 4).ToText().Contains("The values of byte 0 and every 4 bytes after, to the end, of KWDA", StringComparison.Ordinal), $"--every: {e1}; {e2}; {e3}");
+        foreach (var (bytes, every) in new[] { ((string?)null, 4), ("0-3", 2) })
+            try { Each(bytes!, every); throw new TestFailed($"--every {every} with --bytes {bytes} taken"); }
+            catch (ReportException e) { Check(e.Message.Contains("--every", StringComparison.Ordinal), e.Line); }
+        try { new SubrecordValuesReport(session).Values(new SubrecordsOptions { Signatures = "DATA", In = plugin, Bytes = "9-3" }); throw new TestFailed("--bytes 9-3 taken"); }
+        catch (ReportException e) { Check(e.Message.Contains("--bytes takes the first and last byte", StringComparison.Ordinal), e.Line); }
+        return "made plugin: BFCB's 5 texts and forms (a leading space, lower case, no closing zero), KWDA in a component and in the record, 3 long DATA told apart, a compressed record; --bytes (a range, one byte, subrecords that end before it, a wrong range)";
     }
 
     /// <summary>BFCB over the official plugins: every text exactly a ComponentType member (C63), the kinds a subset of

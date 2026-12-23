@@ -45,6 +45,10 @@ public abstract class CompareAnswer
     public double Seconds { get; set; }
     /// <summary>True when the comparison gives a failing result: a difference outside the fields that were allowed to differ.</summary>
     public bool Failed { get; protected set; }
+    /// <summary>The rows of the whole answer and what one is called, set by <see cref="ToText(TextOptions?, out int)"/>: the
+    /// last page of a cut answer has no [more] line to count them from (GAPS S279).</summary>
+    public int RowCount { get; private set; }
+    public string RowNoun { get; private set; } = "rows";
 
     protected abstract void Render(Body body, TextOptions options);
     protected abstract void Fill(JsonObject json);
@@ -69,6 +73,7 @@ public abstract class CompareAnswer
         options ??= new TextOptions();
         var body = new Body();
         Render(body, options);
+        RowCount = body.Rows.Count; RowNoun = body.RowNoun;
         var sb = new StringBuilder();
         foreach (var h in body.Head) sb.Append(h).Append('\n');
         int start = Math.Clamp(options.Cursor, 0, body.Rows.Count), at = start, used = 0;
@@ -193,7 +198,8 @@ public abstract class CompareAnswer
             int plus = g.Count(d => d.Change == Change.OnlyB && (d.Path != d.Top || d.Element != null));
             int other = g.Count() - plus - minus;
             string counts = plus + minus == 0 ? "" : " (" + string.Join(" ", new[] { plus > 0 ? "+" + plus : null, minus > 0 ? "−" + minus : null, other > 0 ? "~" + other : null }.Where(x => x != null)) + ")";
-            parts.Add(g.Key + counts);
+            // A move is said in words ("moved to another topic"), not by the name it goes by
+            parts.Add((g.Key == RecordDiff.GroupParent ? g.First().Readable : g.Key) + counts);
         }
         var rewritten = diff.RewrittenFields;
         string same = rewritten.Count == 0 ? "" : $"{(parts.Count == 0 ? "" : "; ")}the same value, written another way: {string.Join(", ", rewritten)}";

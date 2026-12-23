@@ -2,11 +2,12 @@
 -- answers: Where an item can come from: the leveled lists that give it, and every Container, NPC or Creature that holds it.
 -- It follows leveled lists upwards: a list that holds the item, a list that holds that list, and so on.
 -- It reads the load order as the game uses it (the winning copy of every record).
+-- What the dead drop (an NPC's death item) is followed the same way.
 -- Not covered: items placed by hand in the world (see "placed"), and items a script gives.
 -- param: record | text | needed | The item, by EditorID or FormKey.
 -- param: plugin | text | optional | With the plugins scope: the plugins to look in, instead of the load order.
 -- scope: winners
--- column: Source | Leveled list, Container, NPC or Creature.
+-- column: Source | Leveled list, Container, NPC, Creature, "Drops when killed" (the NPC or creature whose death item it is).
 -- column: Steps | How many leveled lists lie between the item and this source. 0: the source holds or makes the item itself.
 -- column: EditorID | The source's EditorID.
 -- column: FormKey | The source's FormKey.
@@ -37,4 +38,10 @@ FROM Npc_Items i JOIN reach r ON r.Node = i.Item_Item COLLATE NOCASE
 UNION ALL
 SELECT 'Creature', r.Depth, i.EditorID, i.FormKey, edid(i.Item_Item), NULL, i.Item_Count, i.Plugin
 FROM Creature_Items i JOIN reach r ON r.Node = i.Item_Item COLLATE NOCASE
+UNION ALL
+SELECT 'Drops when killed', r.Depth, i.EditorID, i.FormKey, edid(i.DeathItem), NULL, 1, i.Plugin
+FROM Npc i JOIN reach r ON r.Node = i.DeathItem COLLATE NOCASE
+UNION ALL
+SELECT 'Drops when killed', r.Depth, i.EditorID, i.FormKey, edid(i.DeathItem), NULL, 1, i.Plugin
+FROM Creature i JOIN reach r ON r.Node = i.DeathItem COLLATE NOCASE
 ORDER BY Steps, Source, EditorID, FormKey, Level;

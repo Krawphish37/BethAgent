@@ -71,7 +71,7 @@ public sealed class ScanBackLinks : IBackLinks
     public string Cost => $"{_read:N0} records of {_plugins.Count:N0} plugin{(_plugins.Count == 1 ? "" : "s")} for their links ({_links:N0} links, {_seconds:F1} s" +
         (_worldLeftOut > 0 ? $"; {_worldLeftOut:N0} world records that aren't placed references were left out)" : ")");
 
-    static readonly HashSet<string> Placed = new(StringComparer.Ordinal) { "REFR", "ACHR" };
+    static readonly HashSet<string> Placed = new(StringComparer.Ordinal) { "REFR", "ACHR", "ACRE" }; // (ACRE: the older games' placed creatures, GAPS S279)
 
     void Build()
     {
@@ -183,7 +183,7 @@ public sealed class ByteBackLinks : IBackLinks
     public string Cost => $"the bytes of {_holders?.Records ?? 0:N0} records of {_plugins.Count:N0} plugin{(_plugins.Count == 1 ? "" : "s")} for the FormIDs of {_lookups:N0} record{(_lookups == 1 ? "" : "s")} ({_holders?.Passes ?? 0:N0} pass{(_holders?.Passes == 1 ? "" : "es")}, {_hits:N0} hits), {_links.Read:N0} of them read for their links ({_seconds + (_holders?.Seconds ?? 0):F1} s" +
         (_worldLeftOut > 0 ? $"; {_worldLeftOut:N0} world records that aren't placed references were left out)" : ")");
 
-    static readonly HashSet<string> Placed = new(StringComparer.Ordinal) { "REFR", "ACHR" };
+    static readonly HashSet<string> Placed = new(StringComparer.Ordinal) { "REFR", "ACHR", "ACRE" }; // (ACRE: the older games' placed creatures, GAPS S279)
 
     /// <summary>The entries of each plugin that are searched (the ones the scan reads), from the header index only.</summary>
     ByteHolders Prepare()

@@ -211,11 +211,11 @@ public sealed class SubrecordOrderReport(ReportSession session)
         session.Index.Refresh();
         var asked = SubrecordsReport.Signatures(o.Signatures, all: true);
         bool all = asked.Count == 1 && asked[0] == "*";
-        var set = PluginSet.Parse(session.Index, o.In, "@official");
+        var set = PluginSet.Parse(session, o.In, "@all");
         string? onlyType = SubrecordsReport.TypeSig(session, o.Type);
         var want = all ? null : asked.Select(s => BinaryPrimitives.ReadUInt32LittleEndian(Encoding.Latin1.GetBytes(s))).ToHashSet();
         var answer = new SubrecordOrderAnswer { Set = set, Asked = asked, All = all, Type = onlyType };
-        var index = session.Index;
+        var index = set.Index;
         var sets = new List<ReadSet>();
         foreach (var p in set.Plugins)
         {
@@ -293,6 +293,7 @@ public sealed class SubrecordOrderReport(ReportSession session)
         answer.Read.Add($"the subrecords of {ReportAnswer.N(answer.Records)} records ({Sizes.Text(answer.Bytes)} as stored, {ReportAnswer.N(answer.Inflated)} inflated) of {ReportAnswer.Plural(answer.PluginsRead, "plugin")}, from the files' bytes on {PipelineOptions.DefaultThreads} threads (no record read through Mutagen)");
         if (answer.Unreadable > 0) answer.Notes.Add($"{ReportAnswer.Plural(answer.Unreadable, "record")} couldn't be read from the file (cut short, or compressed data that doesn't inflate) and aren't counted.");
         if (set.WinnersOnly) answer.Notes.Add("@winners: each record counts once, in the version the game uses.");
+        set.SayLeftOut(answer.Notes, onlyType);
         return answer;
 
         // The place of a record in the census: its plugin's place in the set, then its entry
@@ -381,7 +382,7 @@ public sealed class SubrecordOrderAnswer : ReportAnswer
             if (list.Count > show)
                 body.Rows.Add($"{sig}: {Plural(list.Count - show, "more order")} of {Plural(list.Skip(show).Sum(g => g.Records), "record")}{(options.Detail ? "" : " (--detail shows up to " + Kept + ")")}.");
         }
-        if (Types.Count == 0) body.Rows.Add($"No record in {Set.Shown}{(Type != null ? $" of type {Type}" : "")} holds {Asking}.");
+        if (Types.Count == 0) body.Rows.Add($"No record in {Set.Shown}{(Type != null ? $" of type {Type}" : "")} holds {Asking}{Set.ButNot(Type)}.");
     }
 
     protected override void Fill(JsonObject json)

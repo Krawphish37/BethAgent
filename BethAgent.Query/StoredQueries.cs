@@ -294,8 +294,9 @@ public sealed class StoredQueries
         if (problems.Count == q.Problems.Count)
             foreach (var d in q.Columns)
                 if (!returned.Contains(d.Name)) problems.Add($"the header describes the column {d.Name}, and no SELECT returns it");
-        if (q.Reads?.WithField is { } field && TypesWithField(field).Count == 0)
-            problems.Add($"the reads line names the field {field}, and no record type has a field of that name");
+        // (several fields: a shared query names one that only some games have, Starfield's Components)
+        if (q.Reads?.WithField is { } fields && TypesWithField(fields).Count == 0)
+            problems.Add($"the reads line names the field {string.Join(" or ", fields)}, and no record type has a field of that name");
         foreach (string t in q.Reads?.Types ?? Array.Empty<string>())
             if (RootOfType(t) == null) problems.Add($"the reads line names {t}, which isn't a record type.{NearTypes(t)}");
         return new StoredCheck(q, problems.Distinct().ToList());
@@ -546,11 +547,11 @@ public sealed class StoredQueries
     IReadOnlyList<string> SigsOfRoot(string root) =>
         (_engine.Views.TypesOf(root) ?? Array.Empty<string>()).Select(t => _engine.Records.Schema.SignatureOf(t)!).Distinct(StringComparer.Ordinal).ToList();
 
-    List<string> TypesWithField(string field)
+    List<string> TypesWithField(IReadOnlyList<string> fields)
     {
-        string first = field.Split('.')[0];
+        var firsts = fields.Select(f => f.Split('.')[0]).ToList();
         var schema = _engine.Records.Schema;
-        return _engine.Views.RootNames.Where(root => (_engine.Views.TypesOf(root) ?? Array.Empty<string>()).Any(t => schema.Prop(t, first) != null)).ToList();
+        return _engine.Views.RootNames.Where(root => (_engine.Views.TypesOf(root) ?? Array.Empty<string>()).Any(t => firsts.Any(f => schema.Prop(t, f) != null))).ToList();
     }
 
     /// <summary>
@@ -606,10 +607,17 @@ public sealed class StoredQueries
         {
             var inScope = scope == ScopeKind.Plugins
                 ? plugins.Select(index.Plugin).Where(p => p?.Segment != null).Select(p => p!).ToList()
-                : index.Plugins.Where(p => p.Order.Enabled && p.Segment != null).ToList();
+                : index.Plugins.Where(p => p.InPlay && p.Segment != null).ToList();
             bool held = HeaderIndex.TryParseFormKey(wanted, out _, out _)
                 ? index.Versions(wanted) is { } wv && wv.Holders.Any(r => inScope.Contains(index.Plugins[r.Plugin]))
                 : index.FindEditorId(wanted).Any(r => inScope.Contains(index.Plugins[r.Plugin]));
+            // (nor for a record of a plugin named's master: placed asks where the plugin places it, and the master holds it)
+            if (!held && scope == ScopeKind.Plugins)
+            {
+                var masters = inScope.SelectMany(p => p.Header?.Masters ?? (IReadOnlyList<string>)Array.Empty<string>()).Select(index.Plugin).Where(p => p?.Segment != null).ToHashSet();
+                held = HeaderIndex.TryParseFormKey(wanted, out _, out _) ? index.Versions(wanted) is { } mv && mv.Holders.Any(r => masters.Contains(index.Plugins[r.Plugin]))
+                    : index.FindEditorId(wanted).Any(r => masters.Contains(index.Plugins[r.Plugin]));
+            }
             if (!held && (scope != ScopeKind.Plugins || inScope.Count == plugins.Count)) answer.Notes.Add(NoSuchRecord(q, scope, plugins, inScope, wanted));
         }
         _readRoots = new List<string>();
@@ -617,12 +625,13 @@ public sealed class StoredQueries
 
         var members = scope == ScopeKind.Plugins
             ? plugins.Select(index.Plugin).Where(p => p?.Segment != null).Select(p => p!).ToList()
-            : index.Plugins.Where(p => p.Order.Enabled && p.Segment != null).ToList();
+            : index.Plugins.Where(p => p.InPlay && p.Segment != null).ToList();
         // A plugin that isn't there is the engine's to report, with the nearest name
         if (scope == ScopeKind.Plugins && members.Count < plugins.Count) return null;
 
         List<string> roots;
-        if (namedRoot != null) roots = new List<string> { namedRoot };
+        bool always = q.Reads.Always;
+        if (namedRoot != null && !always) roots = new List<string> { namedRoot };
         else if (q.Reads.WithField != null) roots = TypesWithField(q.Reads.WithField);
         else if (q.Reads.Every) roots = _engine.Views.RootNames.ToList();
         else roots = q.Reads.Types.Select(t => RootOfType(t) ?? throw new QueryException($"the stored query {q.FullName} reads {t}, which isn't a record type.{NearTypes(t)}", $"correct the reads line of {q.File}")).ToList();
@@ -637,7 +646,8 @@ public sealed class StoredQueries
 
         // The record asked for, or the pattern: only the types that have such a record
         HashSet<string>? sigsWanted = null;
-        if (namedRoot == null && q.Param("record") != null && given.ContainsKey("record") && values["record"] is string record)
+        if (always) { }
+        else if (namedRoot == null && q.Param("record") != null && given.ContainsKey("record") && values["record"] is string record)
         {
             sigsWanted = new HashSet<string>(StringComparer.Ordinal);
             var refs = new List<RecordRef>();
@@ -669,7 +679,7 @@ public sealed class StoredQueries
 
         // A type that is over the limit by itself isn't read unless it was named
         var tooBig = new List<string>();
-        if (namedRoot == null)
+        if (namedRoot == null || always)
         {
             var keep = new List<string>();
             foreach (string root in roots)
@@ -682,13 +692,15 @@ public sealed class StoredQueries
                         if (load.Count == 0) continue;
                         est += CostModel.Full(load); records += load.Count;
                     }
-                if (est.Seconds > _engine.Options.HeavySeconds || est.MemoryMB > _engine.Options.HeavyMemoryMB) tooBig.Add($"{root} ({records:N0} records)");
+                if (!root.Equals(namedRoot, StringComparison.OrdinalIgnoreCase) && (est.Seconds > _engine.Options.HeavySeconds || est.MemoryMB > _engine.Options.HeavyMemoryMB)) tooBig.Add($"{root} ({records:N0} records)");
                 else keep.Add(root);
             }
             roots = keep;
         }
         if (tooBig.Count > 0)
-            answer.Notes.Add($"Not read, because each is over the cost limit by itself: {string.Join(", ", tooBig)}. Their records are not in this answer. To read one, name it (type=…) and allow heavy work.");
+            answer.Notes.Add(always
+                ? $"The links of these types weren't searched, because each is over the cost limit by itself: {string.Join(", ", tooBig)}. A record that only they point at is listed here though it is used: ask refs about it (world: true; command line: --world) before you take it for unused."
+                : $"Not read, because each is over the cost limit by itself: {string.Join(", ", tooBig)}. Their records are not in this answer. To read one, name it (type=…) and allow heavy work.");
         _readRoots = roots.OrderBy(r => r, StringComparer.Ordinal).ToList();
         if (roots.Count == 0) return null;
         // One statement that names each type: the engine reads what a statement names. It gives no rows.

@@ -19,7 +19,12 @@ namespace BethAgent
             Home.GameShort = GameInfo.Pack;
             Home.MainPlugin = GameInfo.MainPlugin;
             Home.LocateDataFolder = () =>
-                Mutagen.Bethesda.Installs.GameLocations.TryGetDataFolder(GameInfo.Release, out var located) ? located.Path : null;
+                Mutagen.Bethesda.Installs.GameLocations.TryGetDataFolder(GameInfo.Release, out var located) ? located.Path
+#if GAME_SKYRIM
+                // (GOG's edition is a game of its own to Mutagen: looked for when there is no other; GAPS S278)
+                : Mutagen.Bethesda.Installs.GameLocations.TryGetDataFolder(Mutagen.Bethesda.GameRelease.SkyrimSEGog, out var gog) ? gog.Path
+#endif
+                : null;
             Service.ServiceHost.AddOnSummary = Extensions.Summary;
         }
     }

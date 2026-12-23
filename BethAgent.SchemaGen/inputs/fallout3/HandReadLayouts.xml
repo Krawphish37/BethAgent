@@ -153,7 +153,7 @@
       <I32 field="Unused" />
       <I32 field="Resistance" />
       <U16 field="CounterEffectCount" />
-      <U16 field="Unused2" />
+      <U16 field="Unknown" />
       <FormID field="Light" />
       <F32 field="ProjectileSpeed" />
       <FormID field="EffectShader" />
@@ -182,7 +182,7 @@
       <IfMore>
         <Bytes length="12" why="Counts2, passed over" />
         <U32 field="RadialBlurUseTarget" encoding="bool" />
-        <Bytes length="8" why="RadialBlurCenter, a P2Float (two floats): the language has no element for it, so the generated reader's value stands" />
+        <P2F32 field="RadialBlurCenter" />
         <Bytes length="12" why="Counts3, passed over" />
         <U8 field="DepthOfFieldUseTarget" encoding="bool" />
         <U8 field="DepthOfFieldFlags" />
@@ -230,8 +230,9 @@
        SecondParameterIsRecord) makes each parameter a FormID (…Record; the number 0) or an int32
        (FillBinaryFirstParameterCustom, FillBinarySecondParameterCustom; GetVATSValue, 408, takes a record second when
        its first parameter is 0, 1, 2, 3, 9 or 10). After a Break the run-on type, and after another the reference: a
-       FormID (Reference) when the condition runs on a reference (2) and the function isn't IsFacingUp or IsLeftUp (106,
-       285), else an int32 kept as ReferenceUnused (FillBinaryReferenceCustom, Condition.ReferenceIsUsed). -->
+       FormID (Reference) whatever the run-on type (0.55.0-rebuild.2's FillBinaryStructs reads it whenever the 4 bytes
+       are there; plain.6 read it only for a reference, else an int32 kept as ReferenceUnused, which rebuild.2 dropped:
+       GAPS S252). -->
   <Define name="Condition">
     <U8 name="first" why="the compare operator (top 3 bits) and the flags (low 5 bits)" />
     <Bytes length="3" field="Fluff" />
@@ -258,17 +259,7 @@
     </Switch>
     <IfMore>
       <U32 field="RunOnType" name="runOn" />
-      <IfMore>
-        <Switch on="runOn">
-          <Case value="2">
-            <Switch on="function" mask="0xFFFF">
-              <Case value="106,285"><I32 field="ReferenceUnused" /><Null field="Reference" /></Case>
-              <Default><FormID field="Reference" /><Const field="ReferenceUnused" value="0" /></Default>
-            </Switch>
-          </Case>
-          <Default><I32 field="ReferenceUnused" /><Null field="Reference" /></Default>
-        </Switch>
-      </IfMore>
+      <IfMore><FormID field="Reference" /></IfMore>
     </IfMore>
   </Define>
 
@@ -619,8 +610,8 @@
        ModifyValue with Modification Set, Add, Multiply; 4 AddRangeToValue; 5 ModifyActorValue; 8 AddLeveledItem; 9
        AddActivateChoice) and the condition tab count. EPFD by the function: a float Value; From and To; the leveled
        item. An AddActivateChoice's EPF2 is its ButtonLabel, EPF3 a uint16 that is RunImmediately when not zero.
-       ModifyActorValue (function 5) isn't laid out (EPFD's actor value is stored as a float and cut to a whole number:
-       no such encoding): DATA's Switch has no Case for it, so the layout stops there and the perk goes to Mutagen. -->
+       ModifyActorValue (function 5): EPFD's actor value is stored as a float and cut to a whole number, which the
+       layout says with encoding="cast"; the byte readers don't know it, so that value comes through Mutagen. -->
   <Record sig="PERK" object="Perk">
     <Generated sigs="EDID,FULL,DESC,ICON,MICO" />
     <SubRepeat sig="CTDA" field="Conditions" at="cursor"><Use name="Condition" /></SubRepeat>
@@ -653,6 +644,7 @@
               <Case value="2" type="PerkEntryPointModifyValue"><Const field="Modification" value="1" /></Case>
               <Case value="3" type="PerkEntryPointModifyValue"><Const field="Modification" value="2" /></Case>
               <Case value="4" type="PerkEntryPointAddRangeToValue" />
+              <Case value="5" type="PerkEntryPointModifyActorValue" />
               <Case value="8" type="PerkEntryPointAddLeveledItem" />
               <Case value="9" type="PerkEntryPointAddActivateChoice" />
             </Switch>
@@ -662,6 +654,7 @@
           <Switch on="function">
             <Case value="1,2,3"><Sub sig="EPFD" optional="true"><F32 field="Value" /></Sub></Case>
             <Case value="4"><Sub sig="EPFD" optional="true"><F32 field="From" /><F32 field="To" /></Sub></Case>
+            <Case value="5"><Sub sig="EPFD" optional="true"><F32 field="ActorValue" encoding="cast" why="the actor value's number as a float, which Mutagen casts to the enum: read through Mutagen" /><F32 field="Value" /></Sub></Case>
             <Case value="8"><Sub sig="EPFD" optional="true"><FormID field="Item" /></Sub></Case>
             <Case value="9">
               <Sub sig="EPF2" optional="true"><ZString field="ButtonLabel" /></Sub>

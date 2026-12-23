@@ -9,6 +9,9 @@
 //    signatures. No record contents, and no EditorIDs.
 //  - A copy is told from another by its content key, and a reading of it by its masters' sizes. Nothing is judged
 //    by a file date. The time on a snapshot is when the report saw the copy.
+//  - A plugin whose file can't be opened at the moment of a look (another program holds it) gets no snapshot, and neither
+//    does a plugin that has it as a master: nothing is known of them then. The answer says so, and the next look reads
+//    them. A file that is opened and isn't a plugin (0 bytes, damaged) gets one that says it couldn't be read (GAPS S279).
 //  - Snapshots are taken by a look: a changes call, or the BethAgent service by itself at its start and every 10
 //    minutes while it is idle (2026-11-13, fix S11). Each look writes when it was and what made it (last-look.json),
 //    so an answer says which look it compares with. A look when nothing changed reads the log and every plugin's
@@ -65,6 +68,9 @@ public sealed class PluginSnapshot
     public int TypeMismatches { get; init; }
     public int OverridesOfNothing { get; init; }
     public string? Problem { get; init; }
+    /// <summary>The copy couldn't be read (0 bytes, damaged), so its counts of 0 say nothing of what the plugin held.</summary>
+    public bool Unread => !Removed && Problem != null && !Problem.StartsWith(MissingMaster, StringComparison.Ordinal);
+    internal const string MissingMaster = "missing master: ";
     /// <summary>The file of the compact record list, inside the history folder. Null when none was kept (a very large plugin, an unreadable one).</summary>
     public string? List { get; init; }
 
@@ -175,6 +181,10 @@ public sealed record HistoryLook(DateTime Seen, string By, int Plugins, int Adde
 {
     public const string FileName = "last-look.json";
 
+    /// <summary>The plugins that were there when the history began and couldn't be opened then: the look that first reads one
+    /// remembers it as there from the beginning, not as new in Data (GAPS S279).</summary>
+    public IReadOnlyList<string> UnreadAtStart { get; init; } = Array.Empty<string>();
+
     /// <summary>What made the look, in words: "the service's idle check", "a changes call".</summary>
     public string ByWords => By switch
     {
@@ -185,15 +195,21 @@ public sealed record HistoryLook(DateTime Seen, string By, int Plugins, int Adde
         _ => By,
     };
 
-    public JsonObject ToJson() => new()
+    public JsonObject ToJson()
     {
-        ["seen"] = Seen.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), ["by"] = By, ["byWords"] = ByWords,
-        ["plugins"] = Plugins, ["added"] = Added, ["lines"] = Lines,
-    };
+        var o = new JsonObject
+        {
+            ["seen"] = Seen.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), ["by"] = By, ["byWords"] = ByWords,
+            ["plugins"] = Plugins, ["added"] = Added, ["lines"] = Lines,
+        };
+        if (UnreadAtStart.Count > 0) o["unreadAtStart"] = new JsonArray(UnreadAtStart.Select(n => (JsonNode)n).ToArray());
+        return o;
+    }
 
     static HistoryLook? From(JsonNode? o) => o is JsonObject j && j["seen"] is { } seen
         ? new HistoryLook(DateTime.ParseExact(seen.GetValue<string>(), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), j["by"]?.GetValue<string>() ?? "",
             j["plugins"]?.GetValue<int>() ?? 0, j["added"]?.GetValue<int>() ?? 0, j["lines"]?.GetValue<int>() ?? 0)
+            { UnreadAtStart = (j["unreadAtStart"] as JsonArray)?.Select(n => n!.GetValue<string>()).ToList() ?? new List<string>() }
         : null;
 
     /// <summary>The last look written in this history folder, or null.</summary>
@@ -290,7 +306,7 @@ public sealed class ChangeRow
 {
     public required DateTime When { get; init; }
     public required string Plugin { get; init; }
-    /// <summary>added, removed, back, updated, masters, strings.</summary>
+    /// <summary>added, removed, back, updated, masters, strings, unread (its file couldn't be read).</summary>
     public required string Kind { get; init; }
     public required string What { get; init; }
     /// <summary>True when this run of the report found it.</summary>
@@ -326,6 +342,8 @@ public sealed class ChangesAnswer : ReportAnswer
     public int SnapshotsAdded { get; set; }
     public List<ChangeRow> Changes { get; } = new();
     public List<RiskRow> AtRisk { get; } = new();
+    /// <summary>Plugins whose file couldn't be opened at this look: nothing is said of them (GAPS S279).</summary>
+    public List<string> NotOpened { get; } = new();
     /// <summary>Plugins Mutagen refuses (C204, fixes.17), and plugins built on one: left out of queries and of the
     /// winners, as Mutagen's load order leaves them out. Each with Mutagen's error, or the master that is refused.</summary>
     public List<(string Plugin, string Why)> Refused { get; } = new();
@@ -370,6 +388,7 @@ public sealed class ChangesAnswer : ReportAnswer
             if (NoRecordChanges != null) json["noRecordChanges"] = NoRecordChanges;
             json["atRisk"] = new JsonArray(AtRisk.Select(r => (JsonNode)new JsonObject { ["plugin"] = r.Plugin, ["why"] = new JsonArray(r.Why.Select(w => (JsonNode)SizeWords.Plain(w)).ToArray()) }).ToArray());
         }
+        if (NotOpened.Count > 0) json["notOpened"] = new JsonArray(NotOpened.Select(n => (JsonNode)n).ToArray());
         json["refused"] = new JsonArray(Refused.Select(r => (JsonNode)new JsonObject { ["plugin"] = r.Plugin, ["why"] = r.Why }).ToArray());
     }
 
@@ -514,7 +533,7 @@ public sealed class ChangesReport
             Records = seg?.Count ?? 0, New = own, Overrides = seg == null ? 0 : seg.FirstUnresolved - own, Unresolved = seg?.Unresolved ?? 0,
             Counts = seg?.Signatures.Where(x => x.Count > 0).ToDictionary(x => x.Signature, x => x.Count, StringComparer.Ordinal) ?? new(StringComparer.Ordinal),
             TypeMismatches = p.Problems.TypeMismatches.Count, OverridesOfNothing = p.Problems.OverridesOfNothing.Count,
-            Problem = p.Problems.ReadError ?? (p.Problems.MissingMasters.Count > 0 ? "missing master: " + string.Join(", ", p.Problems.MissingMasters) : null),
+            Problem = p.Problems.ReadError ?? (p.Problems.MissingMasters.Count > 0 ? PluginSnapshot.MissingMaster + string.Join(", ", p.Problems.MissingMasters) : null),
             List = list,
         };
     }
@@ -540,8 +559,18 @@ public sealed class ChangesReport
     {
         if (s.Removed) return ("removed", "removed from Data", null, null, null);
         string shape = $"{SizeWords.Marked(s.Size)}, {Plural(s.Records, "record")} ({N(s.New)} new, {N(s.Overrides)} overrides)" + (s.Problem != null ? $"; {s.Problem}" : "");
+        // A copy that couldn't be read says nothing of its records: it isn't an update to 0 of them (GAPS S279)
+        if (s.Unread)
+        {
+            string size = s.Length == 0 ? "0 bytes" : ArchiveStore.SizeText(s.Length);
+            string why = $"its file couldn't be read ({size}): {s.Problem!.TrimEnd('.')}";
+            if (prev == null) return ("added", $"new in Data, and {why}", null, null, null);
+            if (prev.Removed) return ("back", $"back in Data, and {why}", null, null, null);
+            return ("unread", why + (prev.Unread ? "" : $". The copy before it had {Plural(prev.Records, "record")}"), null, null, null);
+        }
         if (prev == null) return ("added", $"new in Data: {shape}", null, null, null);
         if (prev.Removed) return ("back", $"back in Data: {shape}", null, null, null);
+        if (prev.Unread) return ("updated", $"can be read again: {shape}", null, null, null);
         var parts = new List<string>();
         int? added = null, removed = null, retyped = null;
         string kind = "masters";
@@ -581,7 +610,29 @@ public sealed class ChangesReport
     }
 
     /// <summary>What one look found: the log after it, the snapshots it added, the look before it, and itself.</summary>
-    public sealed record LookResult(HistoryLog Log, List<PluginSnapshot> Added, bool First, HistoryLook? Before, HistoryLook This);
+    public sealed record LookResult(HistoryLog Log, List<PluginSnapshot> Added, bool First, HistoryLook? Before, HistoryLook This)
+    {
+        /// <summary>Plugins whose file couldn't be opened at this look, and those that have one of them as a master: nothing was
+        /// written of either (GAPS S279).</summary>
+        public IReadOnlyList<string> NotOpened { get; init; } = Array.Empty<string>();
+        public IReadOnlyList<string> Waiting { get; init; } = Array.Empty<string>();
+    }
+
+    /// <summary>
+    /// True when a plugin's file couldn't be opened or read through at this look: another program holds it, or it kept changing
+    /// while it was read. The index then has no stamp of it, or no content key of what it read. A file that was opened and
+    /// isn't a whole plugin has its stamp and isn't one of these.
+    /// </summary>
+    static bool NotOpened(IndexedPlugin p)
+    {
+        if (p.Segment != null || p.Problems.ReadError == null) return false;
+        if (p.Stamp == default) return true;
+        if (p.Header == null || !p.ContentKey.IsZero) return false;
+        // Its header was read and the rest wasn't: held in between, still being written, or damaged
+        if (p.Problems.ReadError.StartsWith("it changed while", StringComparison.Ordinal)) return true;
+        try { return QuickStamp.Read(p.Path) != p.Stamp; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
+    }
 
     /// <summary>
     /// One look (2026-11-13, fix S11; before, the start of <see cref="Changes"/>): a snapshot of every plugin whose copy
@@ -607,23 +658,32 @@ public sealed class ChangesReport
         var added = new List<PluginSnapshot>();
         int number = log.Snapshots.Count == 0 ? 0 : log.Snapshots.Max(s => s.Number);
         var inData = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // A file another program holds at this moment: its plugin isn't emptied, and one built on it hasn't lost its master.
+        // Nothing is written of them, and the next look reads them (GAPS S279)
+        var closed = _index.Plugins.Where(NotOpened).Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var waiting = closed.Count == 0 ? new List<string>() : _index.Plugins.Where(p => !closed.Contains(p.Name) && p.Header != null && p.Header.Masters.Any(m => closed.Contains(m))).Select(p => p.Name).ToList();
+        var unread = closed.Concat(waiting).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var atStart = new HashSet<string>(before?.UnreadAtStart ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+        if (first) atStart.UnionWith(unread);
         foreach (var p in _index.Plugins.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
         {
             inData.Add(p.Name);
+            if (unread.Contains(p.Name)) continue;
             byPlugin.TryGetValue(p.Name, out var have);
             var last = have?[^1];
+            bool fromStart = atStart.Remove(p.Name) && have == null;
             if (last != null && !last.Removed && last.Identity == IdentityOf(p)) continue;
             // A line written before string files were recorded, and nothing else changed: the string files are recorded
             // from now on, in a line that isn't listed as a change
             bool recordStrings = last != null && !last.Removed && last.Strings == null && p.Strings.Stamped && last.IdentityWithoutStrings == IdentityOf(p, withStrings: false);
-            added.Add(Snapshot(p, ++number, now, first || recordStrings, log));
+            added.Add(Snapshot(p, ++number, now, first || recordStrings || fromStart, log));
         }
         foreach (var (name, have) in byPlugin)
             if (!inData.Contains(name) && !have[^1].Removed) added.Add(new PluginSnapshot { Number = ++number, Plugin = have[^1].Plugin, Seen = now, Removed = true });
         log.Append(added, _place);
-        var look = new HistoryLook(now, by, _index.Plugins.Count, added.Count, log.Snapshots.Count);
+        var look = new HistoryLook(now, by, _index.Plugins.Count, added.Count, log.Snapshots.Count) { UnreadAtStart = atStart.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList() };
         look.Write(_folder, before?.By == "log" ? null : before);
-        return new LookResult(log, added, first, before, look);
+        return new LookResult(log, added, first, before, look) { NotOpened = closed.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList(), Waiting = waiting };
     }
 
     /// <summary>
@@ -644,6 +704,7 @@ public sealed class ChangesReport
         string what = r.First ? $"the history begins: {Plural(r.Added.Count, "plugin")} remembered as they are"
             : r.Added.Count == 0 ? $"nothing changed since {r.Before!.Seen:yyyy-MM-dd HH:mm} ({r.Before.ByWords})"
             : $"{Plural(r.Added.Count, "plugin")} changed since {r.Before!.Seen:yyyy-MM-dd HH:mm}: {string.Join(", ", r.Added.Take(5).Select(s => s.Plugin + (s.Removed ? " (gone)" : "")))}{(r.Added.Count > 5 ? ", …" : "")}";
+        if (r.NotOpened.Count > 0) what += $"; {Plural(r.NotOpened.Count, "plugin")} couldn't be opened and {(r.NotOpened.Count == 1 ? "is" : "are")} looked at again next time ({string.Join(", ", r.NotOpened.Take(5))}{(r.NotOpened.Count > 5 ? ", …" : "")})";
         return $"history: looked at {Plural(index.Plugins.Count, "plugin")} at {r.This.Seen:yyyy-MM-dd HH:mm:ss} ({r.This.ByWords}), {clock.ElapsedMilliseconds:N0} ms: {what}. {Plural(r.Log.Snapshots.Count, "line")} in {r.Log.Folder}.";
     }
 
@@ -662,6 +723,14 @@ public sealed class ChangesReport
             LastLook = looked.Before?.Seen, ComparedWith = looked.Before, HistoryFolder = _folder,
             Since = options.All ? DateTime.MinValue : options.Since ?? now.AddDays(-30),
         };
+        if (looked.NotOpened.Count > 0)
+        {
+            answer.NotOpened.AddRange(looked.NotOpened);
+            bool one = looked.NotOpened.Count == 1;
+            answer.Notes.Add($"{string.Join(", ", looked.NotOpened.Take(8))}{(looked.NotOpened.Count > 8 ? $" and {looked.NotOpened.Count - 8} more" : "")} couldn't be opened (another program holds {(one ? "it" : "them")}), so nothing is said of {(one ? "it" : "them")} here and nothing was written to {(one ? "its" : "their")} history"
+                + (looked.Waiting.Count > 0 ? $"; nor of {Plural(looked.Waiting.Count, "plugin")} that {(looked.Waiting.Count == 1 ? "has" : "have")} {(one ? "it" : "one of them")} as a master ({string.Join(", ", looked.Waiting.Take(5))}{(looked.Waiting.Count > 5 ? ", …" : "")})" : "")
+                + ". The next look reads " + (one && looked.Waiting.Count == 0 ? "it." : "them."));
+        }
         var foundNow = new HashSet<int>(added.Select(s => s.Number));
         answer.SnapshotsAdded = added.Count;
         answer.SnapshotsKept = log.Snapshots.Count(s => !s.Removed);
@@ -708,7 +777,8 @@ public sealed class ChangesReport
             foreach (var p in _index.Plugins.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
             {
                 if (Risk(p) is { } risk) answer.AtRisk.Add(risk);
-                if (p.LeftOut != null) answer.Refused.Add((p.Name, Refusal(p)));
+                // (a plugin left out only because a master's file can't be opened at this moment isn't refused)
+                if (p.LeftOut != null && (p.Problems.Refused != null || p.Problems.MasterRefused != null || looked.NotOpened.Count == 0)) answer.Refused.Add((p.Name, Refusal(p)));
             }
             if (answer.AtRisk.Count > 0)
                 answer.Notes.Add("A plugin's FormIDs count its masters by size. When a master changes between Full, Medium and Light (Small) after a patch was built, the patch's records land on other records. Don't trust or copy such a patch until it is rebuilt.");
@@ -718,11 +788,13 @@ public sealed class ChangesReport
             string name = Path.GetFileName(options.Plugin.Trim().Trim('"'));
             if (first) answer.Notes.Add($"The history began with this call: {N(added.Count)} plugins were remembered in a history log written to {_folder} (no record contents; nothing is written to Data). Deleting that folder only forgets the history.");
             if (!byPlugin.TryGetValue(name, out var snaps))
-                throw new ReportException($"the history has no plugin named {name}", $"give the name of a plugin that is or was in Data ({N(byPlugin.Count)} are remembered)");
+                throw looked.NotOpened.Concat(looked.Waiting).Contains(name, StringComparer.OrdinalIgnoreCase)
+                    ? new ReportException($"{name} {(looked.NotOpened.Contains(name, StringComparer.OrdinalIgnoreCase) ? "couldn't" : "has a master that couldn't")} be opened (another program holds the file), and the history has nothing of it yet", "close the program that holds the file, then ask again")
+                    : new ReportException($"the history has no plugin named {name}", $"give the name of a plugin that is or was in Data ({N(byPlugin.Count)} are remembered)");
             for (int i = 0; i < snaps.Count; i++)
                 answer.History.Add((snaps[i], snaps[i].Initial ? (i == 0 ? "there when the history began" : "the same copy; its string files are recorded from now on") : Describe(i > 0 ? snaps[i - 1] : null, snaps[i], log).What));
             // The last update: the last two copies with other content
-            var copies = snaps.Where(s => !s.Removed).ToList();
+            var copies = snaps.Where(s => !s.Removed && !s.Unread).ToList();
             var to = copies.LastOrDefault();
             var from = to == null ? null : copies.LastOrDefault(s => s.Number < to.Number && s.Key != to.Key);
             if (from != null && to != null)

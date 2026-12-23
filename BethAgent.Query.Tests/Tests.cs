@@ -106,10 +106,22 @@ static class Tests
                 int taken = TakeTables(node);
                 Check(taken > 0, $"{w.EditorID} ({key}): \"Tables\" in its Json is no translated text's");
                 withTables++;
-                same = JsonNode.DeepEquals(JsonNode.Parse(RecordSerializer.ToJson(w)), node);
+                same = JsonNode.Parse(RecordSerializer.ToJson(w))!.ToJsonString().Equals(node.ToJsonString(), StringComparison.OrdinalIgnoreCase);
             }
-            else same = Compact(RecordSerializer.ToJson(w)) == Compact(json);
-            if (!same) { jsonDiffers++; if (first.Length == 0) first = $"{w.EditorID} ({key}) of {r[1]}"; }
+            // (a master's name in the letters its own file has, where Mutagen gives the ones the header wrote: ShatteredSpace.esm
+            // writes starfield.esm; S236)
+            else same = Compact(RecordSerializer.ToJson(w)).Equals(Compact(json), StringComparison.OrdinalIgnoreCase);
+            if (!same)
+            {
+                jsonDiffers++;
+                if (first.Length == 0)
+                {
+                    string x = Compact(RecordSerializer.ToJson(w)), y = Compact(json); int at = 0;
+                    while (at < x.Length && at < y.Length && x[at] == y[at]) at++;
+                    string Around(string s) => s[Math.Max(0, at - 60)..Math.Min(s.Length, at + 100)];
+                    first = $"{w.EditorID} ({key}) of {r[1]}: Mutagen …{Around(x)}…, here …{Around(y)}…";
+                }
+            }
             string holder = loaded.Last(m => m.Weapons.RecordCache.ContainsKey(key)).ModKey.FileName.String;
             if (!holder.Equals((string)r[1]!, StringComparison.OrdinalIgnoreCase)) { pluginDiffers++; if (first.Length == 0) first = $"{key}: SQL says {r[1]}, Mutagen {holder}"; }
         }
@@ -149,7 +161,9 @@ static class Tests
         var parts = new List<string>(); long total = 0, records = 0;
         foreach (var (type, get) in types)
         {
-            var a = c.Ok($"SELECT l.FromKey, l.ToKey FROM {type} t JOIN Links l ON l.FromKey = t.FormKey", SF);
+            // (a statement that reads ToKey has every type read, in case it asks what points at the view's records: heavy here)
+            string sql = $"SELECT l.FromKey, l.ToKey FROM {type} t JOIN Links l ON l.FromKey = t.FormKey";
+            var a = Ctx.Must(c.Engine.Run(new QueryRequest { Sql = sql, Plugins = new[] { SF }, PageRows = 5_000_000, AllowHeavy = true }), sql);
             var got = new List<string>(); var json = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var r in a.Rows)
             {

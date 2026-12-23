@@ -1,8 +1,12 @@
 // sources: how does the player get each item a plugin adds? From every item the links are followed backwards,
 // through leveled lists, form lists and outfits, until they reach something the player meets: a quest (a stage
 // reward, an alias, a script property), a recipe with its conditions and workbench, a vendor or container, a placed
-// copy in a cell, an NPC. For each item the answer says whether any path ends at something the player can reach.
+// copy in a cell, an NPC, a creature. For each item the answer says whether any path ends at something the player can reach.
 // "What points at this" comes from an IBackLinks (BackLinks.cs).
+// "Yes" takes a source that shows it (GAPS S279): a recipe that makes the item at a bench, a stage's reward, an alias that
+// creates it, a script that says player.AddItem, a merchant's chest, a copy, a container or a carrier placed in a cell that
+// isn't a test cell. A link that only names the item (a script's property, a quest's list) is "unclear", with its record named.
+// An actor that takes its items (or its death item) from a template doesn't have its own: they are no source (GAPS S282).
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using BethAgent.Compare;
@@ -34,7 +38,7 @@ public enum Reach { No, Unclear, Yes }
 
 public sealed class ItemSource
 {
-    /// <summary>Recipe, Quest, Vendor, Injected, Container, Placed, NPC, Script, Unused list, Other.</summary>
+    /// <summary>Recipe, Quest, Vendor, Injected, Container, Placed, NPC, Creature, Script, Unused list, Other.</summary>
     public required string Kind { get; init; }
     public required string Text { get; init; }
     /// <summary>A shorter text for the compact answer, when the full one is long (a script that adds to dozens of lists).</summary>
@@ -57,9 +61,10 @@ public sealed class ItemSource
     /// <summary>For a placed copy or a container: how many copies, and the cells.</summary>
     public int Count { get; init; }
     /// <summary>For a vendor, how it was found: "faction" (a faction's merchant container is a placed copy of the
-    /// container) or "editorId" (only an EditorID with "Vendor" in it; no faction names a chest of it).</summary>
+    /// container), "merchant" (the same by the placed merchant's own container, in the games whose factions have none) or
+    /// "editorId" (only an EditorID with "Vendor" in it; nothing names a chest of it).</summary>
     public string? FoundBy { get; init; }
-    /// <summary>For a vendor found by its faction: the factions and their chests.</summary>
+    /// <summary>For a vendor found by its faction or its placed merchant: those and their chests.</summary>
     public List<VendorChest>? Vendors { get; init; }
     /// <summary>For a script that adds the item to lists, how that was told (<see cref="ListTargets.FoundBy"/>): "code"
     /// (its compiled code calls AddForm on the list with the item), "struct" or "name" (the older rules, when the code
@@ -67,6 +72,10 @@ public sealed class ItemSource
     public string? InjectorFoundBy { get; init; }
 
     public bool Gated => Conditions != null && Conditions.Any(c => c.Function != "GetLevel");
+
+    /// <summary>What gates a recipe, as text: its conditions but the player's level. A level joined to another condition with OR
+    /// is part of what that one asks, so a run of OR is left out only as a whole (GAPS S279).</summary>
+    public string Gate => Conditions == null ? "" : ConditionReader.Text(ConditionReader.Runs(Conditions).Where(r => r.Any(c => c.Function != "GetLevel")).SelectMany(r => r).ToList());
 
     public JsonObject ToJson()
     {
@@ -93,7 +102,7 @@ public sealed class SourcedItem
     public string Name { get; init; } = "";
     public required string Signature { get; init; }
     public required string Type { get; init; }
-    /// <summary>NonPlayable, "race X" (an armor for another race than the human one).</summary>
+    /// <summary>NonPlayable, CantDrop, EmbeddedWeapon (what the item's own flags say), "race X" (an armor for another race than the human one).</summary>
     public List<string> Flags { get; init; } = new();
     public List<ItemSource> Sources { get; } = new();
     /// <summary>Records that only test for the item in a condition: not sources.</summary>
@@ -102,7 +111,7 @@ public sealed class SourcedItem
     /// <summary>Whether any path ends at something the player can reach.</summary>
     public Reach Reach => Sources.Count == 0 ? Reach.No : Sources.Max(s => s.Reach);
 
-    internal static readonly string[] KindOrder = { "Recipe", "Quest", "Vendor", "Injected", "Container", "Placed", "NPC", "Script", "Unused list", "Other" };
+    internal static readonly string[] KindOrder = { "Recipe", "Quest", "Vendor", "Injected", "Container", "Placed", "NPC", "Creature", "Script", "Unused list", "Other" };
 
     /// <summary>The item's sources in a few words: Craftable (gated), Quest, Vendor, World loot, …</summary>
     public string Verdict
@@ -121,6 +130,7 @@ public sealed class SourcedItem
                     case "Injected": words.Add("Injected into lists"); break;
                     case "Container": case "Placed": if (!words.Contains("World loot")) words.Add("World loot"); break;
                     case "NPC": words.Add(Sources.Where(s => s.Kind == "NPC").All(s => s.Reach == Reach.No) ? "NPC skin" : "On NPCs"); break;
+                    case "Creature": words.Add("On creatures"); break;
                     case "Script": words.Add("Script"); break;
                 }
             string? race = Flags.FirstOrDefault(f => f.StartsWith("race ", StringComparison.Ordinal));
@@ -132,8 +142,7 @@ public sealed class SourcedItem
     }
 
     /// <summary>What gates the item's recipes: their conditions other than the player's level.</summary>
-    public string Gate => string.Join(" | ", Sources.Where(s => s.Kind == "Recipe" && s.Gated)
-        .Select(s => string.Join(" · ", s.Conditions!.Where(c => c.Function != "GetLevel").Select(c => c.Text))).Distinct());
+    public string Gate => string.Join(" | ", Sources.Where(s => s.Kind == "Recipe" && s.Gated).Select(s => s.Gate).Distinct());
 
     public string ReachText => Reach switch { Reach.Yes => "yes", Reach.Unclear => "unclear", _ => "no" };
 
@@ -207,7 +216,7 @@ public sealed class SourcesAnswer : ReportAnswer
             {
                 var list = group.OrderBy(s => s.Via.Count).ThenBy(s => s.Text, StringComparer.OrdinalIgnoreCase).ToList();
                 // Loot spread through shared lists reaches hundreds of NPCs and cells: those kinds fold into one line
-                if (!o.Detail && list.Count > 5 && group.Key is "NPC" or "Placed" or "Container")
+                if (!o.Detail && list.Count > 5 && group.Key is "NPC" or "Creature" or "Placed" or "Container")
                 {
                     body.Rows.Add($"  - {group.Key}: {N(list.Count)} sources, e.g. {string.Join("; ", list.Take(3).Select(s => s.Text))}");
                     continue;
@@ -230,12 +239,99 @@ public sealed partial class SourcesReport
     const string HumanRace = GameInfo.HumanRace;
     /// <summary>Records that only pass an item along: the walk goes through them to whatever uses them.</summary>
     static readonly HashSet<string> Hops = new(StringComparer.Ordinal) { "LVLI", "FLST", "OTFT" };
-    static readonly HashSet<string> PlacedSignatures = new(StringComparer.Ordinal) { "REFR", "ACHR" };
+    static readonly HashSet<string> PlacedSignatures = new(StringComparer.Ordinal) { "REFR", "ACHR", "ACRE" };
+    /// <summary>What PlacedIn says for a placed copy whose cell the header index doesn't know.</summary>
+    const string NoCell = "(no cell)";
+    /// <summary>False for the games before Papyrus: a script's source is in the record that runs it, and factions name no chests.</summary>
+    static readonly bool Papyrus = GameInfo.HasPapyrus;
     /// <summary>How a vendor was found, said on each vendor source.</summary>
-    const string ByFaction = "found by the faction's merchant container";
-    const string ByEditorId = "found by its EditorID only (no faction of the searched plugins or their masters names a chest of it)";
+    static readonly string FoundByLink = GameInfo.HasPapyrus ? "faction" : "merchant";
+    static readonly string ByFaction = GameInfo.HasPapyrus ? "found by the faction's merchant container" : "found by the placed merchant's own container";
+    static readonly string ByEditorId = GameInfo.HasPapyrus ? "found by its EditorID only (no faction of the searched plugins or their masters names a chest of it)"
+        : "found by its EditorID only (no placed merchant of the searched plugins or their masters names a chest of it)";
+    /// <summary>Skyrim's benches that improve an item the player has: their recipes "create" the item they are given (GAPS S279).</summary>
+    static readonly HashSet<string> ImprovingBenches = new(StringComparer.OrdinalIgnoreCase) { "CraftingSmithingArmorTable", "CraftingSmithingSharpeningWheel" };
 
     [GeneratedRegex(@"^Stages\[(\d+)\]\..*\.Rewards\[\d+\]")] private static partial Regex StageReward();
+    [GeneratedRegex(@"^Stages\[\d+\]")] private static partial Regex AtStage();
+    /// <summary>
+    /// A cell the makers tried things in, by its EditorID (GAPS S282; <see cref="TestCellRule"/> says it to the user). A prefix may
+    /// stand first: letters and a number (DLC02TestWeap) or anything up to an underscore (MyMod_testroom), but not the number of a
+    /// place (Fallout 4's DN084, Starfield's LC043, Vault92), where a Test... is a part of that place. Then comes Test or QA as a
+    /// word of its own, with up to four small letters before it (TestEnchanted, zTestCell); or the same in small letters
+    /// (testPhilBombs, zz_test01: only a's or z's before it, so that Contest and Latest aren't taken); or Test at the start of a
+    /// longer word (testcell, Testrootcave, testist3) that isn't an English one (Testament, Testimony, Testing, Tester, ...); or QA.
+    /// Besides: TestCell anywhere, and Oblivion's own TestingHall.
+    /// </summary>
+    [GeneratedRegex(@"^(?:(?!(?:DN|LC|Vault)\d)(?:[A-Za-z]{0,6}\d{1,3}|\w*_))?(?:(?:_*[a-z]{0,4}_*(?:Test|TEST|QA)|(?:a+|z+)?_*(?:test|qa))(?![a-z])|(?:a+|z+)?_*(?:Test|TEST|test)(?!ament|at(?:e|or)|e[dr]|icl|if[iy]|imon|ing|oster|udo|y(?![a-z]))[a-z]|_*QA)|Test_?[Cc]ell|^TestingHall$")]
+    private static partial Regex TestCell();
+    const string TestCellRule = "A cell is told apart as a test cell by its EditorID: Test or QA at its start (testcell, zTestCell, QASmoke) or after a prefix such as DLC02 or MyMod_, or TestCell anywhere in it. A longer English word (Testing, Testament, Contest) isn't taken for one, but Oblivion's TestingHall is.";
+
+    /// <summary>What a record's own flags say of taking the item: NonPlayable, CantDrop, EmbeddedWeapon (a weapon that is part of
+    /// its carrier). Each game has them in another field, and under one of a few names; Starfield's weapons have the first two as
+    /// yes or no fields of their own (NonPlayable, CannotDrop: GAPS S282).</summary>
+    static HashSet<string> Marks(JsonObject record)
+    {
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        void Look(JsonObject o)
+        {
+            foreach (var (name, x) in o)
+            {
+                if (name.Contains("Flag", StringComparison.Ordinal) && x is JsonArray or JsonValue)
+                {
+                    foreach (string? flag in x is JsonArray names ? names.Select(ReportSession.Str).ToArray() : new[] { ReportSession.Str(x) })
+                        if (flag is "NonPlayable" or "NotPlayable") found.Add("NonPlayable");
+                        else if (flag is "CantDrop" or "CannotDrop") found.Add("CantDrop");
+                        else if (flag == "EmbeddedWeapon") found.Add("EmbeddedWeapon");
+                }
+                else if (name is "NonPlayable" or "CannotDrop") { if (x is JsonValue v && v.TryGetValue<bool>(out bool yes) && yes) found.Add(name == "CannotDrop" ? "CantDrop" : name); }
+                else if (x is JsonObject inner) Look(inner);
+            }
+        }
+        Look(record);
+        return found;
+    }
+
+    /// <summary>The place a link's path names in a record's JSON ("Aliases[3]"). The record itself for "", null where there is none.</summary>
+    static JsonNode? At(JsonNode? node, string path)
+    {
+        foreach (string step in path.Split('.', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int b = step.IndexOf('[');
+            if (node is not JsonObject o) return null;
+            node = o[b < 0 ? step : step[..b]];
+            for (; b >= 0; b = step.IndexOf('[', b + 1))
+            {
+                if (node is not JsonArray a || !int.TryParse(step.AsSpan(b + 1, step.IndexOf(']', b) - b - 1), out int i) || i < 0 || i >= a.Count) return null;
+                node = a[i];
+            }
+        }
+        return node;
+    }
+
+    /// <summary>True for a quest alias that is the player: forced to the player's reference, or the player's actor (the same IDs in
+    /// every game that has aliases).</summary>
+    static bool IsPlayer(JsonObject? alias) => alias != null
+        && (ReportSession.IsLink(alias["ForcedReference"], out var reference) && ReportSession.Canon(reference).Equals("000014:" + GameInfo.MainPlugin, StringComparison.OrdinalIgnoreCase)
+            || ReportSession.IsLink(alias["UniqueActor"], out var actor) && ReportSession.Canon(actor).Equals("000007:" + GameInfo.MainPlugin, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// The line of a script kept in a record that gives the item to the player (player.AddItem Sword 1), for a link the script
+    /// holds (its References list, which only says that the script names the record). Null when no line does.
+    /// </summary>
+    static string? GivesToPlayer(RecordView? view, string path, string editorId)
+    {
+        int at = path.LastIndexOf("References[", StringComparison.Ordinal);
+        if (view == null || at < 0 || At(view.Json, path[..at]) is not JsonObject script || ReportSession.Str(script["SourceCode"]) is not { } source) return null;
+        var gives = new Regex($@"\bplayer(?:ref)?\s*\.\s*additem(?:healthpercent)?[\s,(""]+{Regex.Escape(editorId)}(?!\w)", RegexOptions.IgnoreCase);
+        foreach (string raw in source.Split('\n', '\r'))
+        {
+            // (what follows a semicolon is a comment)
+            string line = raw.Split(';')[0].Trim();
+            if (gives.IsMatch(line)) return line;
+        }
+        return null;
+    }
 
     /// <param name="plugin">A plugin's name in Data, or a file's path.</param>
     public SourcesAnswer Sources(string plugin, SourcesOptions? options = null)
@@ -263,12 +359,15 @@ public sealed partial class SourcesReport
             }
             foreach (var w in options.With) { var ws = _s.Side(w); AddPlugin(ws.Engine, ws.Plugin); }
             if (options.Dependents && side.InData)
-                foreach (var d in _s.Index.Plugins.Where(d => d.Order.Enabled && d.Header != null && d.Header.Masters.Any(m => m.Equals(p.Name, StringComparison.OrdinalIgnoreCase))).OrderBy(d => d.Order.Position))
+                foreach (var d in _s.Index.Plugins.Where(d => d.InPlay && d.Header != null && d.Header.Masters.Any(m => m.Equals(p.Name, StringComparison.OrdinalIgnoreCase))).OrderBy(d => d.Order.Position))
                     AddPlugin(_s.Engine, d);
             answer.Searched.AddRange(searched.Select(x => x.Plugin.Name));
             var links = options.BackLinks?.Invoke(scope, searched) ?? new ByteBackLinks(_s, scope, searched);
             // Vendors as the game finds them: from the factions of the searched plugins and their masters, read when first needed
             var vendors = new VendorIndex(_s, scope, VendorIndex.PluginsFor(_s, searched)) { Depth = depth };
+            // Where an actor that carries an item stands: in the same plugins, read when one is first met
+            var testCells = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            var actors = new ActorPlaces(vendors, IsTest);
             var searchedNames = new HashSet<string>(searched.Select(x => x.Plugin.Name), StringComparer.OrdinalIgnoreCase);
             // The compiled code of the scripts that hold an item in a property: does it add it to a list (an injector)?
             var code = new ScriptInjections(_s.Archives);
@@ -291,7 +390,7 @@ public sealed partial class SourcesReport
             var views = new Dictionary<string, RecordView?>(StringComparer.OrdinalIgnoreCase);
             RecordView? ViewOf(Hit hit)
             {
-                string key = hit.Plugin.Name + "|" + hit.Ref.Entry;
+                string key = hit.Plugin.Name + "|" + hit.Ref.Entry + (hit.Won ? "|won" : "");
                 if (views.TryGetValue(key, out var have)) return have;
                 try { return views[key] = _s.View(scope, hit); }
                 catch (ReportException) { return views[key] = null; }
@@ -347,7 +446,9 @@ public sealed partial class SourcesReport
                 var info = hit.Info;
                 var view = ViewOf(hit);
                 var flags = new List<string>();
-                if ((seg[i].Flags & 0x4) != 0) flags.Add("NonPlayable");
+                var marks = view == null ? new HashSet<string>() : Marks(view.Json);
+                if ((Papyrus && (seg[i].Flags & 0x4) != 0) || marks.Contains("NonPlayable")) flags.Add("NonPlayable");
+                foreach (string mark in new[] { "CantDrop", "EmbeddedWeapon" }) if (marks.Contains(mark)) flags.Add(mark);
                 if (info.Signature == "ARMO" && view != null && ReportSession.IsLink(view.Json["Race"], out var race) && !ReportSession.Canon(race).Equals(HumanRace, StringComparison.OrdinalIgnoreCase))
                     flags.Add($"race {EditorIdOf(ReportSession.Canon(race))}");
                 var item = new SourcedItem
@@ -363,7 +464,19 @@ public sealed partial class SourcesReport
             // ---- the walk
             List<(string Cell, int Count)> PlacedIn(string formKey) =>
                 links.Into(formKey).Where(l => PlacedSignatures.Contains(l.Signature) && l.Path == "Base")
-                    .GroupBy(l => l.Parent ?? "(no cell)", StringComparer.OrdinalIgnoreCase).Select(g => (g.Key, g.Count())).ToList();
+                    .GroupBy(l => l.Parent ?? NoCell, StringComparer.OrdinalIgnoreCase).Select(g => (g.Key, g.Count())).ToList();
+
+            // A cell is named as it is. One whose EditorID says that it is a test cell is told apart, and what stands there doesn't
+            // count as something the player gets; whether any other cell can be entered isn't looked at (GAPS S279). Each cell is
+            // looked at once a run
+            bool IsTest(string cell) => cell.Length > 0 && cell != NoCell && (testCells.TryGetValue(cell, out bool test) ? test : testCells[cell] = TestCell().IsMatch(EditorIdOf(cell)));
+            bool InWorld(string cell) => cell.Length > 0 && cell != NoCell && !IsTest(cell);
+            string CellText(string cell) => cell.Length == 0 || cell == NoCell ? "a cell that isn't known" : label(cell) + (IsTest(cell) ? " [a test cell, by its EditorID]" : "");
+            string CellsText(IEnumerable<(string Cell, int Count)> cells)
+            {
+                var list = cells.OrderBy(c => InWorld(c.Cell) ? 0 : 1).ToList();
+                return string.Join(", ", list.Take(4).Select(c => CellText(c.Cell) + (c.Count > 1 ? $" ×{c.Count}" : ""))) + (list.Count > 4 ? $" (+{list.Count - 4} more)" : "");
+            }
 
             void Walk(SourcedItem item)
             {
@@ -398,7 +511,7 @@ public sealed partial class SourcesReport
                     var (key, via) = queue.Dequeue();
                     var placed = PlacedIn(key);
                     foreach (var (cell, n) in placed)
-                        Add(new ItemSource { Kind = "Placed", Text = $"placed in cell {(cell == "(no cell)" ? cell : label(cell))}{(n > 1 ? $" ×{n}" : "")}", Via = via, ViaLabels = Labels(via), Reach = Reach.Yes, Count = n, Record = cell == "(no cell)" ? null : cell });
+                        Add(new ItemSource { Kind = "Placed", Text = $"placed in cell {(cell == NoCell ? cell : CellText(cell))}{(n > 1 ? $" ×{n}" : "")}", Via = via, ViaLabels = Labels(via), Reach = InWorld(cell) ? Reach.Yes : Reach.Unclear, Count = n, Record = cell == NoCell ? null : cell });
 
                     // (a form list whose AddToList names this one adds to it; it doesn't hold what this one holds)
                     var inbound = links.Into(key).Where(l => !(PlacedSignatures.Contains(l.Signature) && l.Path == "Base") && !(l.Signature == "FLST" && l.Path == "AddToList")).ToList();
@@ -427,21 +540,44 @@ public sealed partial class SourcesReport
                             if (seen.Add(r.FromKey) && via.Count < depth) queue.Enqueue((r.FromKey, via.Append(r.FromKey).ToList()));
                             continue;
                         }
-                        Add(Classify(r, via));
+                        Add(Classify(r, via, key, item));
                     }
                     if (addedTo is { } to && seen.Add(to) && via.Count < depth)
                         queue.Enqueue((to, via.Append(to).ToList()));
                 }
             }
 
-            ItemSource Classify(BackLink r, List<string> via)
+            // One link into the item, or into the last list it is in (asked): what kind of source the record that holds it is
+            ItemSource Classify(BackLink r, List<string> via, string asked, SourcedItem item)
             {
                 string who = label(r.FromKey);
                 string path = r.Path;
                 bool vendor = (r.EditorId ?? "").Contains("Vendor", StringComparison.OrdinalIgnoreCase);
                 bool script = path.StartsWith("VirtualMachineAdapter", StringComparison.Ordinal);
+                // A script kept in the record itself (the games before Papyrus) names the item in its References
+                bool recordScript = !Papyrus && path.Contains("References[", StringComparison.Ordinal);
                 ItemSource Make(string kind, string text, Reach reach) =>
                     new() { Kind = kind, Text = text, Via = via, ViaLabels = Labels(via), Reach = reach, Record = r.FromKey };
+                // What an actor carries is there to take where the actor stands, unless the item's own flags say that it can't be taken.
+                // An actor that takes this part from a template (its items by the Inventory flag, its death item by Traits, in Starfield by Inventory) doesn't have
+                // what its own record lists (GAPS S282)
+                ItemSource Carried(string kind, string text, ActorPart part = ActorPart.Inventory)
+                {
+                    var (places, namedBy, takenFrom) = actors.Of(r.FromKey, part);
+                    if (takenFrom != null)
+                        return Make("Other", $"in the own {(part == ActorPart.DeathItem ? "death item" : path.Contains("Outfit", StringComparison.Ordinal) ? "outfit" : "inventory")} of {(kind == "NPC" ? kind : "creature")} {who}, which isn't used: it takes its {(part == ActorPart.DeathItem ? "traits, and the death item with them," : "inventory")} from its template {label(takenFrom)}", Reach.No);
+                    // Each way to a placed actor with its own cells, the ways to the world first: the actor itself may stand in a test
+                    // cell only, and one that takes its items from it in the world (GAPS S282)
+                    var ways = places.GroupBy(p => string.Join("|", p.Through)).OrderBy(g => g.Any(p => InWorld(p.Cell)) ? 0 : 1).ToList();
+                    string Way(IGrouping<string, ActorPlace> way, int at) =>
+                        (way.Key.Length > 0 ? (at == 0 ? "placed " : "") + "through " + string.Join(" → ", way.First().Through.Select(label)) : at == 0 ? "placed" : "itself") + " in " + CellsText(way.Select(p => (p.Cell, p.Count)));
+                    string where = places.Count > 0 ? string.Join("; ", ways.Take(3).Select(Way)) + (ways.Count > 3 ? $"; (+{ways.Count - 3} more ways to a placed one)" : "")
+                        : namedBy != null ? $"not placed itself; {label(namedBy)} names it, and no placed actor of that was found in the searched plugins or their masters"
+                        : "not placed in the searched plugins or their masters";
+                    string kept = item.Flags.Contains("CantDrop") ? "; the item is marked as one that can't be dropped" : item.Flags.Contains("EmbeddedWeapon") ? "; the item is marked as a weapon built into its carrier"
+                        : item.Flags.Contains("NonPlayable") ? "; the item is marked not playable" : "";
+                    return Make(kind, $"{text}, {where}{kept}", kept.Length == 0 && places.Any(p => InWorld(p.Cell)) ? Reach.Yes : Reach.Unclear);
+                }
 
                 switch (r.Signature)
                 {
@@ -458,62 +594,126 @@ public sealed partial class SourcesReport
                         // Scripts that add the item's list to other lists while the game runs (leveled-list injectors)
                         if (script && Injected(r, via, view, true) is { } injected) return injected;
                         if (path.StartsWith("Aliases[", StringComparison.Ordinal) && path.Contains("CreateReferenceToObject", StringComparison.Ordinal)) return Make("Quest", $"{who} alias creates it ({ShortPath(path)})", Reach.Yes);
-                        if (path.StartsWith("Aliases[", StringComparison.Ordinal) && path.Contains(".Items[", StringComparison.Ordinal)) return Make("Quest", $"{who} alias inventory ({ShortPath(path)})", Reach.Yes);
-                        if (script) return Make("Quest", $"{who} script property ({ShortPath(path)})", Reach.Yes);
-                        return Make("Quest", $"{who} ({ShortPath(path)})", Reach.Yes);
+                        int itemsAt = path.IndexOf(".Items[", StringComparison.Ordinal);
+                        if (path.StartsWith("Aliases[", StringComparison.Ordinal) && itemsAt > 0)
+                        {
+                            bool player = IsPlayer(At(view?.Json, path[..itemsAt]) as JsonObject);
+                            return Make("Quest", $"{who} alias inventory ({ShortPath(path)}), {(player ? "the player's" : "of an alias that isn't shown to be the player")}", player ? Reach.Yes : Reach.Unclear);
+                        }
+                        if (recordScript)
+                        {
+                            var at = AtStage().Match(path) is { Success: true } s ? At(view?.Json, s.Value) as JsonObject : null;
+                            string stageText = at == null ? "" : $" at stage {ReportSession.Str(at["Index"] ?? at["Stage"]) ?? "0"}";
+                            return GivesToPlayer(view, path, EditorIdOf(asked)) is { } gives ? Make("Quest", $"{who} gives it{stageText}: {gives}", Reach.Yes)
+                                : Make("Quest", $"{who} names it in a script{stageText} ({ShortPath(path)}), with no line that gives it to the player", Reach.Unclear);
+                        }
+                        // A link alone doesn't say what the quest does with the item: it may take it away
+                        return Make("Quest", script ? $"{who} script property ({ShortPath(path)})" : $"{who} ({ShortPath(path)})", Reach.Unclear);
                     }
                     case "DIAL" or "INFO" or "SCEN":
                     {
                         // Dialogue and scenes belong to a quest: a script property on one is the quest's
                         string quest = QuestOf(r);
-                        return Make("Quest", $"{label(quest)} {(r.Signature == "SCEN" ? "scene" : "dialogue")} {(script ? "script property" : "link")} ({r.Signature} {who}, {ShortPath(path)})", Reach.Yes);
+                        string what = r.Signature == "SCEN" ? "scene" : "dialogue";
+                        if (recordScript && GivesToPlayer(ViewOf(r.From), path, EditorIdOf(asked)) is { } gives) return Make("Quest", $"{label(quest)} {what} gives it: {gives} ({r.Signature} {who})", Reach.Yes);
+                        return Make("Quest", $"{label(quest)} {what} {(script ? "script property" : recordScript ? "script, with no line that gives it to the player" : "link")} ({r.Signature} {who}, {ShortPath(path)})", Reach.Unclear);
                     }
                     case "COBJ":
                     {
-                        if (!path.StartsWith("CreatedObject", StringComparison.Ordinal)) return Make("Other", $"consumed by recipe {who} ({ShortPath(path)})", Reach.No);
                         var view = ViewOf(r.From);
-                        string? bench = view != null && ReportSession.IsLink(view.Json["WorkbenchKeyword"], out var wb) ? label(ReportSession.Canon(wb)) : null;
+                        string? benchKey = view != null && ReportSession.IsLink(view.Json["WorkbenchKeyword"], out var wb) ? ReportSession.Canon(wb) : null;
+                        string? bench = benchKey == null ? null : label(benchKey);
+                        // Fallout 4: a recipe in a scrap category takes the "created" object apart into its components
+                        string? scrap = view == null ? null : ScrapCategory(view.Json, benchKey);
+                        if (!path.StartsWith("CreatedObject", StringComparison.Ordinal))
+                            return scrap != null && path.StartsWith("Components[", StringComparison.Ordinal) ? Make("Other", $"what scrap recipe {who} gives back ({ShortPath(path)})", Reach.Unclear)
+                                : Make("Other", $"consumed by recipe {who} ({ShortPath(path)})", Reach.No);
+                        if (scrap != null) return Make("Other", $"taken apart by scrap recipe {who} (category {label(scrap)}), which doesn't make it", Reach.No);
+                        if (benchKey != null && ImprovingBenches.Contains(EditorIdOf(benchKey))) return Make("Other", $"improved by recipe {who} at {bench}, which needs the item and doesn't make one", Reach.No);
                         var conds = view == null ? new List<ConditionInfo>() : conditions.Read(view.Json["Conditions"]);
                         return new ItemSource
                         {
-                            Kind = "Recipe", Text = $"made by {who} at {bench ?? "no bench"}; conditions: {(conds.Count == 0 ? "none" : string.Join(" · ", conds.Select(c => c.Text)))}",
-                            Via = via, ViaLabels = Labels(via), Reach = Reach.Yes, Record = r.FromKey, Conditions = conds, Workbench = bench,
+                            Kind = "Recipe", Text = $"made by {who} at {bench ?? "no bench"}; conditions: {(conds.Count == 0 ? "none" : ConditionReader.Text(conds))}",
+                            // (a recipe that names no bench isn't shown to be at any)
+                            Via = via, ViaLabels = Labels(via), Reach = bench == null ? Reach.Unclear : Reach.Yes, Record = r.FromKey, Conditions = conds, Workbench = bench,
+                        };
+                    }
+                    case "RCPE":
+                    {
+                        // New Vegas's recipes: Outputs are made, Ingredients used up; the category is the menu that shows it
+                        if (!path.StartsWith("Outputs[", StringComparison.Ordinal)) return Make("Other", $"consumed by recipe {who} ({ShortPath(path)})", Reach.No);
+                        var view = ViewOf(r.From);
+                        string? menu = view != null && ReportSession.IsLink(view.Json["Category"], out var ck) ? label(ReportSession.Canon(ck)) : null;
+                        string skill = view != null && view.Json["Level"] is JsonValue lv && lv.TryGetValue<int>(out int level) && level > 0 ? $", needs {ReportSession.Str(_s.Value(view.Json, view.Type, "Skill")) ?? "a skill"} {level}" : "";
+                        var conds = view == null ? new List<ConditionInfo>() : conditions.Read(view.Json["Conditions"]);
+                        return new ItemSource
+                        {
+                            Kind = "Recipe", Text = $"made by {who} in {(menu == null ? "no recipe category" : "recipe category " + menu)}{skill}; conditions: {(conds.Count == 0 ? "none" : ConditionReader.Text(conds))}",
+                            Via = via, ViaLabels = Labels(via), Reach = menu == null ? Reach.Unclear : Reach.Yes, Record = r.FromKey, Conditions = conds,
                         };
                     }
                     case "CONT":
                     {
-                        // A vendor's chest is the placed container a faction names as its merchant container
+                        // A vendor's chest is the placed container a faction (or a placed merchant) names as its merchant container
                         var sellers = vendors.OfContainer(r.FromKey);
-                        if (sellers.Count > 0) return VendorSource(sellers.ToList(), r.FromKey, via);
+                        if (sellers.Any(Sells)) return VendorSource(sellers.ToList(), r.FromKey, via);
                         var cells = PlacedIn(r.FromKey);
-                        string where = cells.Count == 0 ? "not placed in the searched plugins"
-                            : "placed in " + string.Join(", ", cells.Take(4).Select(c => label(c.Cell) + (c.Count > 1 ? $" ×{c.Count}" : ""))) + (cells.Count > 4 ? $" (+{cells.Count - 4} more)" : "");
+                        // (merchants that stand in test cells only sell the player nothing, but a copy of their chest in the world can be opened)
+                        if (sellers.Count > 0 && !cells.Any(c => InWorld(c.Cell))) return VendorSource(sellers.ToList(), r.FromKey, via);
+                        string where = cells.Count == 0 ? "not placed in the searched plugins" : "placed in " + CellsText(cells);
                         return new ItemSource
                         {
                             Kind = vendor ? "Vendor" : "Container", Text = $"in container {who}, {where}{(vendor ? "; " + ByEditorId : "")}", Via = via, ViaLabels = Labels(via),
-                            Reach = vendor || cells.Count > 0 ? Reach.Yes : Reach.Unclear, Record = r.FromKey, Count = cells.Sum(c => c.Count), FoundBy = vendor ? "editorId" : null,
+                            Reach = cells.Any(c => InWorld(c.Cell)) ? Reach.Yes : Reach.Unclear, Record = r.FromKey, Count = cells.Sum(c => c.Count), FoundBy = vendor ? "editorId" : null,
                         };
                     }
                     case "NPC_":
                         if (path == "Skin") return Make("NPC", $"skin of NPC {who} (not lootable)", Reach.No);
-                        if (path.StartsWith("DeathItem", StringComparison.Ordinal)) return Make("NPC", $"death item of NPC {who}", Reach.Yes);
-                        if (path.Contains("Outfit", StringComparison.Ordinal)) return Make("NPC", $"worn by NPC {who} ({path})", Reach.Yes);
-                        if (path.StartsWith("Items", StringComparison.Ordinal)) return Make("NPC", $"carried by NPC {who}", Reach.Yes);
+                        if (path.StartsWith("DeathItem", StringComparison.Ordinal)) return Carried("NPC", $"death item of NPC {who}", ActorPart.DeathItem);
+                        if (path.Contains("Outfit", StringComparison.Ordinal)) return Carried("NPC", $"worn by NPC {who} ({path})");
+                        if (path.StartsWith("Items", StringComparison.Ordinal)) return Carried("NPC", $"carried by NPC {who}");
                         if (script) return Injected(r, via, ViewOf(r.From), false) ?? Make("Script", $"script property on NPC {who} ({ShortPath(path)})", Reach.Unclear);
-                        return Make("NPC", $"NPC {who} ({ShortPath(path)})", Reach.Yes);
+                        return Make("NPC", $"NPC {who} ({ShortPath(path)})", Reach.Unclear);
+                    case "CREA":
+                        // The older games' creatures: what they carry (Items) and drop. The weapons in their melee list are what they
+                        // fight with, not something they have on them
+                        if (path.StartsWith("DeathItem", StringComparison.Ordinal)) return Carried("Creature", $"death item of creature {who}", ActorPart.DeathItem);
+                        if (path.StartsWith("Items", StringComparison.Ordinal)) return Carried("Creature", $"carried by creature {who}");
+                        if (path.StartsWith("MeleeWeaponList", StringComparison.Ordinal)) return Make("Other", $"in the list of weapons creature {who} fights with, not carried by it", Reach.No);
+                        return Make("Other", $"CREA {who} ({ShortPath(path)})", Reach.Unclear);
                     case "RACE":
                         return Make("NPC", $"skin of race {who} (not lootable)", Reach.No);
                     case "LVLN":
-                        return Make("NPC", $"leveled NPC {who} ({ShortPath(path)})", Reach.Yes);
+                        return Make("NPC", $"leveled NPC {who} ({ShortPath(path)})", Reach.Unclear);
                     case "FACT":
                     {
+                        // (the list of what a faction's vendors trade in: not what they have)
                         bool sells = vendor || path.Contains("Vendor", StringComparison.OrdinalIgnoreCase);
-                        return Make(sells ? "Vendor" : "Other", $"faction {who} ({ShortPath(path)})", sells ? Reach.Yes : Reach.Unclear);
+                        return Make(sells ? "Vendor" : "Other", $"faction {who} ({ShortPath(path)})", Reach.Unclear);
                     }
+                    case "SCPT":
+                        return Make("Script", GivesToPlayer(ViewOf(r.From), path, EditorIdOf(asked)) is { } line ? $"script {who} gives it to the player: {line} (where the script runs isn't looked at)"
+                            : $"named in script {who}, with no line that gives it to the player", Reach.Unclear);
                 }
+                if (recordScript && GivesToPlayer(ViewOf(r.From), path, EditorIdOf(asked)) is { } given)
+                    return Make("Script", $"script in {r.Signature} {who} gives it to the player: {given} (when it runs isn't looked at)", Reach.Unclear);
                 if (script) return Injected(r, via, ViewOf(r.From), false) ?? Make("Script", $"script property on {r.Signature} {who} ({ShortPath(path)})", Reach.Unclear);
-                if (vendor) return new ItemSource { Kind = "Vendor", Text = $"{r.Signature} {who} ({ShortPath(path)}); {ByEditorId}", Via = via, ViaLabels = Labels(via), Reach = Reach.Yes, Record = r.FromKey, FoundBy = "editorId" };
+                if (vendor) return new ItemSource { Kind = "Vendor", Text = $"{r.Signature} {who} ({ShortPath(path)}); {ByEditorId}", Via = via, ViaLabels = Labels(via), Reach = Reach.Unclear, Record = r.FromKey, FoundBy = "editorId" };
                 return Make("Other", $"{r.Signature} {who} ({ShortPath(path)})", Reach.Unclear);
+            }
+
+            // The category that makes a Fallout 4 recipe a scrap recipe: the game's two, or a mod's own (one with Scrap in its
+            // name, on a recipe that names no bench: one that makes something has one). Told by the category, never by the
+            // recipe's own name (GAPS S279)
+            string? ScrapCategory(JsonObject recipe, string? bench)
+            {
+                foreach (var c in recipe["Categories"] as JsonArray ?? new JsonArray())
+                {
+                    if (!ReportSession.IsLink(c, out var category)) continue;
+                    string id = EditorIdOf(ReportSession.Canon(category));
+                    if (id is "ModRecipeFilterScrap" or "WorkshopRecipeFilterScrap" || (bench == null && id.Contains("Scrap", StringComparison.OrdinalIgnoreCase))) return ReportSession.Canon(category);
+                }
+                return null;
             }
 
             // A script on the record that adds the item (or the list it is in) to other lists while the game runs: told by
@@ -539,7 +739,7 @@ public sealed partial class SourcesReport
                     Kind = sold.Count > 0 || byName ? "Vendor" : "Injected", Text = $"{who} script {scriptName} adds it to {string.Join(", ", targets.Select(label))}{found}{how}",
                     Compact = targets.Count <= 4 ? null : $"{who} script {scriptName} adds it to {string.Join(", ", targets.Take(4).Select(label))}, … {targets.Count - 4} more lists (detail names them){found}{how}",
                     Via = via, ViaLabels = Labels(via), Reach = Reach.Yes, Record = r.FromKey, Targets = targets,
-                    FoundBy = sold.Count > 0 ? "faction" : byName ? "editorId" : null, InjectorFoundBy = lt.FoundBy,
+                    FoundBy = sold.Count > 0 ? FoundByLink : byName ? "editorId" : null, InjectorFoundBy = lt.FoundBy,
                     Vendors = sold.Count > 0 ? sold.SelectMany(t => t.Vendors.Select(v => v.Vendor)).Distinct().ToList() : null,
                 };
             }
@@ -554,20 +754,34 @@ public sealed partial class SourcesReport
                 HeaderIndex.TryParseFormKey(listKey, out var owner, out _) && !searchedNames.Contains(owner)
                     ? vendors.Holding(listKey) : Array.Empty<(VendorChest, List<string>)>();
 
-            // One vendor: "<faction> (<NPC>) via chest <chest> in <cell>"
+            // One vendor: "<faction> (<NPC>) via chest <chest> in <cell>"; a placed merchant: "<NPC> (placed as <actor>) via chest ..."
             string OneVendor(VendorChest v)
             {
                 var npcs = vendors.Npcs(v);
+                string chest = $" via chest {label(v.Chest)}{(v.Cell != null ? " in " + CellText(v.Cell) : "")}";
+                // (a merchant's own cell where that isn't the chest's)
+                if (v.Merchant != null) return $"{(npcs.Count == 0 ? "a merchant whose NPC isn't known" : label(npcs[0]))} (placed as {label(v.Merchant)}{(v.MerchantCell != null && !v.MerchantCell.Equals(v.Cell, StringComparison.OrdinalIgnoreCase) ? " in " + CellText(v.MerchantCell) : "")}){chest}";
                 string who = npcs.Count == 0 ? "no NPC of the faction found" : label(npcs[0]) + (npcs.Count > 1 ? $" +{npcs.Count - 1} more" : "");
-                return $"{label(v.Faction)} ({who}) via chest {label(v.Chest)}{(v.Cell != null ? " in " + label(v.Cell) : "")}{(v.VendorFlag ? "" : " [the faction's Vendor flag is off]")}";
+                return $"{label(v.Faction)} ({who}){chest}{(v.VendorFlag ? "" : " [the faction's Vendor flag is off]")}";
             }
-            ItemSource Sold(string text, string? compact, string record, List<VendorChest> sellers, List<string> via) => new()
+            // Whether a vendor is one the player can meet (GAPS S282). A placed merchant: where it stands itself, however far from its
+            // chest. A faction: its chest's cell shows it, but a chest in a test cell may still serve a vendor in the world, so then the
+            // faction's NPCs are looked for (only then: it is rare)
+            bool Sells(VendorChest v) => v.Merchant != null ? InWorld(v.MerchantCell ?? "")
+                : InWorld(v.Cell ?? "") || vendors.Npcs(v).Any(n => actors.Of(n, ActorPart.Factions).Places.Any(p => InWorld(p.Cell)));
+            ItemSource Sold(string text, string? compact, string record, List<VendorChest> sellers, List<string> via)
             {
-                Kind = "Vendor", Text = text, Compact = compact, Via = via, ViaLabels = Labels(via), Reach = Reach.Yes,
-                Record = record, Count = sellers.Count, FoundBy = "faction", Vendors = sellers,
-            };
+                // (the chest itself is a container that stands in its cell)
+                bool met = sellers.Any(v => InWorld(v.Cell ?? "") || Sells(v));
+                string doubt = met ? "" : "; neither a seller nor a chest was found outside a test cell";
+                return new()
+                {
+                    Kind = "Vendor", Text = text + doubt, Compact = compact == null ? null : compact + doubt, Via = via, ViaLabels = Labels(via), Reach = met ? Reach.Yes : Reach.Unclear,
+                    Record = record, Count = sellers.Count, FoundBy = FoundByLink, Vendors = sellers,
+                };
+            }
             static List<T> Ordered<T>(IEnumerable<T> xs, Func<T, VendorChest> v, Func<string, string> label) =>
-                xs.OrderBy(x => v(x).VendorFlag ? 0 : 1).ThenBy(x => label(v(x).Faction), StringComparer.OrdinalIgnoreCase).ThenBy(x => v(x).Chest, StringComparer.OrdinalIgnoreCase).ToList();
+                xs.OrderBy(x => v(x).VendorFlag ? 0 : 1).ThenBy(x => label(v(x).Seller), StringComparer.OrdinalIgnoreCase).ThenBy(x => v(x).Chest, StringComparer.OrdinalIgnoreCase).ToList();
 
             // A container that vendors' chests are copies of: "Vendor: <faction> (<NPC>) via chest <chest> in <cell>; container <container>"
             ItemSource VendorSource(List<VendorChest> sellers, string container, List<string> via)
@@ -591,15 +805,18 @@ public sealed partial class SourcesReport
                     list, each.Select(h => h.Vendor).ToList(), via);
             }
 
-            // The quest a topic, a response or a scene belongs to, from the header index
+            // The quest a topic, a response or a scene belongs to: the one it names itself, else from the header index, else (Skyrim,
+            // whose topics stand in a group of their own) the one its topic names
             string QuestOf(BackLink r)
             {
+                if (ViewOf(r.From) is { } holder && ReportSession.IsLink(holder.Json["Quest"], out var own)) return ReportSession.Canon(own);
                 string? parent = r.Parent;
                 for (int guard = 0; parent != null && guard < 3; guard++)
                 {
                     if (!HeaderIndex.TryParseFormKey(parent, out var o, out var id)) break;
                     if (ReportSession.In(r.From.Engine, r.Plugin, o, id) is not { } ph) break;
                     if (ph.Signature == "QUST") return parent;
+                    if (ph.Info.Parent == null && ViewOf(ph) is { } topic && ReportSession.IsLink(topic.Json["Quest"], out var named)) return ReportSession.Canon(named);
                     parent = ph.Info.Parent == null ? null : ReportSession.Canon(ph.Info.Parent);
                 }
                 return parent ?? r.FromKey;
@@ -612,15 +829,24 @@ public sealed partial class SourcesReport
                 ReportSession.AddProblemNotes(answer, sp);
             }
             foreach (var n in links.Notes) answer.Notes.Add(n);
-            answer.Notes.Add("Papyrus code is read only to tell an injector: a script on a record that holds the item (or its list) in a property is one when its compiled code calls AddForm on a leveled list held in a property with it. Each such source says how it was found: in its code, or, when no compiled script is found or its code shows no such call, by a struct that pairs the item with a list or by the script's name (quests only). A script that finds an item with GetFormFromFile, or adds it with AddItem on a FormID it builds itself, leaves no link in a record. scripts <plugin> --calls lists those calls, with the plugin and FormID each one names.");
-            answer.Notes.Add("Vendors are found the way the game finds them: a faction's merchant container (Faction.MerchantContainer, VENC) is a placed chest, its base container's items are the faction's stock, and the NPCs in the faction sell them. The factions of the searched plugins and their masters are read." +
-                " A container or list with \"Vendor\" in its EditorID that no such faction names still counts as a vendor, marked \"found by its EditorID only\"." +
+            answer.Notes.Add("\"yes\" is said of a source whose records show it: a recipe with its bench, a reward, an alias that creates the item, a merchant's chest, and a copy, a container or a carrier placed in a cell. An actor that takes its inventory (or, for a death item, its traits) from a template doesn't have what its own record lists. A quest, a line or a script that only names the item is \"unclear\": it may as well take it away or look for it. " +
+                TestCellRule + " What stands only in one is \"unclear\"; whether another cell can be entered isn't looked at: its name is given.");
+            if (!Papyrus)
+                answer.Notes.Add("This game's scripts are text in its records. A script that names the item (or its list) is read for a line that gives it to the player (player.AddItem): in a quest's stage or a dialogue line that counts as a way to get it. scripts <plugin> --find AddItem lists every such line.");
+            else answer.Notes.Add("Papyrus code is read only to tell an injector: a script on a record that holds the item (or its list) in a property is one when its compiled code calls AddForm on a leveled list held in a property with it. Each such source says how it was found: in its code, or, when no compiled script is found or its code shows no such call, by a struct that pairs the item with a list or by the script's name (quests only). A script that finds an item with GetFormFromFile, or adds it with AddItem on a FormID it builds itself, leaves no link in a record. scripts <plugin> --calls lists those calls, with the plugin and FormID each one names.");
+            answer.Notes.Add((Papyrus
+                ? "Vendors are found the way the game finds them: a faction's merchant container (Faction.MerchantContainer, VENC) is a placed chest, its base container's items are the faction's stock, and the NPCs in the faction sell them. The factions of the searched plugins and their masters are read." +
+                    " A container, or a list a script adds to, with \"Vendor\" in its EditorID that no such faction names is shown as a vendor too, marked \"found by its EditorID only\"."
+                : "Vendors are found the way this game finds them: a placed merchant names a placed chest as its own (MerchantContainer, XMRC), and its base container's items are what the merchant sells. The placed actors of the searched plugins and their masters are read." +
+                    " A container with \"Vendor\" in its EditorID that no placed merchant names is shown as a vendor too, marked \"found by its EditorID only\".") +
                 (vendors.Cost is { } vc ? $" Read for vendors: {vc}." : ""));
             if (!options.Dependents || !side.InData)
                 answer.Notes.Add($"Only {string.Join(", ", answer.Searched)} {(answer.Searched.Count == 1 ? "was" : "were")} searched. A patch that masters {p.Name} can add its items to more lists.");
             answer.Read.Add(links.Cost);
+            if (actors.Cost is { } stands) answer.Read.Add(stands);
             if (code.ScriptsLookedUp > 0)
                 answer.Read.Add($"the compiled code of {code.ScriptsLookedUp:N0} script{(code.ScriptsLookedUp == 1 ? "" : "s")} on records that hold an item in a property, for AddForm calls ({code.ScriptsRead:N0} read from their files, {codeClock.Elapsed.TotalMilliseconds:N0} ms)");
+            foreach (var n in code.UnreadNotes()) answer.Notes.Add(n);
             if (formLists.Count > 0)
                 answer.Read.Add($"{formLists.Count:N0} form list{(formLists.Count == 1 ? "" : "s")} for the lists an injector adds to (each as the game uses it)");
             return answer;

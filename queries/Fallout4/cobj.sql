@@ -31,7 +31,7 @@ CREATE TEMP TABLE conds AS
 SELECT FormKey, Plugin, group_concat(
          coalesce(Json ->> '$.Data.Function', '?')
          || '(' || coalesce((SELECT group_concat(coalesce(edid(j.value), j.value), ', ') FROM json_each(k.Json, '$.Data') j
-              WHERE j.key NOT IN ('MutagenObjectType', 'Function', 'RunOnType', 'Reference') AND j.key NOT LIKE '%Unknown%' AND j.key NOT LIKE '%Unused%'), '') || ')'
+              WHERE j.key NOT IN ('MutagenObjectType', 'Function', 'RunOnType', 'Reference', 'LinkedReferenceKeyword') AND j.key NOT LIKE '%Unknown%' AND j.key NOT LIKE '%Unused%'), '') || ')'
          || CASE CompareOperator WHEN 'EqualTo' THEN ' = ' WHEN 'NotEqualTo' THEN ' != ' WHEN 'GreaterThan' THEN ' > '
                  WHEN 'GreaterThanOrEqualTo' THEN ' >= ' WHEN 'LessThan' THEN ' < ' WHEN 'LessThanOrEqualTo' THEN ' <= ' ELSE ' ' || CompareOperator || ' ' END
          || coalesce(edid(Json ->> '$.ComparisonValue'), Json ->> '$.ComparisonValue', 0)

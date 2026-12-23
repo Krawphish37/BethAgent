@@ -33,6 +33,8 @@ public static class HandLayouts
         "Repeat", "Bit", "IfMore", "NotLast", "Peek", "TypeSwitch", "Use", "Note", "Null",
         // fixes.24 (C84, C86): the children only from a form version on; a reflection's FormIDs (no bytes)
         "Versioning", "ReflectionFormLinks",
+        // BethAgent's own (a furniture's markers): the list must hold an item for each bit set in another subrecord
+        "Require",
     };
 
     /// <summary>A Mutagen class named in the file (<c>ObjectModIntProperty`1</c>) as the schema names it.</summary>
@@ -79,8 +81,60 @@ public static class HandLayouts
             }
             list.Add(new HandLayout(kind, sig, obj == null ? null : ClassName(obj), name, e.ToString(SaveOptions.DisableFormatting)));
         }
+        problems.AddRange(UnknownFields(root, model));
         if (problems.Count > 0) throw new SchemaException($"{file} can't be used:\n  " + string.Join("\n  ", problems.Distinct()));
         return list;
+    }
+
+    /// <summary>Names a layout gives that aren't a field's: a dictionary entry's, the halves of a pair, a point's parts.</summary>
+    static readonly HashSet<string> Parts = new(StringComparer.Ordinal) { ".", "Key", "Value", "Male", "Female", "X", "Y", "Z", "First", "Second", "TypeInt" };
+
+    /// <summary>
+    /// The fields a record's layout names that no object the record can hold has: a field renamed in Mutagen's XML and not
+    /// in the layout, whose values and links would go unread without a word (GAPS S264). A Define's fields are looked for in
+    /// the records that use it.
+    /// </summary>
+    static IEnumerable<string> UnknownFields(XElement root, SchemaModel model)
+    {
+        var defines = root.Elements().Where(e => e.Name.LocalName == "Define" && e.Attribute("name") != null).ToDictionary(e => e.Attribute("name")!.Value, StringComparer.Ordinal);
+        var kinds = model.Objects.Values.Where(o => o.Base != null).ToLookup(o => o.Base!, StringComparer.Ordinal);
+        // The field names of everything a record of the type can hold
+        HashSet<string> Names(string obj)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal); var seen = new HashSet<(string, bool)>(); var todo = new Stack<(string Name, bool Kinds)>();
+            todo.Push((obj, true));
+            while (todo.TryPop(out var n))
+            {
+                if (!seen.Add(n) || !model.Objects.TryGetValue(n.Name, out var o)) continue;
+                // (a base's own fields, not its other kinds: a record's base is every record type's)
+                if (o.Base != null) todo.Push((o.Base, false));
+                if (n.Kinds) foreach (var k in kinds[n.Name]) todo.Push((k.Name, true));
+                foreach (var f in o.Fields) { names.Add(f.Name); if (f.RefObject != null) todo.Push((f.RefObject, true)); }
+            }
+            return names;
+        }
+        var inDefine = new Dictionary<string, (HashSet<string> Named, HashSet<string> Known)>(StringComparer.Ordinal);
+        foreach (var e in root.Elements().Where(e => e.Name.LocalName == "Record" && e.Attribute("object") != null))
+        {
+            string obj = ClassName(e.Attribute("object")!.Value);
+            if (!model.Objects.ContainsKey(obj)) continue;
+            var known = Names(obj);
+            foreach (string f in Named(e)) if (!known.Contains(f)) yield return $"Record {e.Attribute("sig")?.Value} names the field {f}, which nothing in a {obj} has";
+            var used = new HashSet<string>(StringComparer.Ordinal); var todo = new Stack<XElement>(new[] { e });
+            while (todo.TryPop(out var x))
+                foreach (var u in x.Descendants().Where(d => d.Name.LocalName == "Use"))
+                    if (u.Attribute("name")?.Value is { } d && defines.TryGetValue(d, out var define) && used.Add(d))
+                    {
+                        if (!inDefine.TryGetValue(d, out var have)) inDefine[d] = have = (Named(define), new HashSet<string>(StringComparer.Ordinal));
+                        have.Known.UnionWith(known);
+                        todo.Push(define);
+                    }
+        }
+        foreach (var (d, (named, known)) in inDefine)
+            foreach (string f in named) if (!known.Contains(f)) yield return $"Define {d} names the field {f}, which no record that uses it can hold";
+
+        static HashSet<string> Named(XElement x) => x.Descendants().Select(d => d.Attribute("field")?.Value).Where(f => f != null)
+            .SelectMany(f => f!.Split('.', StringSplitOptions.RemoveEmptyEntries)).Where(f => !Parts.Contains(f)).ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>A field of the record header: <c>Offset</c> and <c>Size</c> in the 24 bytes; <c>Bit</c> the flag a Bool view

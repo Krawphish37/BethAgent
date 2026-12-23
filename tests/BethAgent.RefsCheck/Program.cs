@@ -43,6 +43,7 @@ int bad = rest[0] switch
     "parts" => Parts(uint.Parse(rest[1], System.Globalization.NumberStyles.HexNumber), rest[2]),
     "confirm" => Confirm(uint.Parse(rest[1], System.Globalization.NumberStyles.HexNumber), rest[2]),
     "fields" => Fields(rest[1], rest[2], int.Parse(rest.Count > 3 ? rest[3] : "200")),
+    "gate" => Gate(rest[1], rest.Count > 2 ? int.Parse(rest[2]) : 150),
     "world" => World(rest[1], rest.Count > 2 ? rest[2].Split(',').ToHashSet(StringComparer.Ordinal) : null),
     _ => throw new ArgumentException($"no verb {rest[0]}"),
 };
@@ -62,7 +63,7 @@ int Walk(string pluginName, HashSet<string>? only)
     var use = engine.Sessions.Use(p.Name);
     var set = new ReadSet { Plugin = p, Signatures = mask };
     engine.OpenForThreads(Enumerable.Range(0, seg.Count).Where(i => mask[seg[i].Signature]).Select(i => new RecordRef(p.Id, i)));
-    var sinks = new ThreadLocal<Mutagen.Bethesda.Serialization.FormLinkPlaceCollector>(() => RecordLinks.Collector());
+    var sinks = new ThreadLocal<LinkSink>(() => RecordLinks.Collector());
     var bySig = new ConcurrentDictionary<string, long[]>(); // records, walk links, enumerate links, records with a walk link not listed, holders differing, failed
     var examples = new ConcurrentQueue<string>();
     var sw = Stopwatch.StartNew();
@@ -130,7 +131,7 @@ int Drop(uint localId, string owner)
     Console.WriteLine($"byte search of {jobs.Count} plugins: {ms:N0} ms; by type, hits left for Mutagen / ruled out by the schema: {string.Join(", ", bySig.OrderBy(k => k.Key).Select(k => $"{k.Key} {k.Value.Hits:N0}/{k.Value.Ruled:N0}"))}");
     var use = engine.Sessions.Use(sets.Select(s => s.Plugin.Name).Distinct().ToArray());
     foreach (var s in sets) engine.OpenForThreads(s.Entries!.Select(e => new RecordRef(s.Plugin.Id, e)));
-    var sinks = new ThreadLocal<Mutagen.Bethesda.Serialization.FormLinkPlaceCollector>(() => RecordLinks.Collector());
+    var sinks = new ThreadLocal<LinkSink>(() => RecordLinks.Collector());
     var wrong = RecordPipeline.ReadAll<string>(sets, (in PipelineRecord r, List<string> output) =>
     {
         var rec = engine.LoadAlone(r.Ref);
@@ -197,7 +198,7 @@ int Confirm(uint localId, string owner)
     var use = engine.Sessions.Use(sets.Select(s => s.Plugin.Name).Distinct().ToArray());
     foreach (var s in sets) engine.OpenForThreads(s.Entries!.Select(e => new RecordRef(s.Plugin.Id, e)));
     var target = new FormKey(ModKey.FromFileName(owner), localId);
-    var sinks = new ThreadLocal<Mutagen.Bethesda.Serialization.FormLinkPlaceCollector>(() => RecordLinks.Collector());
+    var sinks = new ThreadLocal<LinkSink>(() => RecordLinks.Collector());
     var bySig = new ConcurrentDictionary<string, long[]>(); // records, load ticks, list ticks, walk ticks, links
     var stats = new PipelineStats();
     var sw = Stopwatch.StartNew();
@@ -240,7 +241,7 @@ int World(string pluginName, HashSet<string>? only)
     var ids = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
     int FieldId(string path) => ids.GetOrAdd(path, x => { lock (fields) { fields.Add(x); return fields.Count - 1; } });
     var readers = new ThreadLocal<WorldReader>(() => new WorldReader(schema, FieldId));
-    var sinks = new ThreadLocal<Mutagen.Bethesda.Serialization.FormLinkPlaceCollector>(() => RecordLinks.Collector());
+    var sinks = new ThreadLocal<LinkSink>(() => RecordLinks.Collector());
     var owners = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     for (int i = 0; i < seg.Names.Count; i++) owners[seg.Names[i]] = i;
     // records, read by bytes, whole by Mutagen, unread, rows, links, records differing from the walk, records differing from EnumerateFormLinks, ours ticks, walk ticks
@@ -268,11 +269,11 @@ int World(string pluginName, HashSet<string>? only)
             foreach (var row in rows) { string f; lock (fields) f = fields[row.Field]; ours[(f, row.Target)] = ours.GetValueOrDefault((f, row.Target)) + row.Count; }
             Interlocked.Add(ref c[4], rows.Count); Interlocked.Add(ref c[5], rows.Sum(x => (long)x.Count));
             // The whole record, as the file holds it, through Mutagen and the walk
-            var bytes = new byte[24 + r.Data.Length];
+            var bytes = new byte[RawRecord.HeaderLength + r.Data.Length];
             r.Head.CopyTo(bytes);
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(4), (uint)r.Data.Length);
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(8), System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(r.Head[8..]) & ~RawRecord.CompressedFlag);
-            r.Data.CopyTo(bytes.AsSpan(24));
+            r.Data.CopyTo(bytes.AsSpan(RawRecord.HeaderLength));
             var rec = (Mutagen.Bethesda.Plugins.Records.IMajorRecordGetter)plugin.Session.ReadBytes(schema.TypesOf(sig)[0], bytes);
             var sink = sinks.Value!;
             RecordLinks.Walk(rec, sink);
@@ -325,6 +326,185 @@ int World(string pluginName, HashSet<string>? only)
     foreach (var e in examples) Console.WriteLine("  " + e);
     foreach (var e in enumExamples) Console.WriteLine("  EnumerateFormLinks: " + e);
     return (int)bySig.Values.Sum(c => c[6] + c[3]);
+}
+
+// ---------------------------------------------------------------- gate
+// What refs, check and the world link index stand on, against Mutagen's own list of a record's links (EnumerateFormLinks),
+// for up to [cap] records a type (GAPS S266: Oblivion's world records were read with a header 4 bytes too long, no link of
+// theirs was found, and no check looked):
+//   the world reader gives every record of world data the links Mutagen lists, target by target, counted;
+//   the byte search, with the subrecords the schema rules out, finds every record that links to a target: one target for
+//   each field of each type that holds a link, so each field's subrecord is searched for.
+int Gate(string pluginName, int cap)
+{
+    var p = index.Plugin(pluginName) ?? throw new ArgumentException($"no plugin {pluginName}");
+    var seg = p.Segment!;
+    var world = WorldTypes.Of(seg);
+    var use = engine.Sessions.Use(p.Name);
+    var plugin = new WorldReader.Plugin { P = p, Session = engine.Sessions.Get(p.Name) };
+    var fields = new List<string>(); var ids = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
+    int FieldId(string path) => ids.GetOrAdd(path, x => { lock (fields) { fields.Add(x); return fields.Count - 1; } });
+    var readers = new ThreadLocal<WorldReader>(() => new WorldReader(schema, FieldId));
+    var sinks = new ThreadLocal<LinkSink>(() => RecordLinks.Collector());
+    var owners = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+    for (int i = 0; i < seg.Names.Count; i++) owners[seg.Names[i]] = i;
+    var taken = new Dictionary<int, int>();
+    var entries = Enumerable.Range(0, seg.Count).Where(i => { int s = seg[i].Signature; int n = taken.GetValueOrDefault(s); taken[s] = n + 1; return n < cap; }).ToList();
+    engine.OpenForThreads(entries.Select(i => new RecordRef(p.Id, i)), alone: true);
+    var wrong = new ConcurrentQueue<string>();
+    long records = 0, worldRecords = 0, linked = 0, worldLinks = 0, failed = 0;
+    // The records of the sample that link to a target, and a target for each field of each type
+    var pointing = new ConcurrentDictionary<ulong, ConcurrentBag<int>>();
+    var oneOf = new ConcurrentDictionary<string, ulong>(StringComparer.Ordinal);
+    foreach (string problem in RecordPipeline.Read<string>(new[] { new ReadSet { Plugin = p, Entries = entries } }, (in PipelineRecord r, List<string> output) =>
+    {
+        string sig = seg.SignatureOf(r.Header), label = $"{sig} {index.Describe(r.Ref).Label}";
+        Interlocked.Increment(ref records);
+        try
+        {
+            var rec = engine.LoadAlone(r.Ref);
+            var listed = new Dictionary<ulong, long>();
+            foreach (var l in rec.Record.EnumerateFormLinks())
+            {
+                if (l.FormKey.IsNull || !owners.TryGetValue(l.FormKey.ModKey.FileName.String, out int o)) continue;
+                ulong k = (ulong)o << 24 | l.FormKey.ID; listed[k] = listed.GetValueOrDefault(k) + 1;
+            }
+            Interlocked.Add(ref linked, listed.Values.Sum());
+            foreach (var k in listed.Keys) pointing.GetOrAdd(k, _ => new()).Add(r.EntryIndex);
+            var sink = sinks.Value!;
+            RecordLinks.Walk(rec.Record, sink);
+            foreach (var (field, target) in sink.Links)
+                if (owners.TryGetValue(target.ModKey.FileName.String, out int o)) oneOf.AddOrUpdate($"{sig} {sink.Paths[field]}", (ulong)o << 24 | target.ID, (_, had) => Math.Min(had, (ulong)o << 24 | target.ID));
+            // The walk of Mutagen's object, by which refs confirms a record outside world data and names its fields: the same
+            // links (a held one among them, HeldLinks: a condition's parameter flagged as an index that is a FormID)
+            var walkedLinks = new Dictionary<ulong, long>();
+            foreach (var (_, target) in sink.Links)
+                if (owners.TryGetValue(target.ModKey.FileName.String, out int o)) { ulong k = (ulong)o << 24 | target.ID; walkedLinks[k] = walkedLinks.GetValueOrDefault(k) + 1; }
+            foreach (var k in listed.Keys.Union(walkedLinks.Keys))
+                if (listed.GetValueOrDefault(k) != walkedLinks.GetValueOrDefault(k))
+                { Interlocked.Increment(ref failed); wrong.Enqueue($"{label}: {k & 0xFFFFFF:X6}:{seg.Names[(int)(k >> 24)]} listed x{listed.GetValueOrDefault(k)}, by the walk x{walkedLinks.GetValueOrDefault(k)}"); break; }
+            if (!world[r.Header.Signature]) return;
+            Interlocked.Increment(ref worldRecords);
+            var rows = new List<WorldRow>();
+            if (readers.Value!.Read(plugin, r.EntryIndex, r.Head, r.Data, rows, out string? why, out _) == WorldReader.How.Unread)
+            { Interlocked.Increment(ref failed); wrong.Enqueue($"{label}: the world reader couldn't read it: {why}"); return; }
+            var ours = new Dictionary<ulong, long>();
+            foreach (var row in rows) ours[row.Target] = ours.GetValueOrDefault(row.Target) + row.Count;
+            Interlocked.Add(ref worldLinks, ours.Values.Sum());
+            foreach (var k in listed.Keys.Union(ours.Keys))
+                if (listed.GetValueOrDefault(k) != ours.GetValueOrDefault(k))
+                { Interlocked.Increment(ref failed); wrong.Enqueue($"{label}: {k & 0xFFFFFF:X6}:{seg.Names[(int)(k >> 24)]} listed x{listed.GetValueOrDefault(k)}, by the world reader x{ours.GetValueOrDefault(k)}"); break; }
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { Interlocked.Increment(ref failed); wrong.Enqueue($"{label}: {e.GetType().Name}: {e.Message.Split('\n')[0]}"); }
+    }, new PipelineOptions { Threads = threads, Data = PipelineData.Plain, CostPerByte = PipelineOptions.MutagenCostPerByte, MemoryBytes = 8L << 30 })) wrong.Enqueue(problem);
+    // The byte search of the sample's records
+    var noLink = LinkSubrecords.For(schema).For(seg, Enumerable.Repeat(true, seg.Signatures.Count).ToArray());
+    long found = 0; int noPattern = 0;
+    var targets = oneOf.Values.Distinct().ToList();
+    var jobs = new List<ByteSearch.Job>(); var jobOf = new List<ulong>();
+    foreach (var k in targets)
+    {
+        if (FormIdPattern.For(p, (int)(k >> 24), (uint)(k & 0xFFFFFF)) is not { } pat) { noPattern++; continue; }
+        jobs.Add(new ByteSearch.Job(p, pat, null, pointing[k].Distinct().OrderBy(x => x).ToList(), noLink)); jobOf.Add(k);
+    }
+    for (int from = 0; from < jobs.Count; from += 64)
+    {
+        var part = jobs.Skip(from).Take(64).ToList();
+        var results = ByteSearch.SearchMany(part, threads, out _);
+        for (int i = 0; i < part.Count; i++)
+        {
+            var hits = results[i].Hits.ToHashSet();
+            foreach (int e in part[i].Only!)
+                if (hits.Contains(e)) found++;
+                else
+                {
+                    Interlocked.Increment(ref failed); ulong k = jobOf[from + i];
+                    wrong.Enqueue($"{seg.SignatureOf(seg[e])} {index.Describe(new RecordRef(p.Id, e)).Label}: links to {k & 0xFFFFFF:X6}:{seg.Names[(int)(k >> 24)]}, and the byte search {(results[i].NoLinkField.Contains(e) ? "rules it out: its bytes are only in subrecords said to hold no link" : "doesn't find it")}");
+                }
+        }
+    }
+    // The text search (find --text --plain): every text of the sample's records, by every text field the schema knows,
+    // whatever place it gives it, is offered from the bytes and told by Mutagen's reading (GAPS S268: the search went by
+    // the fields' subrecords alone, and a field the schema places in none, a Fallout 3 note's text, was never looked at)
+    long texts = 0, textFields = 0, notStored = 0;
+    {
+        var paths = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        List<string> PathsOf(string sig) => paths.TryGetValue(sig, out var l) ? l : paths[sig] = schema.TypesOf(sig).SelectMany(t => schema.Model.Expand(t))
+            .Where(r => RecordTexts.IsStored(r.Def) && !RecordTexts.InChildRecord(schema, r)).Select(r => r.PlainPath).Distinct(StringComparer.Ordinal).ToList();
+        var any = new System.Text.RegularExpressions.Regex("(?s).", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        var english = Mutagen.Bethesda.Strings.Language.English;
+        var plainEncoding = RecordNames.EncodingOf(false, english);
+        var inSample = entries.ToHashSet();
+        bool localized = RecordTexts.IsLocalized(p);
+        var walked = RecordTexts.Walk(p, seg.Signatures.Select(_ => true).ToArray(), schema, _ => true, (place, data) => true);
+        using var reader = RecordTexts.Reader(p, english, data);
+        var byEntry = walked.Found.Where(f => inSample.Contains(f.Entry)).GroupBy(f => f.Entry).ToDictionary(g => g.Key, g => g.ToList());
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (int e in entries)
+        {
+            string sig = seg.SignatureOf(seg[e]);
+            // (a condition's texts by their subrecords: their fields are each function's own)
+            var condRaw = engine.Raw(new RecordRef(p.Id, e));
+            foreach (var s in condRaw.Subrecords.Where(s => s.Signature is "CIS1" or "CIS2"))
+            {
+                byte[] bytes = condRaw.Content(s).ToArray();
+                if (bytes.Length < 2) continue;
+                texts++; if (seen.Add(sig + " " + s.Signature)) textFields++;
+                if ((byEntry.GetValueOrDefault(e) ?? new()).Any(f => f.Place.Subrecord == s.Signature && f.Data.AsSpan().SequenceEqual(bytes))) continue;
+                failed++; wrong.Enqueue($"{sig} {index.Describe(new RecordRef(p.Id, e)).Label}: the text search never sees its {s.Signature}");
+            }
+            if (PathsOf(sig).Count == 0) continue;
+            var truth = RecordTexts.TextsAt(reader.Read(e), PathsOf(sig)).Where(t => t.StringId is uint id ? id != 0 : t.Text.Length > 0).ToList();
+            if (truth.Count == 0) continue;
+            var found1 = byEntry.GetValueOrDefault(e) ?? new();
+            // A subrecord only text fills holds its field's text whole; any other is told as the search tells it
+            var alone = found1.Where(f => !f.Place.ByMutagen).ToList();
+            var told = RecordTexts.Confirm(found1.Where(f => f.Place.ByMutagen && (RecordTexts.CouldHold(f.Place, f.Data, plainEncoding, any) || f.Place.Translated)), reader.Read, english, _ => true).Texts.Select(t => t.Text.Path).ToHashSet(StringComparer.Ordinal);
+            RawRecord? raw1 = null;
+            foreach (var t in truth)
+            {
+                texts++;
+                string plain = System.Text.RegularExpressions.Regex.Replace(t.Path, @"\[\d+\]", "[*]"); if (seen.Add(sig + " " + plain)) textFields++;
+                if (told.Contains(t.Path)) continue;
+                // (a text Mutagen gives that the record doesn't hold, a default race's phoneme names: nothing to find)
+                raw1 ??= engine.Raw(new RecordRef(p.Id, e));
+                if (t.StringId == null && !Stored(raw1, TextEncodings.Forms(t.Text, t.Translated))) { texts--; notStored++; continue; }
+                if (alone.Any(f => t.StringId is uint id ? f.Data.Length == 4 && BitConverter.ToUInt32(f.Data) == id : RecordTexts.Decode(f.Data, t.Translated, english) == t.Text)) continue;
+                failed++;
+                wrong.Enqueue($"{sig} {index.Describe(new RecordRef(p.Id, e)).Label}: the text search never sees {t.Path} \"{(t.Text.Length > 40 ? t.Text[..40] : t.Text)}\"");
+            }
+        }
+    }
+    engine.Sessions.Confirm(use);
+    if (noPattern > 0) { failed += noPattern; wrong.Enqueue($"{noPattern} targets have no byte pattern to search for"); }
+    // (nothing compared is no pass)
+    if (linked == 0 || worldLinks == 0 || found == 0 || texts == 0) { failed++; wrong.Enqueue("no link, or no text, was compared"); }
+    // (one of each kind first: the type and what is wrong, places left out)
+    foreach (var g in wrong.GroupBy(w => System.Text.RegularExpressions.Regex.Replace(w.Split(' ')[0] + " " + (w.IndexOf(": ") is > 0 and var c ? w[(c + 2)..] : w), "\".*|[0-9A-Fx]{2,}\\S*|\\[\\d+\\]", "")).OrderByDescending(g => g.Count()).Take(25))
+        Console.WriteLine($"  {g.Count():N0} x {(g.First().Length > 300 ? g.First()[..300] : g.First())}");
+    Console.WriteLine($"{p.Name}: {records:N0} records of {taken.Count} types, {linked:N0} links; {worldRecords:N0} records of world data, {worldLinks:N0} links by the world reader; {jobs.Count:N0} targets of {oneOf.Count:N0} link fields, {found:N0} records found by their bytes; {texts:N0} texts of {textFields:N0} text fields ({notStored:N0} more that Mutagen gives and the bytes don't hold); {failed:N0} differ");
+    Console.WriteLine($"COUNTS records={records} types={taken.Count} links={linked} worldrecords={worldRecords} worldlinks={worldLinks} linkfields={oneOf.Count} found={found} texts={texts} textfields={textFields}");
+    return (int)Math.Min(int.MaxValue, failed);
+}
+
+// Whether a text stands in the record as one: in some subrecord, from its start, after a zero or after its length, to a
+// zero, to its length or to the subrecord's end.
+static bool Stored(RawRecord raw, IEnumerable<byte[]> forms)
+{
+    foreach (byte[] b in forms.Where(f => f.Length > 0))
+        foreach (var s in raw.Subrecords)
+        {
+            var c = raw.Content(s);
+            for (int from = 0; from + b.Length <= c.Length;)
+            {
+                int at = c[from..].IndexOf(b);
+                if (at < 0) break;
+                at += from; from = at + 1;
+                bool counted = at >= 1 && c[at - 1] == b.Length || at >= 2 && (c[at - 2] | c[at - 1] << 8) == b.Length || at >= 4 && (c[at - 4] | c[at - 3] << 8 | c[at - 2] << 16 | c[at - 1] << 24) is var n && (n == b.Length || n == b.Length + 1);
+                if (counted || b.Length > 3 || (at == 0 || c[at - 1] == 0) && (at + b.Length == c.Length || c[at + b.Length] == 0)) return true;
+            }
+        }
+    return false;
 }
 
 // ---------------------------------------------------------------- fields

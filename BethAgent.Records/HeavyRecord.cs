@@ -47,9 +47,12 @@ public sealed class HeavyField
     /// <summary>The subrecord that holds the list's count (a container's COCT, a leveled list's LLCT), or -1. A page read
     /// writes the page's count into it.</summary>
     public int Counter { get; internal set; } = -1;
+    /// <summary>A list whose items are entries of one size inside one subrecord (a location's ACPR): that subrecord and an
+    /// entry's bytes. A page read keeps only the page's entries of it (GAPS S66).</summary>
+    public (int Subrecord, int ItemBytes)? Packed { get; internal set; }
     /// <summary>For a big field that can't be read a page at a time: why, in words.</summary>
     public string? NotPaged { get; internal set; }
-    public bool Paged => Runs != null;
+    public bool Paged => Runs != null || Packed != null;
     public int Items { get; internal set; }
     /// <summary>Set when Mutagen's hand-written code fills the field: the CustomLogic step(s) the schema names
     /// (<c>FilledBy</c>, with the step's subrecords in <c>CustomSubrecords</c>, GAPS S38). A PERS's Items: ItemsParse,
@@ -83,7 +86,7 @@ public sealed class HeavyLayout
     /// <summary>The bytes a subrecord takes in the file: its 6-byte header, and the XXXX before it for a long one.</summary>
     public long Bytes(int subrecord) { var s = Raw.Subrecords[subrecord]; return 6 + s.Length + (s.LongForm ? 10 : 0); }
     /// <summary>The bytes of item <paramref name="k"/> of a paged field.</summary>
-    public long ItemBytes(HeavyField f, int k) { var (s, e) = f.Runs![k]; long b = 0; for (int i = s; i < e; i++) b += Bytes(i); return b; }
+    public long ItemBytes(HeavyField f, int k) { if (f.Packed is { } packed) return packed.ItemBytes; var (s, e) = f.Runs![k]; long b = 0; for (int i = s; i < e; i++) b += Bytes(i); return b; }
 
     public HeavyField? Field(string name) =>
         Fields.FirstOrDefault(f => f.Name == name) ?? Fields.FirstOrDefault(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
@@ -235,6 +238,13 @@ public sealed partial class RecordEngine
                 continue;
             }
             var mine = Enumerable.Range(0, owner.Length).Where(i => owner[i] == f.Name).ToList();
+            // 0. Two or more entries of one size inside one subrecord that holds nothing else: cut by their size. Its count,
+            //    in a subrecord of its own, must say as many. The page read checks the items against Mutagen's count too
+            if (PackedList(f, prop, mine) is { } cut)
+            {
+                f.Packed = (cut.Subrecord, cut.Size); f.Counter = cut.Counter; f.Items = cut.Items;
+                continue;
+            }
             // 1. The list cut into items the way Mutagen's generated reader takes them, as the evidence walk follows it
             //    (EvidenceItems.cs): a counted list as many items as its count, an item of several subrecords to its
             //    end marker or to a subrecord it doesn't hold. It must have taken exactly the field's subrecords.
@@ -275,11 +285,26 @@ public sealed partial class RecordEngine
             Signatures = sigs.Select(s => { var c = counts[s]; return new SignatureCount(s, c.Count, c.Bytes, c.Min, c.Max, owners.TryGetValue(s, out var o) && o.Count == 1 ? o.First() : null); }).ToList(),
         };
 
+        // A list's entries inside one subrecord, when it is the list's alone and the schema gives their size
+        (int Subrecord, int Size, int Counter, int Items)? PackedList(HeavyField f, SchemaProp? p, List<int> mine)
+        {
+            if (f.Kind != "List" || EntrySize(p) is not (int size and > 0)) return null;
+            string? count = countedBy.GetValueOrDefault(f.Name);
+            var body = mine.Where(i => raw.Subrecords[i].Signature != count).ToList();
+            var counters = mine.Where(i => raw.Subrecords[i].Signature == count).ToList();
+            if (body.Count != 1 || counters.Count > 1 || p!.Main.Subrecord != raw.Subrecords[body[0]].Signature) return null;
+            int length = raw.Subrecords[body[0]].Length;
+            if (length < 2 * size || length % size != 0) return null;
+            if (counters.Count == 1 && CounterOf(raw, counters[0]) != length / size) return null;
+            return (body[0], size, counters.Count == 1 ? counters[0] : -1, length / size);
+        }
+
+        int? EntrySize(SchemaProp? p) => p?.Item?.Size ?? (p?.Item?.RefObject is { } ro && Schema.Model.Objects.TryGetValue(ro, out var o) ? o.FixedSize : null);
+
         // The entries of a list inside one subrecord, when the schema gives their size (for the words only)
         int CountOf(HeavyField f)
         {
-            var p = Schema.Prop(type, f.Name);
-            int? size = p?.Item?.Size ?? (p?.Item?.RefObject is { } ro && Schema.Model.Objects.TryGetValue(ro, out var o) ? o.FixedSize : null);
+            int? size = EntrySize(Schema.Prop(type, f.Name));
             long content = f.Bytes - 6 * f.Subrecords;
             return size is int z && z > 0 ? (int)(content / z) : 0;
         }
@@ -330,9 +355,19 @@ public sealed partial class RecordEngine
         // the list holds outside its items (its markers)
         var chosen = new HashSet<int>();
         foreach (var (name, page) in pages)
-            foreach (int k in page.Items) { var (s, e) = paged[name].Runs![k]; for (int i = s; i < e; i++) chosen.Add(i); }
+            foreach (int k in paged[name].Packed != null ? Array.Empty<int>() : page.Items) { var (s, e) = paged[name].Runs![k]; for (int i = s; i < e; i++) chosen.Add(i); }
         var keep = new bool[raw.Subrecords.Count];
         var recount = new Dictionary<int, int>();
+        // A list packed inside one subrecord: that subrecord with only the page's entries in it
+        var packed = new Dictionary<int, byte[]>();
+        foreach (var (name, page) in pages)
+        {
+            if (paged[name].Packed is not { } p) continue;
+            var content = raw.Content(raw.Subrecords[p.Subrecord]);
+            var cut = new byte[(long)page.Count * p.ItemBytes];
+            for (int k = 0; k < page.Count; k++) content.Slice(page.Items[k] * p.ItemBytes, p.ItemBytes).CopyTo(cut.AsSpan(k * p.ItemBytes));
+            packed[p.Subrecord] = cut;
+        }
         long kept = 0; int keptCount = 0;
         for (int i = 0; i < keep.Length; i++)
         {
@@ -345,7 +380,7 @@ public sealed partial class RecordEngine
             }
             if (!k) continue;
             keep[i] = true; keptCount++;
-            kept += layout.Bytes(i);
+            kept += packed.TryGetValue(i, out var entries) ? 6 + entries.Length + (entries.Length > ushort.MaxValue ? 10 : 0) : layout.Bytes(i);
         }
         if (kept > HeavyRecordBytes)
         {
@@ -368,6 +403,22 @@ public sealed partial class RecordEngine
             if (!keep[i]) continue;
             keptIndex[n++] = i;
             var s = raw.Subrecords[i];
+            if (packed.TryGetValue(i, out var cut))
+            {
+                // Its own header: the signature and the new size, behind an XXXX that holds the size when it passes 16 bits
+                if (cut.Length > ushort.MaxValue)
+                {
+                    "XXXX"u8.CopyTo(buffer.AsSpan(at));
+                    BinaryPrimitives.WriteUInt16LittleEndian(buffer.AsSpan(at + 4), 4);
+                    BinaryPrimitives.WriteUInt32LittleEndian(buffer.AsSpan(at + 6), (uint)cut.Length);
+                    at += 10;
+                }
+                raw.Data.AsSpan(s.HeaderStart, 4).CopyTo(buffer.AsSpan(at));
+                BinaryPrimitives.WriteUInt16LittleEndian(buffer.AsSpan(at + 4), cut.Length > ushort.MaxValue ? (ushort)0 : (ushort)cut.Length);
+                cut.CopyTo(buffer, at + 6);
+                at += 6 + cut.Length;
+                continue;
+            }
             int from = s.HeaderStart - (s.LongForm ? 10 : 0), length = s.Start + s.Length - from;
             raw.Data.AsSpan(from, length).CopyTo(buffer.AsSpan(at));
             if (recount.TryGetValue(i, out int count))
@@ -465,7 +516,21 @@ public sealed partial class RecordEngine
             int w = part.KeptIndex[inPart[o]];
             if (part.Recounted.Contains(w))
                 throw new RecordException($"{field} is the count of a list read a page at a time: the part read holds the page's count, not the record's. The raw view gives the record's {ev.Subrecord}.");
-            ev.Slices[i] = ev.Slices[i] with { Occurrence = occurrence[w] };
+            // (of a list packed inside one subrecord the part holds only the page's entries: the subrecord's own size and
+            // first bytes are the record's; the field's bytes are the entry's, which the part has)
+            ev.Slices[i] = part.Layout.Fields.Any(f => f.Packed?.Subrecord == w) && part.PartRaw.Subrecords[inPart[o]].Length != whole[w].Length
+                ? ev.Slices[i] with { Occurrence = occurrence[w], SubrecordLength = whole[w].Length, SubrecordBytes = RawRecord.Hex(part.Layout.Raw.Content(whole[w]), 64) }
+                : ev.Slices[i] with { Occurrence = occurrence[w] };
+        }
+        // An entry of a list packed inside one subrecord: its place in the record's own subrecord, not in the page's
+        if (ev.Offset is int inPage && part.Layout.Fields.FirstOrDefault(f => f.Packed is { } pk && whole[pk.Subrecord].Signature == ev.Subrecord) is { Packed: { ItemBytes: var size } } list
+            && part.Pages.TryGetValue(list.Name, out var read) && inPage / size < read.Count)
+        {
+            int entry = read.Items[inPage / size], offset = checked(entry * size + inPage % size);
+            ev.Offset = offset;
+            if (ev.Item is { Located: true } item)
+                ev.Item = new ItemPlace { Located = true, Subrecord = item.Subrecord, Offset = offset, Size = item.Size, Checked = item.Checked, Reads = item.Reads,
+                    Where = $"{list.Name}[{entry}] is the {size} bytes from offset {entry * size} of the record's {ev.Subrecord} (entries of {size} bytes); read with {read.Count - 1:N0} other{(read.Count == 2 ? "" : "s")} of the list" };
         }
         ev.Occurrences = total;
         ev.Compressed = part.Layout.Raw.Compressed;

@@ -44,6 +44,7 @@ var tests = new (string Name, Func<Ctx, string> Run)[]
     ("content-change-middle", Tests.ContentChangeMiddle),
     ("missing-master", Tests.MissingMaster),
     ("missing-master-chain", ChainTests.MissingMasterChain),
+    ("missing-master-wins", ChainTests.MissingMasterWins),
     ("master-size-change", Tests.MasterSizeChange),
     ("one-segment-replaced", Tests.OneSegmentReplaced),
     ("plugins-txt-change", Tests.PluginsTxtChange),

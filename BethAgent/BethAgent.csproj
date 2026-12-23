@@ -21,6 +21,7 @@
     <Compile Include="..\BethAgent.Mcp\Program.cs" Link="Mcp\Program.cs" />
     <Compile Include="..\BethAgent.Mcp\Bridge.cs" Link="Mcp\Bridge.cs" />
     <Compile Include="..\BethAgent.Mcp\NewTools.cs" Link="Mcp\NewTools.cs" />
+    <Compile Include="..\BethAgent.Mcp\ToolCheck.cs" Link="Mcp\ToolCheck.cs" />
     <PackageReference Include="ModelContextProtocol" Version="2.2.0" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.10" />
   </ItemGroup>

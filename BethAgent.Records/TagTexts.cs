@@ -49,11 +49,12 @@ public sealed class TagTexts
         {
             // A table's bytes as UTF-8 where they are UTF-8, else Windows-1252 (darkstar's German table): Starfield's
             // tables are UTF-8, and one saved in the older games' encoding still reads as its letters
-            var lookup = StringsFolderLookupOverlay.TypicalFactory(StringFiles.ReleaseOf(folder), plugin, folder, read with { EncodingProvider = Lenient.Provider });
+            var lookup = StringsFolderLookupOverlay.TypicalFactory(StringFiles.ReleaseOf(folder), plugin, folder, read);
             var languages = Sources.Select(s => lookup.AvailableLanguages(s).ToArray()).ToArray();
             return languages.All(l => l.Length == 0) ? null : new TagTexts(lookup, languages);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException) { return null; }
+        // (the last two: Mutagen's archive order for a plugin with a dot in its name and two archives of its own, GAPS S278)
+        catch (Exception e) when (PluginStrings.IsFault(e)) { return null; }
     }
 
     /// <summary>The ID of the tag in front of a text (&lt;ID=00008A14&gt;) and where the text starts after it.</summary>
@@ -179,12 +180,5 @@ public sealed class TagTexts
             if (TableText(id, language) is { } text && !own.SequenceEqual(text))
                 (found ??= new(StringComparer.Ordinal))[language.ToString()] = text;
         return found;
-    }
-
-    /// <summary>Mutagen's UTF-8 with Windows-1252 for bytes that aren't UTF-8, for every language.</summary>
-    sealed class Lenient : IMutagenEncodingProvider
-    {
-        public static readonly Lenient Provider = new();
-        public IMutagenEncoding GetEncoding(GameRelease release, Language language) => MutagenEncoding._utf8_1252;
     }
 }

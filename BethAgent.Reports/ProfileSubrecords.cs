@@ -19,10 +19,15 @@ public sealed class SubrecordsOptions
 {
     /// <summary>The subrecord signatures, parted by commas (STRD, XTV2).</summary>
     public required string Signatures { get; init; }
-    /// <summary>The plugins (<see cref="PluginSet.Parse"/>). Default: @official.</summary>
+    /// <summary>The plugins (<see cref="PluginSet.Parse"/>). Default: @all.</summary>
     public string? In { get; init; }
     /// <summary>Only records of this type (a signature or a Mutagen name).</summary>
     public string? Type { get; init; }
+    /// <summary>--values: only these bytes of each subrecord, "226-227" or "226" (from 0, both ends counted; GAPS S236).</summary>
+    public string? Bytes { get; init; }
+    /// <summary>--values with <see cref="Bytes"/>: the same bytes again every this many bytes, to the subrecord's end: one
+    /// place of each entry of a packed list (byte 0 of each 28-byte bone of a ragdoll's XRGD; GAPS S274).</summary>
+    public int? Every { get; init; }
 }
 
 /// <summary>One record type that holds a subrecord asked for.</summary>
@@ -50,11 +55,11 @@ public sealed class SubrecordsReport(ReportSession session)
     internal static (PluginSet Set, long Bytes, long Records) Size(ReportSession session, SubrecordsOptions o)
     {
         session.Index.Refresh();
-        var set = PluginSet.Parse(session.Index, o.In, "@official");
+        var set = PluginSet.Parse(session, o.In, "@all");
         string? type = TypeSig(session, o.Type);
         long bytes = 0, records = 0;
         foreach (var p in set.Plugins)
-            foreach (var s in session.Index.Stats(p.Name))
+            foreach (var s in set.Index.Stats(p.Name))
                 if (type == null || s.Signature == type) { bytes += s.Bytes; records += s.Count; }
         return (set, bytes, records);
     }
@@ -90,11 +95,11 @@ public sealed class SubrecordsReport(ReportSession session)
     {
         session.Index.Refresh();
         var sigs = Signatures(o.Signatures);
-        var set = PluginSet.Parse(session.Index, o.In, "@official");
+        var set = PluginSet.Parse(session, o.In, "@all");
         string? onlyType = TypeSig(session, o.Type);
         var want = sigs.Select(s => BinaryPrimitives.ReadUInt32LittleEndian(Encoding.ASCII.GetBytes(s))).ToArray();
         var answer = new SubrecordsAnswer { Set = set, Asked = sigs, Type = onlyType };
-        var index = session.Index;
+        var index = set.Index;
         var allOfType = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var p in set.Plugins)
         {
@@ -119,7 +124,8 @@ public sealed class SubrecordsReport(ReportSession session)
                 answer.Bytes += entry.Size;
                 if (entry.Offset + GameInfo.HeaderLength + entry.Size > length) { answer.Unreadable++; continue; }
                 var data = new byte[entry.Size];
-                view.ReadArray(entry.Offset + GameInfo.HeaderLength, data, 0, data.Length);
+                // (a record with no data may be the last thing in the file: nothing to read there)
+                if (data.Length > 0) view.ReadArray(entry.Offset + GameInfo.HeaderLength, data, 0, data.Length);
                 byte[] body = data;
                 if (entry.IsCompressed)
                 {
@@ -159,6 +165,7 @@ public sealed class SubrecordsReport(ReportSession session)
         answer.Read.Add($"the subrecords of {ReportAnswer.N(answer.Records)} records ({Sizes.Text(answer.Bytes)} as stored, {ReportAnswer.N(answer.Inflated)} inflated) of {ReportAnswer.Plural(answer.PluginsRead, "plugin")}, from the files' bytes (no record read through Mutagen)");
         if (answer.Unreadable > 0) answer.Notes.Add($"{ReportAnswer.Plural(answer.Unreadable, "record")} couldn't be read from the file (cut short, or compressed data that doesn't inflate) and aren't counted.");
         if (set.WinnersOnly) answer.Notes.Add("@winners: each record counts once, in the version the game uses.");
+        set.SayLeftOut(answer.Notes, onlyType);
         // What the schema allows, beside what the data holds
         foreach (var s in sigs)
         {
@@ -223,7 +230,7 @@ public sealed class SubrecordsAnswer : ReportAnswer
             var held = Holders.Where(h => h.Subrecord == s).Select(h => h.RecordSig).ToHashSet(StringComparer.Ordinal);
             var may = SchemaTypes.GetValueOrDefault(s) ?? new();
             string mayText = may.Count == 0 ? "the schema has no field in it" : $"the schema puts fields of {Plural(may.Count, "record type")} in it";
-            body.Rows.Add(held.Count == 0 ? $"{s}: no record in {Set.Shown} holds it ({mayText})."
+            body.Rows.Add(held.Count == 0 ? $"{s}: no record in {Set.Shown} holds it{Set.ButNot(Type)} ({mayText})."
                 : $"{s}: held by {string.Join(", ", held.OrderBy(x => x, StringComparer.Ordinal))} only; {mayText}{(may.Count > 0 && may.Count <= 12 ? $" ({string.Join(", ", may)})" : "")}.");
         }
     }

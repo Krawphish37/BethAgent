@@ -5,7 +5,7 @@
 -- archive, not in the plugin.)
 -- The second table lists attachments that hold nothing: a script adapter with no script in it, a script with no
 -- name, and an object property that points at a record no plugin in Data has. A property that points into
--- Starfield.esm with an ID below 000800 is not counted: such forms (the player, for one) are built into the game.
+-- the game's main plugin (Starfield.esm, Skyrim.esm ...) with an ID below 000800 is not counted: such forms (the player, for one) are built into the game.
 -- Scripts on the record itself, fragment scripts and the scripts of a quest's aliases are all counted.
 -- param: plugin | text | needed | The plugin to read, by file name. Several with commas.
 -- param: type | text | optional | One record type (MiscItem) or signature (MISC): only it is read.
@@ -59,5 +59,5 @@ UNION ALL
 SELECT 'property points at a missing record', u.FormKey, u.Type, u.EditorID, u.S ->> '$.Name', p.value ->> '$.Name', p.value ->> '$.Object', u.Plugin
 FROM uses u JOIN json_each(u.S, '$.Properties') p
 WHERE p.value ->> '$.Object' IS NOT NULL AND p.value ->> '$.Object' <> 'Null' AND versions(p.value ->> '$.Object') IS NULL
-  AND NOT (lower(substr(p.value ->> '$.Object', 8)) = 'starfield.esm' AND substr(p.value ->> '$.Object', 1, 6) < '000800')
+  AND NOT (lower(substr(p.value ->> '$.Object', 8)) IN ('starfield.esm', 'skyrim.esm', 'fallout4.esm', 'falloutnv.esm', 'fallout3.esm', 'oblivion.esm') AND substr(p.value ->> '$.Object', 1, 6) < '000800')
 ORDER BY Fault, Type, EditorID, FormKey, Property;

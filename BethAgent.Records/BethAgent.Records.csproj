@@ -30,6 +30,7 @@
     <None Include="..\BethAgent.SchemaGen\bin\$(Game)\$(Configuration)\net10.0\schema.db" Link="schema.db" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <InternalsVisibleTo Include="bethrecord-tests" />
     <InternalsVisibleTo Include="bethrecord" />
+    <InternalsVisibleTo Include="bethcolumns" />
   </ItemGroup>
 
 </Project>

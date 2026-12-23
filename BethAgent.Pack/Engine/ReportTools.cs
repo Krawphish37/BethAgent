@@ -92,7 +92,7 @@ namespace BethAgent.Engine
                     else
                     {
                         string text = result.ToText(new ReportTextOptions { Detail = a.Flag("detail"), MaxChars = maxChars, Cursor = start }, out int next);
-                        EngineLibs.Paged(answer, text, start, next, question);
+                        EngineLibs.Paged(answer, text, start, next, question, result.RowCount, result.RowNoun);
                     }
                 }
                 after?.Invoke(result);
@@ -160,17 +160,17 @@ namespace BethAgent.Engine
                    [--max-chars N] [--cursor C] [--all] [--allow-heavy] [--json]
               Is this plugin built right? Read live from the plugin file. No database is read or built.
 
-              --what    records    (default) 19 checks, one PASS, WARN or ERROR line each, then the records each found:
+              --what    records    (default) up to 19 checks, by game, one PASS, WARN or ERROR line each, then the records each found:
                                    masters, sizes, FormIDs and how the plugin stores its own (the full index 03xxxxxx, the
                                    Small form FE001xxx, the Medium form FD01xxxx: mixed, or a form its size hasn't), links that point at nothing or at the wrong kind of record,
                                    overrides of another type or of nothing, repeated FormKeys and EditorIDs, deleted
                                    records, overrides that change nothing (ITMs), records that can't be read, text stored
-                                   in the plugin outside plain ASCII (it reads one way as code page 1252, Mutagen's
-                                   reading, and another as UTF-8)
+                                   in the plugin outside plain ASCII (it reads one way as code page 1252, and another as UTF-8)
                         itm        only the overrides that change nothing, every one; a row names the record header's numbers
                                    that differ from the master's (form version, version control): xEdit may not call it an ITM
                         assets     every file path on the plugin's records, held against the loose files and the archives in Data
                         materials  the plugin's meshes, their materials and those materials' textures: what is missing
+                                   (Starfield; in the other games the answer says why there is nothing to check)
                         roundtrip  read the plugin and write it through Mutagen to the scratch folder, then compare with the file byte for byte.
                                    Nothing is kept after an identical result; on a difference the written copy stays, and the answer says where
                         all        records, assets, materials and roundtrip, one after another
@@ -182,7 +182,8 @@ namespace BethAgent.Engine
                         OFST/CLSZ, an added XLRL, the same English text) is listed too, and its row names the rule
               --all     every row on one page, no cursor (for scripts). Without it a long answer comes in pages, and a
                         count line says when its page holds only some of the rows it counts
-              --allow-heavy  run a check estimated over 10 s or 2 GB. Without it the answer is what it would cost.
+              --allow-heavy  only where askBeforeHeavy is on in bethagent.json: run a check estimated over 10 s or 2 GB,
+                             which is otherwise answered with what it would cost. By default heavy work runs unasked.
               A plugin is a file name in Data or the path of a plugin file.
               Exit code: 0 answered, nothing wrong; 1 answered, and a check found errors (or the round trip differs);
               2 an error (one line, Error: ... Fix: ...); 7 not run: heavy work that wasn't allowed; 8 not enough memory
@@ -218,6 +219,8 @@ namespace BethAgent.Engine
                 parts.Add(part);
             }
             parts = parts.Distinct().ToList();
+            // A game with no materials says so when they are asked for by themselves; among other parts they are left out, said (GAPS S279)
+            if (parts.Count > 1 && MaterialsReport.NotInThisGame is { } noMaterials && parts.Remove("materials")) answer.Note($"The part materials was left out: {noMaterials}.");
             bool allow = a.Flag("allow_heavy"), world = a.Flag("world"), beside = a.Flag("beside"), detail = a.Flag("detail"), xedit = a.Flag("like_xedit");
             if (parts.Count == 1 && parts[0] is "records" or "assets" or "materials")
             {
@@ -399,7 +402,8 @@ namespace BethAgent.Engine
             catch (Exception e) when (e is not OutOfMemoryException and not StackOverflowException)
             {
                 var cause = e; while (cause.InnerException != null) cause = cause.InnerException;
-                lines.Add($"Round trip of {side.Name}: NOT DONE. Mutagen {mutagen} couldn't read and write it: {cause.GetType().Name}: {cause.Message.Split('\n')[0].TrimEnd('.')}.");
+                lines.Add($"Round trip of {side.Name}: NOT DONE. Mutagen {mutagen} couldn't read and write it: {(cause is Mutagen.Bethesda.Plugins.Binary.Translations.UnencodableTextException lost
+                    ? $"a text holds a letter that its encoding has no place for, so a copy would lose it: {lost.Text}" : $"{cause.GetType().Name}: {cause.Message.Split('\n')[0].TrimEnd('.')}")}.");
                 Remove(folder);
                 answer.Read($"{side.Name} whole, through Mutagen {mutagen} ({clock.Elapsed.TotalSeconds:0.0} s)");
                 return (lines, false);
@@ -421,6 +425,8 @@ namespace BethAgent.Engine
             lines.Add($"Round trip of {side.Name}: DIFFERENT. Read and written through Mutagen {mutagen}, the copy differs from the file: the first different byte is at {at:N0} (0x{at:X}). The file has {bytes:N0} bytes, the copy {writtenBytes:N0}.");
             if (!GameInfo.ExactCopies)
                 lines.Add($"This is expected for {GameInfo.Name}: its Mutagen writes the same records with some of their parts in another order or an older form brought up to date, so a copy is hardly ever the same byte for byte. It is no sign of a fault in the plugin.");
+            else
+                lines.Add("This alone is no sign of a fault in the plugin: Mutagen writes some records in another form than the Creation Kit (a Small plugin's own FormIDs by their full index, a record's parts in its own order). Whether the record named here holds the same is what record with view verify says.");
             // Which record the first different byte is in, from the header index
             var seg = p.Segment;
             if (seg != null)
@@ -438,11 +444,13 @@ namespace BethAgent.Engine
                 }
                 else lines.Add("  The first difference is outside every record: in the plugin's header, or in a group's header.");
             }
+            // The copies made before this one go when all working files together are over their limit (scratchMaxGB, GAPS S278)
+            BethAgent.Query.ScratchLimit.Trim(EngineLibs.ScratchRoots(), ServiceConfig.Load(Home.EngineDir).ScratchMaxGB, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { folder });
             bool strings = Directory.Exists(Path.Combine(folder, "Strings"));
             // Kept only on a difference: the copy, and the string files Mutagen writes beside a localized plugin
             lines.Add(strings
-                ? $"  The written copy and its string files (in Strings\\ beside it) are kept for a closer look until the service starts again: {written}"
-                : $"  The written copy is kept for a closer look until the service starts again: {written}");
+                ? $"  The written copy and its string files (in Strings\\ beside it) are kept for a closer look, until the service starts again or the working files need the room (scratchMaxGB): {written}"
+                : $"  The written copy is kept for a closer look, until the service starts again or the working files need the room (scratchMaxGB): {written}");
             return (lines, false);
 
             // The folder of this round trip with everything in it, and the roundtrip folder itself when that leaves it empty
@@ -484,6 +492,7 @@ namespace BethAgent.Engine
               What a leveled list can give: every entry with its level, count, chance of nothing and conditions, and the
               lists under it. Each list is read from the version the game uses; with --in, from that plugin.
               <list> is a FormKey (0032EE:Starfield.esm) or an EditorID. --depth: how many lists deep (default 8).
+              Conditions joined with OR are asked together, before the ANDs: they stand in brackets where a list has both.
               Exit code: 0 answered; 2 an error (one line, Error: ... Fix: ...).
             """;
         static readonly string[] LeveledKnown = { "list", "in", "depth" };
@@ -500,6 +509,9 @@ namespace BethAgent.Engine
               What a quest's (or one topic's) characters say: topics and lines with the speaker, the text, the conditions,
               the scene a line starts and the quest stage it sets. Each line is read from the version the game uses; with
               --in, only that plugin's topics and lines. <quest or topic> is a FormKey or an EditorID.
+              The speaker is the one the line names, or the ones its conditions ask the speaker to be; every other
+              condition is shown, a "not this one" (GetIsID = 0) too. A run of OR stands in brackets beside an AND. One that
+              doesn't run on the speaker says on what it does: "on Target", "on QuestAlias 23" (the alias's number).
               Exit code: 0 answered; 2 an error (one line, Error: ... Fix: ...).
             """;
         static readonly string[] DialogueKnown = { "quest", "in" };
@@ -514,9 +526,11 @@ namespace BethAgent.Engine
         public const string SourcesHelp = """
             sources <plugin> [--types WEAP,ARMO] [--item <record>] [--with <plugin,...>] [--only] [--depth N] [--scan]
                      [--allow-heavy | --allow-heavy=save-index] [--detail] [--max-chars N] [--cursor C] [--json]
-              How the player gets each item a plugin adds: a recipe, a quest, a vendor, a container, a placed copy, an NPC,
-              through leveled lists, form lists and outfits. Each item says whether any path ends at something the player
-              can reach.
+              How the player gets each item a plugin adds: a recipe, a quest, a vendor, a container, a placed copy, an NPC
+              or a creature, through leveled lists, form lists and outfits. Each item says whether the player can get it:
+              "yes" where a record shows it, "unclear" where one only names the item (its source is named) or where it
+              stands only in a test cell (told by the cell's EditorID: the note says how). An NPC or creature that takes its
+              inventory from a template (for a death item: its traits) doesn't have what its own record lists: "no".
               --types   the item types (default WEAP,ARMO)          --item   one item only
               --with    more plugins to search                      --only   don't search the plugins that have this one as a master
               --depth   how many lists deep (default 6)
@@ -555,17 +569,25 @@ namespace BethAgent.Engine
 
         // ---------------------------------------------------------------- archive, assets, materials, scripts, changes
         public const string ArchiveHelp = """
-            archive <plugin | file.ba2 | all> [list [<pattern>] | find <text> | show <path> | extract <pattern> --to <folder>
+            archive <plugin | file.ba2 | all> [list [<pattern>] | find <text> | show <path> | extract <pattern> --to <folder> [--overwrite]
                      | grep <text> [--regex] [--ext mat,nif] [--folder materials] [--count] [--allow-heavy]
                      | encoding [--ext strings,txt] [--folder strings] [--count] [--allow-heavy]]
                      [--beside] [--detail] [--all] [--max-chars N] [--cursor C] [--json]
-              What is inside BA2 archives. With a plugin: its own archives (<plugin name> - <part>.ba2). "all": every archive in Data.
+              What is inside BA2 archives. With a plugin: its own archives (<plugin name> - <part>.ba2; Update.bsa too for
+              FalloutNV.esm). "all": every archive in Data.
               (nothing)  a summary per archive: files, size, kinds of file, files that also exist loose in Data
               list       the files whose path fits a pattern. A pattern with * or ? must fit the whole path (*.mat, meshes\*);
                          any other text is looked for anywhere in the path
               find       the same over every archive in Data: archive all find <text>
-              show       one file's content as text (.mat, .psc, .json, ...)
-              extract    copies the files that fit into a folder (--to), never into the game's folders
+              show       one file's content as text (.mat, .psc, .json, ...), from the archive extract would take it from
+              extract    copies the files that fit into a folder (--to), never into the game's folders. A file that is
+                         already in that folder is left as it is and listed; --overwrite replaces it. A file that several
+                         of the archives hold is taken from the one the game loads, and each such file is listed with
+                         why: the later plugin's archive; of the game's own, its patch archive, then its ini's order.
+                         Where that isn't known (two archives of one mod, Oblivion's order, two mods' or DLCs' archives in
+                         New Vegas and Fallout 3), the answer says so and names the one taken. A file the archive doesn't hold whole (a
+                         download cut short) is listed, never written in part. The answer comes in one page (--detail
+                         lists every file).
               grep       which files hold a text: the contents of the archives' files, and of the loose files in Data
                          the game reads in their place (all: every loose file in Data's folders), searched for the
                          text (letter case doesn't count) or, with --regex, a .NET regular expression (^ and $: a
@@ -582,7 +604,8 @@ namespace BethAgent.Engine
                          --count   no hits listed: the hits and the files that hold them per kind of file, over the
                                    whole scope (with --detail, per archive too): "how many meshes name this?"
                          The files and inflated bytes it covers, and the time that takes, are worked out before
-                         anything is read; over 10 s it says so ("Not run") and runs with --allow-heavy. It stops
+                         anything is read, and it runs (where askBeforeHeavy is on in bethagent.json, a search over 10 s
+                         says "Not run" with its cost first, and runs with --allow-heavy). It stops
                          once the page is full: the cursor goes on from the next file. Nothing is kept between calls.
               encoding   how each file's text is written: ASCII only, UTF-8, Windows-1252, mixed UTF-8 and
                          Windows-1252, UTF-16 (by its byte-order mark) or binary (a control byte); a string table
@@ -590,11 +613,12 @@ namespace BethAgent.Engine
                          Use it before editing a string table or a text file. Lists the files with text outside
                          ASCII (--detail: every file and string); --ext, --folder, --count and the cost as for grep.
               --beside   for a plugin file outside Data: the archives that sit beside it, not the ones in Data
+              --overwrite  with extract: replace files that are already in the target folder
               --all      every row on one page, no cursor (for scripts); grep then searches the whole scope at once
               Exit code: 0 answered; 2 an error (one line, Error: ... Fix: ...); 7 not run (heavy, not allowed).
             """;
-        static readonly string[] ArchiveKnown = { "target", "action", "pattern", "to", "beside", "list", "find", "show", "extract", "grep", "regex", "ext", "folder", "allow_heavy", "count", "all" };
-        static readonly VerbSpec ArchiveSpec = Spec("archive", new[] { "target", "action", "pattern" }, new[] { "to", "list", "find", "show", "extract", "grep", "ext", "folder" }, new[] { "beside", "regex", "allow_heavy", "count", "all" });
+        static readonly string[] ArchiveKnown = { "target", "action", "pattern", "to", "beside", "list", "find", "show", "extract", "grep", "regex", "ext", "folder", "allow_heavy", "count", "all", "overwrite" };
+        static readonly VerbSpec ArchiveSpec = Spec("archive", new[] { "target", "action", "pattern" }, new[] { "to", "list", "find", "show", "extract", "grep", "ext", "folder" }, new[] { "beside", "regex", "allow_heavy", "count", "all", "overwrite" });
 
         public static void ArchiveVerb(List<string> args) => RunVerb(args, GameInfo.ArchiveWords(ArchiveHelp), ArchiveSpec, (a, answer) =>
         {
@@ -610,9 +634,20 @@ namespace BethAgent.Engine
             if (action is "find" or "show" or "extract" or "grep" && string.IsNullOrEmpty(pattern)) { answer.Fail($"archive {action} needs {(action == "show" ? "a file's path" : action == "grep" ? "a text to look for in the files" : "a text or a pattern")}", $"archive {target} {action} <{(action == "show" ? "path" : action == "grep" ? "text" : "pattern")}>", 2); return; }
             if (action == "encoding" && !string.IsNullOrEmpty(pattern)) { answer.Fail("archive encoding takes no text", $"name the files with --ext and --folder: archive {target} encoding --ext strings", 2); return; }
             if (action == "extract" && a.Text("to") == null) { answer.Fail("archive extract needs a folder to copy into", "add --to <folder>: any folder outside the game's folders", 2); return; }
+            if (action != "extract" && a.Flag("overwrite")) { answer.Fail("--overwrite belongs to archive extract", $"archive {target} extract <pattern> --to <folder> --overwrite; or leave it out", 2); return; }
             if (action != "grep" && a.Flag("regex")) { answer.Fail("--regex belongs to archive grep", $"archive {target} grep <text> --regex; or leave it out", 2); return; }
             if (action is not ("grep" or "encoding") && (a.Text("ext") != null || a.Text("folder") != null || a.Flag("count")))
             { answer.Fail("--ext, --folder and --count belong to archive grep and encoding", $"archive {target} grep <text> --ext mat; or leave them out", 2); return; }
+            if (action == "extract")
+            {
+                // One page, whole: a second page would extract again (GAPS S279)
+                if (a.Text("cursor") != null) { answer.Fail("archive extract has no second page", "its answer comes in one page; ask without a cursor (that extracts again, and leaves the files that are there)", 2); return; }
+                var whole = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase) { ["all"] = JsonSerializer.SerializeToElement(true) };
+                foreach (string name in ArchiveKnown.Concat(Common))
+                    if (name != "all" && a.Element(name) is { } given) whole[name] = given;
+                Report(answer, new ToolArgs(whole), "archive", ArchiveKnown.Concat(Common), s => new ArchiveReport(s).Extract(target, pattern!, Home.UserPath(a.Text("to")!), beside, a.Flag("overwrite")));
+                return;
+            }
             if (action == "encoding")
             {
                 Report(answer, a, "archive", ArchiveKnown.Concat(Common), (s, start, maxChars) =>
@@ -653,7 +688,6 @@ namespace BethAgent.Engine
                     "list" => report.List(target, pattern, beside),
                     "find" => report.List(target, pattern, beside),
                     "show" => report.Show(target, pattern!, beside),
-                    "extract" => report.Extract(target, pattern!, Home.UserPath(a.Text("to")!), beside),
                     _ => report.Summary(target, beside),
                 };
             });
@@ -661,8 +695,12 @@ namespace BethAgent.Engine
 
         public const string AssetsHelp = """
             assets <plugin> [--world] [--beside] [--detail] [--max-chars N] [--cursor C] [--json]
-              Every file path on a plugin's records (meshes, materials, textures, sounds, ...), held against the loose files
-              and the archives in Data: what is missing. The same report is check <plugin> --what assets.
+              Every file path on a plugin's records (meshes, materials, textures, sounds, music, animations, movies), held
+              against the loose files and the archives in Data: what is missing, and what is in an archive that is cut short.
+              The same report is check <plugin> --what assets. A sound named .wav is there as .xwm, .ogg or .mp3 too, and a
+              sound record of the older games that names a folder is right when a file is in it.
+              Not looked at: what no record gives a path of (the voice files of dialogue lines, Starfield's sounds, which are
+              Wwise events) and an animation a creature names without its folder; the answer counts these last ones.
               --world   include world data's records     --beside  for a plugin file outside Data: the archives beside it
               Exit code: 0 answered (missing files are in the answer, not in the exit code); 2 an error (one line, Error: ... Fix: ...).
             """;
@@ -688,7 +726,8 @@ namespace BethAgent.Engine
               (materialsbeta.cdb: the game's, the plugin's, other mods'); one in none of them is missing. A compiled
               material's textures are read from its database (read whole once per process) and checked too. The databases
               that count are the game's own and any .cdb in a plugin's " - Main" archives.
-              The same report is check <plugin> --what materials.
+              The same report is check <plugin> --what materials. Starfield only: the other games have no .mat files (Fallout 4's
+              .bgsm and .bgem aren't read yet), and the answer there says so; the textures their records name are in assets.
             materials --material <path.mat> [<plugin>] [--all-paths]      materials --texture <path or text> [<plugin>] [--all-paths]
               --material  one material by its path: what holds it (a .mat file, loose or in an archive; each compiled
                           database, and whether the game reads it), and what it is made of, as a tree: its layers, each
@@ -757,6 +796,8 @@ namespace BethAgent.Engine
                         of a plugin file
               --find    every line that contains a text      --show   one script's source
               --calls   only the code that reaches records, every call (needs no decompiler)
+              A script the decompiler makes no source of is listed as not decompiled, with why; a run that made nothing isn't
+              kept, so the next call tries again.
               --no-records  don't look for the records that carry each script
               Exit code: 0 answered; 2 an error (one line, Error: ... Fix: ...).
             """;
@@ -781,8 +822,9 @@ namespace BethAgent.Engine
             profile --subrecords STRD[,XTV2] [--in <plugins>] [--type <type>] ...
             profile --subrecords UNAM,BNAM,PNAM|* --order [--type PACK] [--in <plugins>] ...
             profile --subrecords * [--type CELL] [--in <plugins>] ...
-            profile --subrecords BFCB --values [--type <type>] [--in <plugins>] ...
+            profile --subrecords BFCB --values [--bytes 226-227 [--every 28]] [--type <type>] [--in <plugins>] ...
             profile --subrecords X,Y|* --lengths [--type <type>] [--in <plugins>] ...
+            profile --subrecords NVMI --fits [--type NAVI] [--in <plugins>] ...
             profile --formids [--type <type>] [--in <plugins>] ...
               What a field holds across many plugins, in one call: for each field, the records and values each plugin has;
               the distinct values, the most common ones and the share of zeros; for 4-byte values (and each 4 bytes of a run
@@ -798,16 +840,21 @@ namespace BethAgent.Engine
                         path (describe <type> lists them). Nested paths work: Weapon.Components[*]{AdaptiveTriggerDataComponent}.AdsEffect.Unknown;
                         left without its {Kind}, a path gives each kind that has the field. A point's part: Npc.Something.X.
               --unknown every field the schema marks unknown: of --type, or of every record type (heavy over Starfield.esm)
-              --in      the plugins: names parted by commas, a name with *, @official (the game's own plugins and Bethesda's
-                        Creations: 33 here), @loaded, @winners (each record only in the version the game uses; the default),
-                        @all (every plugin in Data). A plugin's name or an @set among the fields is taken as --in.
+              --in      the plugins: names parted by commas, a name with *, the full path of one plugin file outside Data
+                        (read with its masters from Data), @official (the game's own plugins and Bethesda's
+                        Creations), @loaded, @winners (each record only in the version the game uses: the default for
+                        fields, --unknown and --conditions), @all (every plugin in Data: the default for --subrecords and
+                        --formids). A plugin's name or an @set among the fields is taken as --in.
+                        An answer over fewer plugins than Data holds says how many it didn't look at: "no record holds
+                        it" is true of the plugins named only. Ask with --in @all before you rule a field out.
               --samples samples shown per field (default 3; the JSON has up to 12)
               Over 10 fields, one table row each; --detail gives each in full (every plugin, 25 values, 12 samples).
-              Heavy work (over 10 s or 2 GB) says its cost first; --allow-heavy runs it.
+              Heavy work (over 10 s or 2 GB) runs; where askBeforeHeavy is on it says its cost first, and --allow-heavy runs it.
 
               --groups  the GRUP headers instead: each group's label (record type, FormID with its record, block number,
                         grid), group type, stamp, version, the Unknown at bytes 20-23, size, and the records and groups right
-                        inside it. For a set of plugins: each group type's counts, the Unknown's values and the plugins that
+                        inside it. In a plugin's own list also the types of those records in file order (NAVM ×2, REFR ×40),
+                        and which cells, worlds, topics and quests in it have no group of their own; --detail names them all. For a set of plugins: each group type's counts, the Unknown's values and the plugins that
                         set it (default --in @loaded); for one plugin (or --list) one row per group.
                         --type CELL: only that top group. --group 0x2A3F0: that group (its position) and the groups inside it.
 
@@ -816,7 +863,7 @@ namespace BethAgent.Engine
                         --function 961 (or a name) gives that function alone: its plugins, record types and samples.
                         The rows themselves, one per condition, are SQL's Conditions view (query).
 
-              --subrecords  which record types hold these subrecords, from the files' bytes (default --in @official): for
+              --subrecords  which record types hold these subrecords, from the files' bytes (default --in @all): for
                         each, the records that hold it (of the type's records), how many times, the plugins, a sample;
                         beside the record types whose fields the schema puts in it.
               --order   the orders these subrecords come in instead, per record type: each record's subrecords in file
@@ -832,11 +879,22 @@ namespace BethAgent.Engine
                         kinds exist: --subrecords BFCB --values; which values a subrecord no field covers takes): per
                         subrecord and where it stands (the record, or the component, BFCB ... BFCE, by its BFCB text),
                         each value as text ("...") when it is one, else hex, with uses, records, record types, plugins,
-                        a sample record.
+                        a sample record. --detail lists every value (the text comes in pages); the JSON has the 200 most used.
+              --bytes   with --values: only these bytes of each subrecord, from 0, both ends counted (226-227, or 226);
+                        a subrecord that ends before them is counted by its length.
+              --every   with --bytes: the same bytes again every N bytes, to the subrecord's end: one place of each entry
+                        of a packed list (--bytes 0 --every 28; after a 4-byte count --bytes 4 --every 28). A use is one entry.
               --lengths how long the subrecords named (or * for all) are, by record type and signature, from the files'
                         bytes on all cores (inside components too): always empty (end markers, marker fields), one
                         length, varying, or sometimes empty and sometimes with data; the empty ones with records,
                         plugins, where they stand (the record or a component) and records with an empty one and with data.
+                        --detail adds each length of a kind that has several, with its count, the form versions of the
+                        records that hold it and a sample record.
+              --fits    whether each subrecord named fits its layout to the last byte: stepped from the files'
+                        bytes on all cores through Mutagen's hand-read layout in the schema (NVMI, NVNM, a surface tree's
+                        FNAM ...), at the record's form version: fits, ends early, bytes left after the layout (how many,
+                        all zero or not), or doesn't follow it; per record type, with plugins and sample records. A
+                        subrecord with no hand-read layout is named (--lengths against describe's sizes checks those).
               --formids how the records' FormIDs are stored, from the files' bytes on all cores: each record header's
                         FormID and every link, as a master's record (full index, FD, FE), the plugin's own record (full
                         index, FD, FE), past the master list, or a form its size doesn't give (FE outside a Small plugin,
@@ -856,8 +914,8 @@ namespace BethAgent.Engine
         const double ProfileWorldLaterSeconds = 0.5;
         const string ProfileWorldLater = "the census of a world type's link field then comes from the index, the records' postings, in about half a second";
 
-        static readonly string[] ProfileKnown = { "fields", "in", "type", "unknown", "groups", "group", "list", "samples", "allow_heavy", "conditions", "function", "subrecords", "order", "values", "lengths", "formids" };
-        static readonly VerbSpec ProfileSpec = Spec("profile", new[] { "fields" }, new[] { "in", "type", "group", "samples", "function", "subrecords" }, new[] { "unknown", "groups", "list", "allow_heavy", "conditions", "order", "values", "lengths", "formids" }, new() { ["plugins"] = "in", ["plugin"] = "in" });
+        static readonly string[] ProfileKnown = { "fields", "in", "type", "unknown", "groups", "group", "list", "samples", "allow_heavy", "conditions", "function", "subrecords", "order", "values", "lengths", "formids", "bytes", "every", "fits" };
+        static readonly VerbSpec ProfileSpec = Spec("profile", new[] { "fields" }, new[] { "in", "type", "group", "samples", "function", "subrecords", "bytes", "every" }, new[] { "unknown", "groups", "list", "allow_heavy", "conditions", "order", "values", "lengths", "formids", "fits" }, new() { ["plugins"] = "in", ["plugin"] = "in" });
 
         public static void ProfileVerb(List<string> args) => RunVerb(args, ProfileHelp, ProfileSpec, Profile);
 
@@ -882,11 +940,14 @@ namespace BethAgent.Engine
             bool formids = a.Flag("formids");
             if ((groups ? 1 : 0) + (conditions ? 1 : 0) + (subrecords != null ? 1 : 0) + (formids ? 1 : 0) > 1) { answer.Fail("more than one of --groups, --conditions, --subrecords and --formids was given", "ask for one of them", 2); return; }
             if ((subrecords != null || formids) && (words.Count > 0 || unknown)) { answer.Fail($"{(formids ? "--formids" : "--subrecords")} was given with fields", $"ask for {(formids ? "the FormIDs" : "the subrecords")} alone, or for fields alone", 2); return; }
-            bool order = a.Flag("order"), values = a.Flag("values"), lengths = a.Flag("lengths");
+            bool order = a.Flag("order"), values = a.Flag("values"), lengths = a.Flag("lengths"), fitsAsked = a.Flag("fits");
+            if (fitsAsked && (subrecords == null || order || values || lengths)) { answer.Fail(subrecords == null ? "--fits checks subrecords against their layout, and no --subrecords was given" : "--fits was given with --order, --values or --lengths", "ask for it alone: profile --subrecords NVMI --fits --type NAVI", 2); return; }
             if (order && subrecords == null) { answer.Fail("--order gives the order of subrecords, and no --subrecords was given", "name them: --subrecords UNAM,BNAM,PNAM --order --type PACK (or --subrecords * for every subrecord)", 2); return; }
             if (values && subrecords == null) { answer.Fail("--values gives the values of subrecords, and no --subrecords was given", "name them: --subrecords BFCB --values", 2); return; }
             if (values && order) { answer.Fail("--values and --order were both given", "ask for the values or for the order of the subrecords", 2); return; }
             if (lengths && subrecords == null) { answer.Fail("--lengths gives the lengths of subrecords, and no --subrecords was given", "name them, or every one: --subrecords * --lengths", 2); return; }
+            if (a.Text("bytes") != null && !values) { answer.Fail("--bytes picks the bytes of each subrecord whose values are counted, and --values wasn't given", "add --values: profile --subrecords DNAM --values --bytes 226-227 --type IMAD", 2); return; }
+            if (a.Text("every") != null && (a.Text("bytes") == null || a.Int("every") is not > 0)) { answer.Fail(a.Text("bytes") == null ? "--every repeats the bytes --bytes names, and --bytes wasn't given" : $"--every takes the length of one entry in bytes, not \"{a.Text("every")}\"", "ask for one place of each entry: profile --subrecords XRGD --values --bytes 0 --every 28", 2); return; }
             if (lengths && (order || values)) { answer.Fail($"--lengths and {(order ? "--order" : "--values")} were both given", "ask for one of them", 2); return; }
             if (!groups && !unknown && !conditions && !formids && subrecords == null && words.Count == 0) { answer.Fail("profile got no field", "give fields as Type.Path (Weapon.AttackDamage), --unknown with --type, or --groups (profile --help)", 2); return; }
             IndexOffer? worldOffer = null;
@@ -904,7 +965,14 @@ namespace BethAgent.Engine
                 if (subrecords != null)
                 {
                     var sr = new SubrecordsReport(s);
-                    var so = new SubrecordsOptions { Signatures = subrecords, In = plugins, Type = a.Text("type") };
+                    var so = new SubrecordsOptions { Signatures = subrecords, In = plugins, Type = a.Text("type"), Bytes = a.Text("bytes"), Every = a.Int("every") };
+                    if (fitsAsked)
+                    {
+                        var fr2 = new SubrecordFitsReport(s);
+                        var (fsec2, fmem2, fwhat2) = fr2.Estimate(so);
+                        if (!EngineLibs.Heavy(answer, a.Flag("allow_heavy"), fsec2, fmem2, fwhat2, noIndex: ProfileNoIndex)) return null;
+                        return fr2.Fits(so);
+                    }
                     if (lengths)
                     {
                         var lr = new SubrecordLengthsReport(s);
@@ -958,7 +1026,8 @@ namespace BethAgent.Engine
               service by itself at its start and at each idle check (historyLook and pluginCheckSeconds in bethagent.json:
               on, every 10 minutes, by default). The answer
               says which look it compares with; a change is dated by the look that first saw it, "now" by this call.
-              The first look begins the history and reports nothing.
+              The first look begins the history and reports nothing. A plugin another program holds at the moment of a look is
+              named in a note and gets no line in the history; the next look reads it.
               --since   changes from this day on (default: the last 30 days)     --all   every change in the log
               The same report is loadorder changes.
               Exit code: 0 answered; 2 an error (one line, Error: ... Fix: ...).
@@ -1011,7 +1080,7 @@ namespace BethAgent.Engine
         ByteHolders? _placed;
         int _placedHits, _unread, _lookups;
         double _seconds;
-        static readonly HashSet<string> Placed = new(StringComparer.Ordinal) { "REFR", "ACHR" };
+        static readonly HashSet<string> Placed = new(StringComparer.Ordinal) { "REFR", "ACHR", "ACRE" }; // (ACRE: the older games' placed creatures, GAPS S279)
         // The world link index of each indexed plugin that has one (J32): its placed copies come from it
         readonly WorldLinkFile?[] _world;
         int _worldPlugins, _worldHits;

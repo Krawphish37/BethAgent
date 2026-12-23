@@ -115,9 +115,14 @@ static class StoredWalks
 
             // One NPC by hand: its factions are its template's, two steps and a leveled list away
             var one = Stored.Ok(lib, "npc-template", "record=LvlCrimsonFleet_Boss_Male_Aggro");
-            Same("LvlCrimsonFleet_Boss_Male_Aggro's source", Cols(one.Tables[0].Answer, "SourceEditorID", "ViaList"), new[] { "enccrimsonfleet01template | lcharcrimsonfleet" }, ordered: false);
+            // (a mod may add entries of its own to the list, DarkStar two on 2026-12-22: Starfield.esm's must be among them,
+            // and the walk above holds the whole answer to Mutagen's winning records)
+            var sources = Cols(one.Tables[0].Answer, "SourceEditorID", "ViaList").ToList();
+            Check(sources.Contains("enccrimsonfleet01template | lcharcrimsonfleet"), $"LvlCrimsonFleet_Boss_Male_Aggro's source: {string.Join(" ; ", sources)}");
             var src = npcs.Values.First(n => n.EditorID == "EncCrimsonFleet01Template");
-            Same("its factions", Cols(one.Tables[1].Answer, "Faction", "Rank"), src.Factions.Select(f => $"{Key(f.Faction.FormKey)} | {f.Rank}").ToList(), ordered: false);
+            // (one row for each source and faction: DarkStar's two added templates have the same factions)
+            var factions = Cols(one.Tables[1].Answer, "Faction", "Rank").ToHashSet();
+            Check(src.Factions.Count > 0 && src.Factions.All(f => factions.Contains($"{Key(f.Faction.FormKey)} | {f.Rank}")), $"its factions: {string.Join(" ; ", factions)}");
             Check(Stored.Ok(lib, "npc-template", "record=LvlCrimsonFleet_Boss_Male_Aggro part=Inventory").Tables[1].Answer.Rows.Count == 0, "the factions table has rows for another part");
             said.Add($"LvlCrimsonFleet_Boss_Male_Aggro has EncCrimsonFleet01Template's {src.Factions.Count} factions, through LCharCrimsonFleet");
         }

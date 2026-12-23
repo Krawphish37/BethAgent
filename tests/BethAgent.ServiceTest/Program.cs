@@ -215,8 +215,10 @@ public static partial class T
     {
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
-            // The release has one program: its MCP server is BethAgent.exe mcp
-            Name = "bethagent", Command = mcpExe, Arguments = Path.GetFileName(mcpExe).Equals("BethAgent.exe", StringComparison.OrdinalIgnoreCase) ? ["mcp", "--home", Home] : ["--home", Home],
+            // The release has one program: its MCP server is BethAgent.exe mcp. The home is given by BETHAGENT_HOME only:
+            // the client library starts the server through cmd.exe /c, which splits a line with two quoted paths when
+            // they hold brackets (an install in "install (1.0) ü test")
+            Name = "bethagent", Command = mcpExe, Arguments = Path.GetFileName(mcpExe).Equals("BethAgent.exe", StringComparison.OrdinalIgnoreCase) ? ["mcp"] : [],
             EnvironmentVariables = new Dictionary<string, string?> { ["BETHAGENT_HOME"] = Home },
         });
         return await McpClient.CreateAsync(transport);

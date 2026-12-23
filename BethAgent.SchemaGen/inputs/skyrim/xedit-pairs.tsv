@@ -3505,7 +3505,6 @@ QUST	NNAM	\NNAM - Description	Description	same subrecord	0	0	0
 QUST	CTDA	\Quest Dialogue Conditions\Conditions\Condition\CTDA	DialogConditions[*]	same subrecord	0	0	0	
 QUST	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
 QUST	ENAM	\ENAM - Event	Event	same subrecord	0	0	0	
-QUST	CTDA	\Quest Dialogue Conditions\Conditions\Condition\CTDA	EventConditions[*]	same subrecord	0	0	0	
 QUST	FLTR	\FLTR - Object Window Filter	Filter	same subrecord	0	0	0	
 QUST	DNAM	\DNAM - General\Flags	Flags	same place	0	0	0	
 QUST	DNAM	\DNAM - General\Flags\Allow repeated stages	Flags.AllowRepeatedStages	same bit	0	0	0	
@@ -3686,7 +3685,6 @@ RACE	AHCF	\Head Data\Female Head Data\Available Hair Colors Female\AHCF - Hair C
 RACE	MPAI	\Head Data\Female Head Data\Available Morphs\MPAI - Unknown	HeadData.Female.AvailableMorphs.Parse	same subrecord	0	0	0	
 RACE	DFTF	\Head Data\Female Head Data\DFTF - Default Face Texture Female	HeadData.Female.DefaultFaceTexture	same subrecord	0	0	0	
 RACE	FTSF	\Head Data\Female Head Data\Face Details Texture Set List Female\FTSF - Texture Set	HeadData.Female.FaceDetails[*]	same subrecord	0	0	0	
-RACE	INDX	\Body Data\Female Body Data\Parts\Part\INDX - Unused	HeadData.Female.HeadParts[*].Number	same subrecord	0	0	0	
 RACE	MODS	\Head Data\Female Head Data\Model\MODS - Alternate Textures\Alternate Texture	HeadData.Female.Model.AlternateTextures[*]	same subrecord	0	0	0	
 RACE	MODL	\Head Data\Female Head Data\Model\MODL - Model FileName	HeadData.Female.Model.File	same subrecord	0	0	0	
 RACE	RPRF	\Head Data\Female Head Data\Race Presets Female\RPRF - Preset NPC	HeadData.Female.RacePresets[*]	same subrecord	0	0	0	
@@ -3701,7 +3699,6 @@ RACE	AHCM	\Head Data\Male Head Data\Available Hair Colors Male\AHCM - Hair Color
 RACE	MPAI	\Head Data\Male Head Data\Available Morphs\MPAI - Unknown	HeadData.Male.AvailableMorphs.Parse	same subrecord	0	0	0	
 RACE	DFTM	\Head Data\Male Head Data\DFTM - Default Face Texture Male	HeadData.Male.DefaultFaceTexture	same subrecord	0	0	0	
 RACE	FTSM	\Head Data\Male Head Data\Face Details Texture Set List Male\FTSM - Texture Set	HeadData.Male.FaceDetails[*]	same subrecord	0	0	0	
-RACE	INDX	\Body Data\Male Body Data\Parts\Part\INDX - Unused	HeadData.Male.HeadParts[*].Number	same subrecord	0	0	0	
 RACE	MODS	\Head Data\Male Head Data\Model\MODS - Alternate Textures\Alternate Texture	HeadData.Male.Model.AlternateTextures[*]	same subrecord	0	0	0	
 RACE	MODL	\Head Data\Male Head Data\Model\MODL - Model FileName	HeadData.Male.Model.File	same subrecord	0	0	0	
 RACE	RPRM	\Head Data\Male Head Data\Race Presets Male\RPRM - Preset NPC	HeadData.Male.RacePresets[*]	same subrecord	0	0	0	
@@ -4888,7 +4885,7 @@ WTHR	DATA	\DATA - Data\Precipitation - End Fade Out	PrecipitationEndFadeOut	same
 WTHR	TNAM	\Sky Statics\TNAM - Static	SkyStatics[*]	same subrecord	0	0	0	
 WTHR	SNAM	\Sounds\SNAM - Sound	Sounds[*]	same subrecord	0	0	0	
 WTHR	SNAM	\Sounds\SNAM - Sound\Sound	Sounds[*].Sound	same place	0	0	0	
-WTHR	SNAM	\Sounds\SNAM - Sound\Type	Sounds[*].Type	same place	0	0	0	Precipitation=Default (1); Wind=Precipitation (1)
+WTHR	SNAM	\Sounds\SNAM - Sound\Type	Sounds[*].Type	same place	0	0	0	Precipitation=Precipitation (1); Wind=Wind (1)
 WTHR	DATA	\DATA - Data\Sun Damage	SunDamage	same place	0	0	0	
 WTHR	DATA	\DATA - Data\Sun Glare	SunGlare	same place	0	0	0	
 WTHR	GNAM	\GNAM - Sun Glare Lens Flare	SunGlareLensFlare	same subrecord	0	0	0	

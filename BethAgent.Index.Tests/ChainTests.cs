@@ -65,6 +65,46 @@ static class ChainTests
         return said + "; with Starfield.esm there, all three load and B's and C's keywords win";
     }
 
+    /// <summary>
+    /// GAPS S278: an enabled patch whose own master is missing can't be loaded, so it wins nothing: the version before it
+    /// does. Its other masters are listed before the missing one, so its overrides of them resolve; until 1.1 they won.
+    /// </summary>
+    public static string MissingMasterWins(Ctx ctx)
+    {
+        string folder = ctx.Folder("missing-wins");
+        static byte[] Sub(string sig, byte[] b) => System.Text.Encoding.ASCII.GetBytes(sig).Concat(BitConverter.GetBytes((ushort)b.Length)).Concat(b).ToArray();
+        static byte[] Rec(string sig, uint flags, uint id, params byte[][] subs)
+        {
+            var d = subs.SelectMany(s => s).ToArray();
+            return System.Text.Encoding.ASCII.GetBytes(sig).Concat(BitConverter.GetBytes(d.Length)).Concat(BitConverter.GetBytes(flags)).Concat(BitConverter.GetBytes(id)).Concat(new byte[4]).Concat(BitConverter.GetBytes((ushort)581)).Concat(new byte[2]).Concat(d).ToArray();
+        }
+        static byte[] Z(string s) => System.Text.Encoding.ASCII.GetBytes(s + "\0");
+        string Plugin(string name, string edid, params string[] masters)
+        {
+            var head = Rec("TES4", 1, 0, new[] { Sub("HEDR", BitConverter.GetBytes(0.96f).Concat(BitConverter.GetBytes(1)).Concat(BitConverter.GetBytes(0x801)).ToArray()) }
+                .Concat(masters.SelectMany(m => new[] { Sub("MAST", Z(m)), Sub("DATA", new byte[8]) })).ToArray());
+            var record = Rec("KYWD", 0, 0x800, Sub("EDID", Z(edid)));
+            var group = System.Text.Encoding.ASCII.GetBytes("GRUP").Concat(BitConverter.GetBytes(24 + record.Length)).Concat(System.Text.Encoding.ASCII.GetBytes("KYWD")).Concat(new byte[12]).Concat(record).ToArray();
+            string path = Path.Combine(folder, name);
+            File.WriteAllBytes(path, head.Concat(group).ToArray());
+            return path;
+        }
+        string one = Plugin("beth_wins_base.esm", "first"), good = Plugin("beth_wins_good.esm", "second", "beth_wins_base.esm"),
+            broken = Plugin("beth_wins_broken.esm", "third", "beth_wins_base.esm", "beth_not_installed.esm");
+        string txt = Path.Combine(folder, "plugins.txt");
+        File.WriteAllLines(txt, new[] { "*beth_wins_base.esm", "*beth_wins_good.esm", "*beth_wins_broken.esm" });
+        using var index = new HeaderIndex(PluginSource.FromFiles(new[] { one, good, broken }), ctx.Options(pluginsTxt: txt));
+        index.Refresh();
+        var b = index.Plugin("beth_wins_broken.esm")!;
+        Check(b.Order.Enabled && b.CantLoad && !b.InPlay && b.LeftOutShort == "a master isn't in Data", $"the patch with a missing master: enabled {b.Order.Enabled}, can't load {b.CantLoad}, in play {b.InPlay}, \"{b.LeftOutShort}\"");
+        var v = index.Versions("beth_wins_base.esm", 0x800) ?? throw new TestFailed("no plugin holds the record");
+        string wins = v.Winner < 0 ? "none" : index.Plugins[v.Holders[v.Winner].Plugin].Name;
+        Check(v.Holders.Count == 3 && wins == "beth_wins_good.esm", $"{v.Holders.Count} holders, the winner is {wins}, not beth_wins_good.esm");
+        var each = v.Holders.Select(h => $"{index.Plugins[h.Plugin].Name} {index.IsWinner(h)}").ToList();
+        Check(v.Holders.Count(index.IsWinner) == 1 && index.IsWinner(v.Holders[v.Winner]), $"IsWinner: {string.Join(", ", each)}");
+        return "an enabled patch with a missing master wins nothing: the version of the plugin before it does";
+    }
+
     static RecordVersions? Own(HeaderIndex index, IndexedPlugin p)
     {
         var seg = p.Segment!;

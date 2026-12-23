@@ -90,7 +90,7 @@ public static class ViewDocs
             ("Json", "JSON", "the whole condition as Mutagen writes it"),
             ("LoadOrder", "integer", "the plugin's place in the load order (versions scope only)"), ("IsWinner", "integer 0/1", "1 for the copy the game uses (versions scope only)"),
         }),
-        ["Plugins"] = ("Every plugin in the Data folder, one row each, from its header (TES4) alone: its flags, size, record count and masters. No record is read, and the scope doesn't narrow it: LoadOrder is NULL for a plugin that isn't loaded. Masters is a JSON list: SELECT p.Plugin FROM Plugins p, json_each(p.Masters) m WHERE m.value = 'darkstar.esm' gives the plugins that need darkstar.esm. record <plugin> reads one header field by field.", new[]
+        ["Plugins"] = ("Every plugin in the Data folder, one row each, from its header (TES4) alone: its flags, size, record count and masters. No record is read, and the scope doesn't narrow it: LoadOrder is NULL for a plugin that isn't loaded. Masters is a JSON list: SELECT p.Plugin FROM Plugins p, json_each(p.Masters) m WHERE m.value = 'darkstar.esm' COLLATE NOCASE gives the plugins that need darkstar.esm. record <plugin> reads one header field by field.", new[]
         {
             ("Plugin", "text", "the plugin's file name"), ("LoadOrder", "integer", "its place in the load order (NULL when it isn't loaded)"),
             ("Slot", "text", "the runtime prefix of its own records when loaded: 0A, FD:03 (medium), FE:09A (light)"),
@@ -155,7 +155,7 @@ public static class ViewDocs
             if (f == "IsOverride") { doc.Columns.Add(new ViewColumnDoc("LoadOrder", Fixed["LoadOrder"].Type, Fixed["LoadOrder"].About)); doc.Columns.Add(new ViewColumnDoc("IsWinner", Fixed["IsWinner"].Type, Fixed["IsWinner"].About)); }
         }
         foreach (var c in v.Columns)
-            doc.Columns.Add(kind == "flags view" ? new ViewColumnDoc(c.Name, "text", $"the name of one flag that is set ({AboutOf(c)})") : new ViewColumnDoc(c.Name, TypeOf(c), AboutOf(c)));
+            doc.Columns.Add(kind == "flags view" ? new ViewColumnDoc(c.Name, "text", $"the name of one flag that is set ({AboutOf(c)})") : new ViewColumnDoc(c.Name, v.IsUnion ? UnionTypeOf(views, v, c) : TypeOf(c), AboutOf(c)));
         if (!v.IsList || !v.ScalarEntries)
             doc.Columns.Add(new ViewColumnDoc("Json", "JSON", v.IsList ? "the entry as Mutagen writes it; read a part with Json ->> '$.Path'" : Fixed["Json"].About));
         // A typed view: its lists; a list view: the lists inside its entries
@@ -173,6 +173,14 @@ public static class ViewDocs
         string? union = views.UnionNames.Keys.FirstOrDefault(u => !u.Equals(v.Name, StringComparison.OrdinalIgnoreCase) && (views.TypesOf(u) ?? Array.Empty<string>()).Contains(v.Types[0]));
         var top = cat.Lists.Values.Where(l => l.Lists.Count == 1).Select(l => l.Name).OrderBy(n => n, StringComparer.Ordinal).ToList();
         return (v, top, cat.Lists.Count - top.Count, union);
+    }
+
+    /// <summary>A union view's column: the type each record type has it in, when they differ (a game setting's Data is a
+    /// number, a yes or no, or a text, GAPS S279).</summary>
+    static string UnionTypeOf(ViewBuilder views, ViewSpec v, ColumnSpec c)
+    {
+        var by = v.Types.Select(t => (Type: t, Is: views.Find(t) is { } typed && typed.ByName.TryGetValue(c.Name, out var own) ? TypeOf(own) : null)).Where(x => x.Is != null).GroupBy(x => x.Is!).ToList();
+        return by.Count < 2 ? TypeOf(c) : string.Join("; ", by.Select(g => $"{g.Key} for {string.Join(", ", g.Select(x => x.Type))}"));
     }
 
     /// <summary>The column's type; for a column of several kinds of entry whose fields differ in type, each type with

@@ -82,7 +82,7 @@ public sealed class LinkPlan
     /// record holds one of the walk's subrecords. profile --subrecords "*" counts them, profile --formids classifies how
     /// each is stored. Gives the walk's first problem and the paths it lost in this record, when any.
     /// </summary>
-    public (string? Problem, string[]? Lost) Links(ReadOnlySpan<byte> head, ReadOnlySpan<byte> body, bool localized, Func<uint, string?> sigOf, LinkByteWalker walker, Found found)
+    public (string? Problem, string[]? Lost) Links(ReadOnlySpan<byte> head, ReadOnlySpan<byte> body, bool localized, Func<uint, string?> sigOf, Func<uint, bool> inList, LinkByteWalker walker, Found found)
     {
         bool walk = false;
         int p = 0, component = 0; uint? big = null;
@@ -112,7 +112,7 @@ public sealed class LinkPlan
         }
         if (!walk) return (null, null);
         var raw = RawRecord.FromInflated(head, body);
-        foreach (var l in walker.Walk(Fields!, raw, localized, sigOf))
+        foreach (var l in walker.Walk(Fields!, raw, localized, sigOf, inList))
             if (FromWalk[l.Field] is >= 0 and var f) found(f, l.Raw, l.Subrecord >= 0 ? raw.Subrecords[l.Subrecord].Signature : Places[f].Subrecord, l.Offset);
         return (walker.Problems.Count > 0 ? walker.Problems[0] : null, walker.ProblemPaths.Count > 0 ? walker.ProblemPaths.Distinct().ToArray() : null);
     }
@@ -289,12 +289,12 @@ public sealed class TypeStatsReport(ReportSession session)
     public TypeStatsAnswer Stats(SubrecordsOptions o) => session.Run(scope =>
     {
         session.Index.Refresh();
-        var set = PluginSet.Parse(session.Index, o.In, "@official");
+        var set = PluginSet.Parse(session, o.In, "@all");
         string? onlyType = SubrecordsReport.TypeSig(session, o.Type);
         var model = session.Schema.Model;
         var names = model.RecordTypes.GroupBy(r => r.Sig!).ToDictionary(g => g.Key, g => g.First().Name, StringComparer.Ordinal);
         var answer = new TypeStatsAnswer { Set = set, Type = onlyType };
-        var index = session.Index;
+        var index = set.Index;
         // A target's owner, the same number in every plugin read
         var owners = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var sets = new List<ReadSet>();
@@ -385,6 +385,7 @@ public sealed class TypeStatsReport(ReportSession session)
             answer.Notes.Add($"{t.Sig}: in {ReportAnswer.Plural(t.WalkProblems, "record")} the byte walk couldn't follow every link field (its links found before that are counted): {string.Join("; ", t.WalkProblemSamples.Select(x => $"{x.Why} ({index.Describe(new RecordRef(x.Plugin, x.Entry)).Label})"))}.");
         if (answer.Unreadable > 0) answer.Notes.Add($"{ReportAnswer.Plural(answer.Unreadable, "record")} couldn't be read from the file (cut short, or compressed data that doesn't inflate): counted in the records and their size in the file, not in what they hold.");
         if (set.WinnersOnly) answer.Notes.Add("@winners: each record counts once, in the version the game uses.");
+        set.SayLeftOut(answer.Notes, onlyType);
         return answer;
     });
 
@@ -433,7 +434,7 @@ public sealed class TypeStatsReport(ReportSession session)
         }
         // The links: at the fixed places, and those the byte walk reads (GAPS S92)
         List<(int, ulong)>? links = null;
-        var (problem, lost) = plan == null ? (null, null) : plan.Links(head, body, localized, sigOf, walkers.Value!, (field, formId, _, _) =>
+        var (problem, lost) = plan == null ? (null, null) : plan.Links(head, body, localized, sigOf, FormIdForms.InList(resolver), walkers.Value!, (field, formId, _, _) =>
         {
             if (formId is 0 or uint.MaxValue) return; // 0, and all ones (Mutagen reads it as FormKey.None), are no link
             ulong key = resolver.Key(formId);
@@ -499,7 +500,7 @@ public sealed class TypeStatsAnswer : ReportAnswer
                     + $". profile {t.Name}.{first} --in {Set.Shown.Split(' ')[0]} counts one through Mutagen.");
             }
         }
-        if (Types.Count == 0) body.Rows.Add($"No record{(Type != null ? $" of type {Type}" : "")} in {Set.Shown}.");
+        if (Types.Count == 0) body.Rows.Add($"No record{(Type != null ? $" of type {Type}" : "")} in {Set.Shown}{Set.ButNot(Type)}.");
     }
 
     protected override void Fill(JsonObject json)

@@ -73,6 +73,8 @@ public static class GameInfo
     public const string ArchiveNamePattern = Bsa ? "<plugin name>.bsa or <plugin name> - <part>.bsa" : "<plugin name> - <part>.ba2";
 
     static string MainStem => MainPlugin[..^4];
+    /// <summary>New Vegas and Fallout 3 look for "Data\&lt;plugin name&gt;*.bsa": any ending goes with the plugin.</summary>
+    static bool AnyEnding => Category == GameCategory.Fallout3;
 
     /// <summary>
     /// The plugin name an archive's file name carries ("Starfield - Misc.ba2": Starfield; Skyrim's
@@ -88,11 +90,36 @@ public static class GameInfo
         return stem.Equals(MainArchives, System.StringComparison.OrdinalIgnoreCase) ? MainStem : stem;
     }
 
+    /// <summary>
+    /// Every plugin name an archive's file name may carry, the longest first: a plugin may have " - " in its own name
+    /// ("The House - eXoPatch - Main.ba2" is The House - eXoPatch.esp's, not The House.esp's; GAPS S278). The archive is the
+    /// first's of these that is a plugin. New Vegas and Fallout 3 load "&lt;plugin name&gt;*.bsa", so there every start of the name
+    /// may be one ("MyModExtra.bsa" is MyMod.esp's; GAPS S283).
+    /// </summary>
+    public static IEnumerable<string> ArchiveStems(string archiveFileName)
+    {
+        if (AnyEnding)
+        {
+            for (int length = archiveFileName.Length - ArchiveExtension.Length; length > 0; length--)
+                yield return archiveFileName[..length].Equals(MainArchives, System.StringComparison.OrdinalIgnoreCase) && archiveFileName[length..].StartsWith(" - ", System.StringComparison.Ordinal) ? MainStem : archiveFileName[..length];
+            yield break;
+        }
+        if (Bsa && archiveFileName.EndsWith(ArchiveExtension, System.StringComparison.OrdinalIgnoreCase)) yield return archiveFileName[..^ArchiveExtension.Length];
+        for (int at = archiveFileName.LastIndexOf(" - ", System.StringComparison.Ordinal); at > 0; at = archiveFileName.LastIndexOf(" - ", at - 1, System.StringComparison.Ordinal))
+        {
+            string stem = archiveFileName[..at];
+            yield return Pack == "Skyrim" && stem.Equals("Skyrim_VR", System.StringComparison.OrdinalIgnoreCase) ? "SkyrimVR"
+                : stem.Equals(MainArchives, System.StringComparison.OrdinalIgnoreCase) ? MainStem : stem;
+        }
+    }
+
     /// <summary>True when the archive is one the game loads with the plugin, by its name.</summary>
     public static bool ArchiveIsOf(string archiveFileName, string pluginStem)
     {
         if (pluginStem.Equals(MainStem, System.StringComparison.OrdinalIgnoreCase)) pluginStem = MainArchives;
         else if (Pack == "Skyrim" && pluginStem.Equals("SkyrimVR", System.StringComparison.OrdinalIgnoreCase)) pluginStem = "Skyrim_VR";
+        if (AnyEnding && archiveFileName.EndsWith(ArchiveExtension, System.StringComparison.OrdinalIgnoreCase)
+            && archiveFileName.StartsWith(pluginStem == MainArchives ? MainStem : pluginStem, System.StringComparison.OrdinalIgnoreCase)) return true;
         return archiveFileName.StartsWith(pluginStem + " - ", System.StringComparison.OrdinalIgnoreCase)
             || Bsa && archiveFileName.Equals(pluginStem + ArchiveExtension, System.StringComparison.OrdinalIgnoreCase);
     }

@@ -23,7 +23,7 @@ public sealed class PairStats
 
 public static class PairMatcher
 {
-    static readonly Regex SigPrefix = new(@"^[A-Za-z0-9_]{4} - (.+)$", RegexOptions.Compiled);
+    static readonly Regex SigPrefix = new(@"^[A-Z0-9_]{4} - (.+)$", RegexOptions.Compiled);
     static readonly Regex TranslationEntry = new(@"^(.*)=(.*) \((\d+)\)$", RegexOptions.Compiled);
     static readonly Regex SigLike = new("^[A-Z0-9_]{4}$", RegexOptions.Compiled);
 
@@ -117,9 +117,13 @@ public static class PairMatcher
     /// stays in the field's xEdit name. Where the own name is no better (Mutagen's "Unknown" beside xEdit's "Unused",
     /// "NAM4" beside "Unknown #*"), xEdit's is kept. The user's decisions, 2026-11-15: "Keep BethAgent's name where
     /// xEdit's is Unknown", then "Yes, as recommended" (the same for every non-name).
+    /// The bits an annotation spells out after the name ("Flags: 0x1 ...", GAPS S273) are no part of it.
     /// </summary>
     public static string ReadableName(string xeditName, string mutagenName)
-        => NameStrength(mutagenName) > NameStrength(xeditName) ? SpacedOut(mutagenName) : xeditName;
+    {
+        if (xeditName.IndexOf(": 0x", StringComparison.Ordinal) is > 0 and int bits) xeditName = xeditName[..bits];
+        return NameStrength(mutagenName) > NameStrength(xeditName) ? SpacedOut(mutagenName) : xeditName;
+    }
 
     static int Weight(PairRow p) => p.Method.StartsWith("order only", StringComparison.Ordinal) ? 1 : 1000;
 
@@ -334,6 +338,19 @@ public static class PairMatcher
             }
             var first = found[0];
             p.Match = first.Match; p.Part = first.Part; p.Object = first.Row.Def.Object; p.Ord = first.Row.Def.Ord; p.SchemaSubrecord = first.Row.Subrecord;
+            // An object modification's property has two values. Some kinds name them Record and Value, others Value and Value2
+            // (or Value alone): one path, Value, is xEdit's "Value 2" in the first and its "Value 1" in the others (S278)
+            if (first.Match == "exact" && LastName(p.XEditPath) == "Value 2" && p.MutagenPath.EndsWith(".Value", StringComparison.Ordinal))
+            {
+                p.ByKind = true;
+                foreach (var def in found.Select(f => f.Row.Def).Distinct())
+                {
+                    var fields = model.Objects[def.Object].Fields;
+                    Tally(names, def, fields.Any(f => f.Path == "Record") ? "Value 2" : "Value 1", Weight(p));
+                    if (fields.FirstOrDefault(f => f.Path == "Value2") is { } second) Tally(names, second, "Value 2", Weight(p));
+                }
+                continue;
+            }
             foreach (var def in found.Select(f => f.Row.Def).Distinct())
             {
                 if (first.Match == "exact") Tally(names, def, LastName(p.XEditPath), Weight(p));

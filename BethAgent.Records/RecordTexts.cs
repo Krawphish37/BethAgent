@@ -50,6 +50,8 @@ public static class RecordTexts
         /// <summary>For a shared subrecord: the schema paths of its text fields (without kinds of object), the fields a
         /// record read through Mutagen is asked for.</summary>
         public IReadOnlyList<string> TextPaths { get; init; } = Array.Empty<string>();
+        /// <summary>A text the game shows, though the schema calls it untranslated (<see cref="IsShown"/>).</summary>
+        public bool Shown { get; init; }
         /// <summary>True for a subrecord told to be text by reading its record through Mutagen (<see cref="Confirm"/>).</summary>
         public bool ByMutagen => Shared is SharedKind.Typed or SharedKind.Script or SharedKind.ModProperty;
     }
@@ -90,8 +92,16 @@ public static class RecordTexts
     {
         public required IReadOnlyList<IReadOnlyDictionary<uint, Place>> Maps { get; init; }
         public IReadOnlyDictionary<uint, Place> Top => Maps[0];
-        public IEnumerable<Place> All => Maps.SelectMany(m => m.Values);
-        public int Count => Maps.Sum(m => m.Count);
+        /// <summary>For each of <see cref="Maps"/>: the text fields the schema places in no subrecord it can name (a Fallout 3
+        /// note's text, a faction rank's titles, a creature's list of models), told by Mutagen's reading like any shared
+        /// subrecord's: any subrecord the map doesn't hold may be theirs. Null where there are none (GAPS S268: the search
+        /// never looked at them, and said it had).</summary>
+        public required IReadOnlyList<Place?> Loose { get; init; }
+        /// <summary>The subrecords of each of the maps as the schema gives them, also those <see cref="Where"/> left out:
+        /// never one of the loose fields'.</summary>
+        public required IReadOnlyList<IReadOnlySet<uint>> Placed { get; init; }
+        public IEnumerable<Place> All => Maps.SelectMany(m => m.Values).Concat(Loose.OfType<Place>());
+        public int Count => Maps.Sum(m => m.Count) + Loose.Count(l => l != null);
         /// <summary>Text subrecords left out because another field of the type fills the same subrecord, and why
         /// (the text fields and the other fields).</summary>
         public required IReadOnlyList<string> Ambiguous { get; init; }
@@ -101,6 +111,8 @@ public static class RecordTexts
         public TextPlaces Where(Func<Place, bool> which) => new()
         {
             Maps = Maps.Select(m => (IReadOnlyDictionary<uint, Place>)m.Where(kv => which(kv.Value)).ToDictionary(kv => kv.Key, kv => kv.Value)).ToList(),
+            Loose = Loose.Select(l => l != null && which(l) ? l : null).ToList(),
+            Placed = Placed,
             Ambiguous = Ambiguous,
             SharedRead = SharedRead,
         };
@@ -142,17 +154,39 @@ public static class RecordTexts
         int contexts = 1 + NestedLists.Count;
         var text = Enumerable.Range(0, contexts).Select(_ => new Dictionary<string, (List<string> Fields, bool Translated)>(StringComparer.Ordinal)).ToArray();
         var other = Enumerable.Range(0, contexts).Select(_ => new Dictionary<string, List<string>>(StringComparer.Ordinal)).ToArray();
+        var loose = Enumerable.Range(0, contexts).Select(_ => (Fields: new List<string>(), Translated: false)).ToArray();
+        var conditions = Enumerable.Range(0, contexts).Select(_ => new SortedSet<string>(StringComparer.Ordinal)).ToArray();
         foreach (var type in schema.TypesOf(sig))
             foreach (var row in schema.Model.Expand(type))
             {
-                if (row.Subrecord is not { Length: 4 } sub) continue;
+                bool isText = IsStored(row.Def);
+                if (row.Subrecord is not { Length: 4 } && !isText) continue;
                 // A field of a record this one holds (a cell's navmeshes, a topic's responses, a quest's scenes) is in
                 // that record's own bytes, never in this one's
                 if (InChildRecord(schema, row)) continue;
                 int c = 0;
-                for (int n = 0; n < NestedLists.Count; n++) if (row.PlainPath.StartsWith(NestedLists[n].Path + "[", StringComparison.Ordinal)) c = 1 + n;
-                if (row.Def.Kind == "String" && row.Offset == null)
+                // The lists of conditions: a function's texts (a script's variable) are in CIS1 and CIS2 after each (below)
+                void Condition() { if (row.PlainPath.LastIndexOf("[*].Data", StringComparison.Ordinal) is > 0 and int cut && row.Subrecord == "CTDA") conditions[c].Add(row.PlainPath[..(cut + 3)]); }
+                for (int n = 0; n < NestedLists.Count; n++) if (row.PlainPath.StartsWith(NestedLists[n].Path + "[*].", StringComparison.Ordinal)) c = 1 + n;   // (not a list of that name whose items are texts themselves: a base form template's component names)
+                // (a condition's texts: Fallout 4's schema has them under CTDA, where the condition stands, all numbers; they are
+                // in CIS1 and CIS2 after it)
+                Condition();
+                string? sub = isText && row.Subrecord == "CTDA" ? null : row.Subrecord;
+                if (sub is not { Length: 4 })
                 {
+                    if (!loose[c].Fields.Contains(row.PlainPath)) loose[c].Fields.Add(row.PlainPath);
+                    loose[c].Translated |= row.Def.Translated;
+                    continue;
+                }
+                if (isText)
+                {
+                    // A text among other values of its subrecord (a script fragment's name after its stage), or one of a list
+                    // in it (a creature's models, each to its zero): never the whole subrecord
+                    if (row.Offset != null || row.InList && row.Path.EndsWith("[*]", StringComparison.Ordinal))
+                    {
+                        if (!other[c].TryGetValue(sub, out var beside)) other[c][sub] = beside = new List<string>();
+                        beside.Add("other values beside it");
+                    }
                     if (!text[c].TryGetValue(sub, out var t)) text[c][sub] = t = (new List<string>(), false);
                     if (!t.Fields.Contains(row.PlainPath)) t.Fields.Add(row.PlainPath);
                     text[c][sub] = (t.Fields, t.Translated || row.Def.Translated);
@@ -182,19 +216,57 @@ public static class RecordTexts
                         : IsScript(sub) ? SharedKind.Script
                         : fields.All(f => f.EndsWith("Properties[*].Value", StringComparison.Ordinal)) ? SharedKind.ModProperty : SharedKind.Typed;
                     sharedRead.Add(why);
-                    maps[c][Code(sub)] = new Place(sub, field, t.Translated, within) { Shared = kind, TextPaths = fields };
+                    maps[c][Code(sub)] = new Place(sub, field, t.Translated, within) { Shared = kind, TextPaths = fields, Shown = fields.Any(IsShown) };
                     continue;
                 }
-                maps[c][Code(sub)] = new Place(sub, field, t.Translated, within);
+                maps[c][Code(sub)] = new Place(sub, field, t.Translated, within) { Shown = fields.Any(IsShown) };
             }
+        // A condition's two texts, never translated: Mutagen's fields for them are the functions' own, hundreds of kinds the
+        // schema doesn't lay out field by field, so the search never looked at them (GAPS S278)
+        for (int c = 0; c < contexts; c++)
+            if (conditions[c].Count > 0)
+                foreach (var (sub, which) in new[] { ("CIS1", "Param1"), ("CIS2", "Param2") })
+                    maps[c].TryAdd(Code(sub), new Place(sub, $"{conditions[c].OrderBy(x => x.Length).First()}.{which}{(conditions[c].Count > 1 ? $" or another list's of {conditions[c].Count}" : "")}", false, c == 0 ? null : NestedLists[c - 1].Path));
         ambiguous.Sort(StringComparer.Ordinal);
         sharedRead.Sort(StringComparer.Ordinal);
-        return new TextPlaces { Maps = maps, Ambiguous = ambiguous, SharedRead = sharedRead };
+        var rest = loose.Select((l, c) => l.Fields.Count == 0 ? null : new Place("", l.Fields.Count <= 2 ? string.Join(" or ", l.Fields) : $"{l.Fields[0]} or {l.Fields.Count - 1} more", l.Translated, c == 0 ? null : NestedLists[c - 1].Path)
+            { Shared = l.Fields.All(f => f.EndsWith("Properties[*].Value", StringComparison.Ordinal)) ? SharedKind.ModProperty : SharedKind.Typed, TextPaths = l.Fields, Shown = l.Fields.Any(IsShown) }).ToList();
+        return new TextPlaces { Maps = maps, Loose = rest, Placed = maps.Select(m => (IReadOnlySet<uint>)m.Keys.ToHashSet()).ToList(), Ambiguous = ambiguous, SharedRead = sharedRead };
     });
+
+    static readonly HashSet<string> ShownNames = new(StringComparer.Ordinal)
+    {
+        "Name", "Description", "ResponseText", "Entry", "ItemText", "ResultText", "Text", "Prompt", "DumbResponse", "ActivationPrompt", "ButtonLabel", "ShortName",
+        "Abbreviation", "VatsAttackName", "LocationName", "ApprenticeText", "JourneymanText", "ExpertText", "MasterText",
+    };
+
+    /// <summary>Whether the game shows a text field's text. Oblivion, Fallout 3 and New Vegas have no strings files, and their
+    /// definitions call nearly every text untranslated, names and dialogue too: a search without plain looked at next to nothing
+    /// and said it had searched what the game shows (GAPS S279). Known by the field's name; false in the later games, whose
+    /// definitions say it (FieldDef.Translated).</summary>
+    public static bool IsShown(string plainPath)
+    {
+#if GAME_FALLOUT3 || GAME_OBLIVION
+        int dot = plainPath.LastIndexOf('.');
+        string name = plainPath[(dot + 1)..], under = dot < 0 ? "" : plainPath[..dot];
+        // (a swapped texture's name, a script's variable: names of things, not texts)
+        if (name == "Name") return !under.EndsWith("AlternateTextures[*]", StringComparison.Ordinal) && !under.EndsWith("LocalVariables[*]", StringComparison.Ordinal);
+        return ShownNames.Contains(name) || name is "Male" or "Female" && under.EndsWith("Ranks[*].Name", StringComparison.Ordinal) || plainPath == "MapName.Map" || plainPath == "Data";
+#else
+        return false;
+#endif
+    }
+
+    /// <summary>A text the file holds: not a value Mutagen works out, nor its own notes on a record's unknown subrecords
+    /// (MajorRecord.UnknownSubrecordsPlace and UnknownSubrecordsSource, on every type).</summary>
+    /// (A path to a file, a model's or a texture's, is a text like any other: the search said it had looked at every text
+    /// field and had left out every model path of Skyrim, Fallout 4 and Starfield, GAPS S278.)
+    public static bool IsStored(BethAgent.SchemaGen.FieldDef f) =>
+        f.Kind is "String" or "AssetLink" && f.Source == null && !(f.Object == "MajorRecord" && f.Name.StartsWith("UnknownSubrecords", StringComparison.Ordinal));
 
     /// <summary>True for a row inside a record the record type holds (its Parent chain passes through a field whose
     /// object is a record type, or a list of placed objects).</summary>
-    static bool InChildRecord(RecordSchema schema, BethAgent.SchemaGen.FieldRow row)
+    public static bool InChildRecord(RecordSchema schema, BethAgent.SchemaGen.FieldRow row)
     {
         for (var r = row.Parent; r != null; r = r.Parent)
         {
@@ -325,13 +397,13 @@ public static class RecordTexts
             if (pos + 6 + len > data.Length) break;
             context = Context(sig, context, out bool marker);
             if (sig == Edid && editorIdFirst < 0) editorIdFirst = len > 0 ? data[pos + 6] : 0;
-            if (!marker && map.Maps[context].TryGetValue(sig, out var place)
+            if (!marker && (map.Maps[context].TryGetValue(sig, out var place) || (place = map.Loose[context]) != null && !map.Placed[context].Contains(sig))
                 && (place.Shared != SharedKind.GameSettingString || IsStringSetting(editorIdFirst)))
             {
                 // A subrecord read through Mutagen later (Confirm) isn't counted until it is
                 if (!place.ByMutagen) seen++;
                 var bytes = data.Slice(pos + 6, (int)len);
-                if (keep(place, bytes)) found.Add(new Found(entry, place, bytes.ToArray()));
+                if (keep(place, bytes)) found.Add(new Found(entry, place.Subrecord.Length > 0 ? place : place with { Subrecord = Encoding.ASCII.GetString(data.Slice(pos, 4)) }, bytes.ToArray()));
             }
             pos += 6 + (int)len;
         }
@@ -450,14 +522,16 @@ public static class RecordTexts
     {
         if (text.Length == 0) return null;
         var encoding = RecordNames.EncodingOf(translated, language);
-        foreach (var (start, length) in Pieces(data, text.Length))
-        {
-            var piece = data.Slice(start, length);
-            if (encoding.GetString(piece) == text) return piece.ToArray();
-        }
+        // In the code page or in UTF-8, as many bytes as each takes
+        var forms = TextEncodings.Forms(text, translated).ToList();
+        foreach (int size in forms.Select(f => f.Length).DefaultIfEmpty(text.Length).Distinct())
+            foreach (var (start, length) in Pieces(data, size))
+            {
+                var piece = data.Slice(start, length);
+                if (encoding.GetString(piece) == text) return piece.ToArray();
+            }
         // A text written after its length (1, 2 or 4 bytes), or after other values and before a zero
-        byte[] bytes = new byte[encoding.GetByteCount(text)];
-        if (bytes.Length == 0 || encoding.GetBytes(text, bytes) != bytes.Length) return null;
+        foreach (byte[] bytes in forms.Where(f => f.Length > 0))
         for (int from = 1; from + bytes.Length <= data.Length;)
         {
             int at = data[from..].IndexOf(bytes);
@@ -542,8 +616,10 @@ public static class RecordTexts
     /// </summary>
     public static bool CouldHold(Place place, ReadOnlySpan<byte> data, IMutagenEncoding encoding, Regex pattern)
     {
-        // Code page 1252 (Mutagen's reading of plain text, C150) gives one character a byte: the subrecord is read once
-        string all = encoding.GetString(data);
+        // The code page gives one character a byte: the subrecord is read once with it, and a run that is UTF-8 again as
+        // that (Fits)
+        string all;
+        using (TextEncodings.AsStored()) all = encoding.GetString(data);
         bool oneToOne = all.Length == data.Length, seesStart = SeesStart(pattern);
         if (place.Shared == SharedKind.ModProperty)
         {
@@ -589,7 +665,19 @@ public static class RecordTexts
     {
         var run = data.Slice(start, length);
         if (!textLike && !TextLike(run)) return false;
-        return oneToOne ? pattern.IsMatch(all.AsSpan(start, length)) : pattern.IsMatch(encoding.GetString(run));
+        // A UTF-8 text after other bytes that aren't (a hash before it): from the first byte after the last that isn't
+        if (!StoredText.IsUtf8(run) && run.IndexOfAnyInRange((byte)0x80, (byte)0xFF) >= 0)
+        {
+            int from = 0;
+            for (int i = 0; i < run.Length;)
+            {
+                bool ok = System.Text.Rune.DecodeFromUtf8(run[i..], out _, out int used) == System.Buffers.OperationStatus.Done;
+                i += used;
+                if (!ok) from = i;
+            }
+            if (from < run.Length && StoredText.IsUtf8(run[from..]) && pattern.IsMatch(Encoding.UTF8.GetString(run[from..]))) return true;
+        }
+        return oneToOne && !StoredText.IsUtf8(run) ? pattern.IsMatch(all.AsSpan(start, length)) : pattern.IsMatch(encoding.GetString(run));
     }
 
     /// <summary>
@@ -616,6 +704,8 @@ public static class RecordTexts
                                 ts is TranslatedString { StringsKey: not null } keyed ? keyed.StringsKeySource : null)); break;
                         case string s:
                             list.Add(new TypedText(at, s, false, null)); break;
+                        case Mutagen.Bethesda.Plugins.Assets.IAssetLinkGetter asset:
+                            list.Add(new TypedText(at, asset.GivenPath, false, null)); break;
                     }
                     return;
                 }
@@ -754,7 +844,8 @@ public static class RecordTexts
         public required IReadOnlyList<KeyValuePair<uint, string>> Strings { get; init; }
     }
 
-    static readonly ConcurrentDictionary<(string Path, QuickStamp Stamp, Language Language, string Data), Lazy<IReadOnlyList<StringsFile>>> Files = new();
+    // (by the strings files' own stamp too: a repaired or edited file was never read again while the service ran, GAPS S282)
+    static readonly ConcurrentDictionary<(string Path, QuickStamp Stamp, Key128 Strings, Language Language, string Data), Lazy<IReadOnlyList<StringsFile>>> Files = new();
 
     /// <summary>
     /// The strings files of a plugin in one language, every string read: the files Mutagen's StringsFolderLookupOverlay
@@ -762,8 +853,17 @@ public static class RecordTexts
     /// each through Mutagen's StringsLookupOverlay. Kept for the life of the program per file copy and language.
     /// Empty for a plugin that isn't localized or has no such files.
     /// </summary>
-    public static IReadOnlyList<StringsFile> StringsOf(IndexedPlugin plugin, Language language, string dataFolder) =>
-        Files.GetOrAdd((plugin.Path.ToLowerInvariant(), plugin.Stamp, language, dataFolder.ToLowerInvariant()), _ => new Lazy<IReadOnlyList<StringsFile>>(() => ReadStrings(plugin, language, dataFolder))).Value;
+    public static IReadOnlyList<StringsFile> StringsOf(IndexedPlugin plugin, Language language, string dataFolder)
+    {
+        var key = (plugin.Path.ToLowerInvariant(), plugin.Stamp, plugin.Strings.Key, language, dataFolder.ToLowerInvariant());
+        var files = Files.GetOrAdd(key, _ => new Lazy<IReadOnlyList<StringsFile>>(() => { StringsNotRead.TryRemove(plugin.Name, out string? _); return ReadStrings(plugin, language, dataFolder); })).Value;
+        // What couldn't be read is asked again by the next question: another program may have held it for a moment
+        if (StringsNotRead.ContainsKey(plugin.Name)) Files.TryRemove(key, out _);
+        return files;
+    }
+
+    /// <summary>The plugins whose string files couldn't be read, and why.</summary>
+    public static readonly ConcurrentDictionary<string, string> StringsNotRead = new(StringComparer.OrdinalIgnoreCase);
 
     static IReadOnlyList<StringsFile> ReadStrings(IndexedPlugin plugin, Language language, string dataFolder)
     {
@@ -778,8 +878,12 @@ public static class RecordTexts
             lookup = StringsFolderLookupOverlay.TypicalFactory(StringFiles.ReleaseOf(Path.GetDirectoryName(plugin.Path)), ModKey.FromFileName(plugin.Name), Path.GetDirectoryName(plugin.Path)!,
                 StringFiles.ReadParameters(plugin.Path, plugin.Name, dataFolder, language));
         }
-        catch (Exception x) when (x is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException) { return list; }
-        foreach (var table in lookup.EnumerateTables())
+        catch (Exception x) when (PluginStrings.IsFault(x)) { StringsNotRead[plugin.Name] = PluginStrings.Why(x); return list; }
+        List<StringsTableSource> tables;
+        // One plugin whose files can't be listed ends its own search, not the whole one's, and the answer says so (GAPS S278)
+        try { tables = lookup.EnumerateTables().ToList(); }
+        catch (Exception x) when (PluginStrings.IsFault(x)) { StringsNotRead[plugin.Name] = PluginStrings.Why(x); return list; }
+        foreach (var table in tables)
         {
             if (table.Language != language) continue;
             try
@@ -788,7 +892,7 @@ public static class RecordTexts
                 string name = Path.GetFileName((table.ArchiveEntryPath ?? table.SourcePath).Replace('/', '\\'));
                 list.Add(new StringsFile { Source = table.Source, From = table.SourcePath, Name = name, Strings = strings });
             }
-            catch (Exception x) when (x is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException) { }
+            catch (Exception x) when (PluginStrings.IsFault(x)) { StringsNotRead[plugin.Name] = PluginStrings.Why(x); }
         }
         return list.OrderBy(f => f.Source).ToList();
     }
@@ -851,23 +955,23 @@ public static class RecordTexts
             // shared subrecord (a planet's details, a script's strings) may sit anywhere in it (CouldHold)
             bool localized = r.Localized;
             var plainEncoding = RecordNames.EncodingOf(false, language);
-            Func<Place, bool> which = !localized ? (plain ? _ => true : p => p.Translated) : p => !p.Translated || p.ByMutagen;
+            Func<Place, bool> which = !localized ? (plain ? _ => true : p => p.Translated || p.Shown) : p => !p.Translated || p.ByMutagen;
             var walked = Walk(plugin, signatures, schema, which, (place, data) =>
             {
                 if (!place.ByMutagen) return pattern.IsMatch(Decode(data, place.Translated, language));
                 if (place.Translated && !localized && place.Shared != SharedKind.Script && pattern.IsMatch(Decode(data, true, language))) return true;
-                return plain && CouldHold(place, data, plainEncoding, pattern);
+                return (plain || place.Shown) && CouldHold(place, data, plainEncoding, pattern);
             });
             r.Texts = walked.Texts; r.NotInflated = walked.NotInflated.Count;
             foreach (var f in walked.Found)
-                if (!f.Place.ByMutagen) r.Hits.Add(new Hit(f.Entry, f.Place.Field, f.Place.Subrecord, Decode(f.Data, f.Place.Translated, language), null, 0, !f.Place.Translated));
+                if (!f.Place.ByMutagen) r.Hits.Add(new Hit(f.Entry, f.Place.Field, f.Place.Subrecord, Decode(f.Data, f.Place.Translated, language), null, 0, !f.Place.Translated && !f.Place.Shown));
             var typed = walked.Found.Where(f => f.Place.ByMutagen).ToList();
             if (typed.Count > 0 && read == null) r.TypedSkipped += typed.Count;
             else if (typed.Count > 0)
             {
-                var c = Confirm(typed, read!, language, t => t.StringId == null && (t.Translated ? !localized : plain) && pattern.IsMatch(t.Text));
+                var c = Confirm(typed, read!, language, t => t.StringId == null && (t.Translated ? !localized : plain || IsShown(Plain(t.Path))) && pattern.IsMatch(t.Text));
                 r.TypedRead += c.Read; r.TypedNotRead += c.NotRead; r.TypedMs += c.Ms; r.Texts += c.Texts.Count;
-                foreach (var t in c.Texts) r.Hits.Add(new Hit(t.Found.Entry, t.Text.Path, t.Found.Place.Subrecord, t.Text.Text, null, 0, !t.Text.Translated));
+                foreach (var t in c.Texts) r.Hits.Add(new Hit(t.Found.Entry, t.Text.Path, t.Found.Place.Subrecord, t.Text.Text, null, 0, !t.Text.Translated && !IsShown(Plain(t.Text.Path))));
                 InEntryOrder(r.Hits);
             }
         }
@@ -950,12 +1054,14 @@ public static class RecordTexts
     };
     static readonly Encoding StrictUtf8 = new UTF8Encoding(false, true);
 
-    /// <summary>How the bytes of one stored text read: as Mutagen reads them in each language, as UTF-8, and whether
+    /// <summary>How the bytes of one stored text read: as BethAgent shows them, with code page 1252, as UTF-8, and whether
     /// each byte has a character in code page 1252. Null for a text of plain ASCII, which reads one way everywhere.</summary>
     public sealed class Readings
     {
-        /// <summary>Mutagen's reading in English (the one record, SQL and find give).</summary>
-        public required string Mutagen { get; init; }
+        /// <summary>The reading record, SQL and find give (TextEncodings): UTF-8 when the bytes are that, else code page 1252.</summary>
+        public required string Shown { get; init; }
+        /// <summary>The bytes read with code page 1252 alone.</summary>
+        public required string Page { get; init; }
         /// <summary>The languages whose reading differs from English's, with that reading.</summary>
         public required IReadOnlyList<(Language Language, string Text)> OtherLanguages { get; init; }
         /// <summary>The bytes read as UTF-8, or null when they aren't valid UTF-8.</summary>
@@ -993,6 +1099,8 @@ public static class RecordTexts
         catch (DecoderFallbackException x) { badAt = x.Index; }
         var not1252 = new List<byte>();
         foreach (var (_, v) in high) if (v is 0x81 or 0x8D or 0x8F or 0x90 or 0x9D && !not1252.Contains(v)) not1252.Add(v);
-        return new Readings { Mutagen = english, OtherLanguages = others, Utf8 = utf8, Utf8BadAt = badAt, Not1252 = not1252, High = high, Utf8Lossy = Encoding.UTF8.GetString(b), Raw = b.ToArray() };
+        string page;
+        using (TextEncodings.AsStored()) page = Decode(data, translated, Language.English);
+        return new Readings { Shown = english, Page = page, OtherLanguages = others, Utf8 = utf8, Utf8BadAt = badAt, Not1252 = not1252, High = high, Utf8Lossy = Encoding.UTF8.GetString(b), Raw = b.ToArray() };
     }
 }

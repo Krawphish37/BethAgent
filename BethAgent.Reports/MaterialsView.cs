@@ -556,7 +556,7 @@ public sealed class MaterialsView
         {
             MaterialDatabase db;
             try { db = store.Database(archive, path); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+            catch (Exception e) when (ArchiveStore.ReadFault(e)) // (GAPS S282: Mutagen's archive exceptions too, here and below)
             {
                 db = MaterialDatabase.Failed(path, archive == null ? "loose" : System.IO.Path.GetFileName(archive), archive ?? System.IO.Path.Combine(store.DataFolder, path), e.Message);
             }
@@ -585,6 +585,7 @@ public sealed class MaterialsView
     /// <summary>Where the material at a path is (a .mat file, compiled databases), and its parts in each.</summary>
     public MaterialPartsAnswer Material(string materialPath, string? plugin = null, bool beside = false) => _s.Run(scope =>
     {
+        MaterialsReport.NeedMaterials();
         string path = MaterialsReport.RecordMaterial(materialPath.Trim().Trim('"'));
         if (!path.EndsWith(".mat", StringComparison.OrdinalIgnoreCase))
             throw new ReportException($"\"{materialPath}\" isn't a material's path", "give the path of a .mat file as a mesh or a record names it, such as materials\\water\\waterchoppylarge.mat");
@@ -627,7 +628,7 @@ public sealed class MaterialsView
                 else answer.Notes.Add("The .mat file isn't a JSON object: its parts can't be shown.");
             }
             catch (JsonException) { answer.Notes.Add("The .mat file isn't readable as a material (bad JSON): its parts can't be shown."); }
-            catch (IOException e) { answer.Notes.Add($"The .mat file couldn't be read: {e.Message}"); }
+            catch (Exception e) when (ArchiveStore.ReadFault(e)) { answer.Notes.Add($"The .mat file couldn't be read from {hit.Where}: {e.Message}"); }
         }
 
         // Each database that holds it
@@ -841,7 +842,7 @@ public sealed class MaterialsView
             var hit = finder.Find(path);
             if (hit.Origin == FileOrigin.None) return null;
             try { return JsonNode.Parse(finder.Read(hit), documentOptions: JsonOptions) is JsonObject root ? Register(root, path) : null; }
-            catch (Exception e) when (e is JsonException or IOException or InvalidDataException or UnauthorizedAccessException) { return null; }
+            catch (Exception e) when (e is JsonException || ArchiveStore.ReadFault(e)) { return null; }
         }
 
         /// <summary>The files a file leans on, and theirs.</summary>
@@ -1018,6 +1019,7 @@ public sealed class MaterialsView
     /// letter case), a pattern with * or ? (the whole path), or a text looked for anywhere in the path.</summary>
     public TextureUsersAnswer Texture(string texture, string? plugin = null, bool beside = false) => _s.Run(scope =>
     {
+        MaterialsReport.NeedMaterials();
         string wanted = MaterialsReport.Norm(texture.Trim().Trim('"'));
         if (wanted.Length == 0) throw new ReportException("no texture was named", "give a texture's path, such as textures\\water\\foamdefault_color.dds, or a part of one");
         var probe = new TextureUsersAnswer { Texture = wanted };
@@ -1038,7 +1040,9 @@ public sealed class MaterialsView
         }
         // The .mat files, loose and in every archive: the texture names each one's bytes hold (read once per process)
         var matClock = System.Diagnostics.Stopwatch.StartNew();
-        var matFiles = MatFiles(finder, out int matArchivesRead, out int matArchivesKept, out long matBytesRead);
+        var unread = new List<string>();
+        var matFiles = MatFiles(finder, out int matArchivesRead, out int matArchivesKept, out long matBytesRead, unread);
+        if (unread.Count > 0) answer.Notes.Add($"{(unread.Count == 1 ? "This wasn't" : $"These {N(unread.Count)} weren't")} searched for .mat files that name the texture: {string.Join("; ", unread.Take(5))}{(unread.Count > 5 ? $"; and {N(unread.Count - 5)} more" : "")}.");
         double matSeconds = matClock.Elapsed.TotalSeconds;
         answer.MatFilesLookedIn = matFiles.Count;
         var all = contents.SelectMany(c => c.C.TextureNames()).Select(MaterialsReport.Norm)
@@ -1111,7 +1115,7 @@ public sealed class MaterialsView
                     }
             }
             catch (JsonException) { answer.Notes.Add($"{f.Path} ({hit.Where}) names the texture but isn't readable as a material (bad JSON)."); continue; }
-            catch (IOException e) { answer.Notes.Add($"{f.Path} ({hit.Where}) couldn't be read: {e.Message}"); continue; }
+            catch (Exception e) when (ArchiveStore.ReadFault(e)) { answer.Notes.Add($"{f.Path} ({hit.Where}) couldn't be read: {e.Message}"); continue; }
             if (u.Uses.Count == 0) continue;
             foreach (var (db, _, _) in dbs) if (db.Has(f.Path)) u.AlsoCompiled.Add(db.IsGame ? "the game's database" : db.Where);
             answer.FileUsers.Add(u);
@@ -1165,8 +1169,9 @@ public sealed class MaterialsView
     }
 
     /// <summary>Every .mat file in Data: the loose ones (read now, they are few) and those of every archive the finder
-    /// looks in (from memory when kept). An archive is opened only when its name table holds a .mat file.</summary>
-    List<MatFile> MatFiles(FileFinder finder, out int archivesRead, out int archivesKept, out long bytesRead)
+    /// looks in (from memory when kept). An archive is opened only when its name table holds a .mat file. What couldn't be
+    /// read is told in <paramref name="unread"/>, and is read again the next time (GAPS S282).</summary>
+    List<MatFile> MatFiles(FileFinder finder, out int archivesRead, out int archivesKept, out long bytesRead, List<string>? unread = null)
     {
         archivesRead = 0; archivesKept = 0; bytesRead = 0;
         var store = _s.Archives;
@@ -1174,8 +1179,9 @@ public sealed class MaterialsView
         foreach (var loose in store.Loose.Where(p => p.EndsWith(".mat", StringComparison.OrdinalIgnoreCase)).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
         {
             try { list.Add(ReadMat(MaterialsReport.Norm(loose), "loose", File.ReadAllBytes(System.IO.Path.Combine(store.DataFolder, loose)))); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { unread?.Add($"{loose} (loose): {Why(e)}"); }
         }
+        static string Why(Exception e) => e.Message.Split('\n')[0].Trim().TrimEnd('.');
         foreach (var (archive, _) in finder.Order)
         {
             if (MatIndex.TryGetValue(archive, out var have) && have.Stamp.SameCopy(new FileInfo(archive)))
@@ -1187,22 +1193,25 @@ public sealed class MaterialsView
             var stamp = ArchiveStore.Stamp(archive);
             var paths = store.PathsOf(archive);
             var files = Array.Empty<MatFile>();
+            bool whole = paths.Error == null;
+            if (!whole) unread?.Add($"{stamp.Name}: {paths.Error}");
             if (paths.Paths.Any(p => p.EndsWith(".mat", StringComparison.OrdinalIgnoreCase)))
             {
                 var a = store.Open(archive);
+                if (whole && a.Error != null) { whole = false; unread?.Add($"{stamp.Name}: {a.Error}"); }
                 var got = new List<MatFile>();
                 foreach (var f in a.Files.Where(f => f.Extension == ".mat"))
                 {
                     byte[] bytes;
                     try { bytes = f.Bytes(); }
-                    catch (Exception e) when (e is IOException or InvalidDataException) { continue; }
+                    catch (Exception e) when (ArchiveStore.ReadFault(e)) { whole = false; unread?.Add($"{f.Path} in {a.Name}: {Why(e)}"); continue; }
                     bytesRead += bytes.Length;
                     got.Add(ReadMat(MaterialsReport.Norm(f.Path), a.Name, bytes));
                 }
                 files = got.ToArray();
                 archivesRead++;
             }
-            MatIndex[archive] = (stamp, files);
+            if (whole) MatIndex[archive] = (stamp, files);
             list.AddRange(files);
         }
         return list;

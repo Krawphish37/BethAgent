@@ -320,7 +320,8 @@ public sealed partial class QueryEngine
                     foreach (var u in uses)
                         if (!names.ContainsKey(u.Expr)) names[u.Expr] = $"beth_e{++n}";
                     var bigCols = BigNames(item);
-                    var cols = Used(probed, item.Big.Name).Where(x => !bigCols.Contains(x)).Select(SqlText.Name)
+                    // (not the column with no name SQLite says a count(*) of the view elsewhere in the statement reads: GAPS S267)
+                    var cols = Used(probed, item.Big.Name).Where(x => x.Length > 0 && !bigCols.Contains(x)).Select(SqlText.Name)
                         .Concat(names.Select(kv => $"{kv.Key} AS {kv.Value}")).ToList();
                     // A row of the view is told from a row an outer join makes without one (S144)
                     if (uses.Any(u => u.WhenNull != null)) cols.Add("1 AS beth_r");

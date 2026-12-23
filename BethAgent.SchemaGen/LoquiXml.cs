@@ -45,6 +45,10 @@ public static class LoquiXml
                         SelectedBy = o.Attribute("selectedBy")?.Value,
                         SelectorValue = o.Attribute("selectorValue")?.Value,
                         SelectorEnum = o.Attribute("selectorEnum")?.Value,
+                        // The signatures this object gives its bases' fields (BaseRecordTypeOverrides: a landscape's
+                        // AlphaLayer reads BaseLayer's BTXT header as ATXT; GAPS S252)
+                        BaseSigMap = o.Element(Ns + "BaseRecordTypeOverrides") is { } bo
+                            ? string.Join(",", bo.Elements(Ns + "Mapping").Select(x => $"{x.Attribute("From")!.Value}={x.Attribute("To")!.Value}")) : null,
                         EngineClass = o.Attribute("engineClass")?.Value,
                         ConditionFunction = o.Attribute("conditionFunction")?.Value,
                         ShortCircuit = o.Attribute("shortCircuitToLastRequired")?.Value == "true" ? "ToLastRequired" : null,
@@ -250,7 +254,11 @@ public static class LoquiXml
         void Emit(XElement e, string path, string name, string? defaultSig, int block, bool sub, bool inList, string? sigMap)
         {
             string kind = e.Name.LocalName;
-            string? own = e.Attribute("recordType")?.Value;
+            string? own = RecordTypeOf(e);
+            // A condition function's text parameters come from CIS1 (the first) and CIS2 (the second) after the CTDA. Mutagen's
+            // hand-written reader puts them there; its XML doesn't name the subrecord on every kind (GAPS S244)
+            if (own == null && kind == "String" && e.Parent?.Parent?.Attribute("conditionFunction") != null)
+                own = name.StartsWith("First", StringComparison.Ordinal) ? "CIS1" : name.StartsWith("Second", StringComparison.Ordinal) ? "CIS2" : null;
             string? nullable = e.Attribute("nullable")?.Value;
             string? binary = e.Attribute("binary")?.Value;
             // A text's strings table: Mutagen's StringType reads "translated" as a StringsSource (Normal, DL, IL); on
@@ -315,6 +323,8 @@ public static class LoquiXml
             if (e.Attribute("counterRecType") is { } cr) row.Note = Join(row.Note, $"counted by {cr.Value}");
             if (e.Attribute("divisor") is { } dv) { row.Note = Join(row.Note, $"stored value divided by {dv.Value}"); row.Divisor = dv.Value; }
             if (e.Attribute("multiplier") is { } mu) { row.Note = Join(row.Note, $"stored value multiplied by {mu.Value}"); row.Multiplier = mu.Value; }
+            // An angle the file holds in radians and Mutagen gives in degrees: its generated code multiplies by this float (GAPS S242)
+            if (e.Attribute("isRotation")?.Value == "true" && row.Multiplier == null) { row.Note = Join(row.Note, "stored value multiplied by 57.2958 (radians to degrees)"); row.Multiplier = "57.2958"; }
             if (e.Attribute("integerType") is { } it) { row.Note = Join(row.Note, $"stored as {it.Value}"); row.IntegerType = it.Value; }
             // A field only older forms have (Versioning action="Remove"): Mutagen reads it below that form version alone
             if (e.Elements(Ns + "Versioning").Where(v => v.Attribute("action")?.Value == "Remove").Select(v => int.Parse(v.Attribute("formVersion")!.Value, System.Globalization.CultureInfo.InvariantCulture)).DefaultIfEmpty().Min() is int below and > 0)
@@ -402,7 +412,14 @@ public static class LoquiXml
                         foreach (var item in items)
                         {
                             string? iname = item.Attribute("name")?.Value;
-                            EmitItem(item, iname == null ? $"{path}.{g}" : $"{path}.{g}.{iname}", iname ?? name, row.Subrecord, block, inList, map);
+                            string ipath = iname == null ? $"{path}.{g}" : $"{path}.{g}.{iname}";
+                            int before = obj.Fields.Count;
+                            EmitItem(item, ipath, iname ?? name, row.Subrecord, block, inList, map);
+                            // With markers each half is its own subrecord, absent when its marker is: Mutagen's item is
+                            // nullable then (an Oblivion rank's Name is IGenderedItemGetter<string?>, a Skyrim race's Height
+                            // without markers IGenderedItemGetter<float>; decompiled rebuild.2, GAPS S252)
+                            if (mm != null || fm != null)
+                                foreach (var added in obj.Fields.Skip(before).Where(x => x.Path == ipath)) added.Nullable = true;
                         }
                     }
                     break;
@@ -437,7 +454,15 @@ public static class LoquiXml
                     obj.Fields.Add(row);
                     break;
                 default:
-                    if (kind is "FormLink" or "FormLinkOrIndex")
+                    // A link by EditorID (Oblivion's magic effects: type="EDIDChars"): Mutagen reads the four letters of the
+                    // effect's code (RecordTypeBinaryTranslation, an IEDIDLink), not a FormID, so it isn't a FormKey link
+                    // (GAPS S252)
+                    if (kind == "FormLink" && e.Attribute("type")?.Value == "EDIDChars")
+                    {
+                        row.Kind = "RecordType";
+                        row.Note = Join(row.Note, $"a link by EditorID: the four-letter code of a {e.Attribute("refName")?.Value ?? "record"}, not a FormID");
+                    }
+                    else if (kind is "FormLink" or "FormLinkOrIndex")
                     {
                         var ifaces = e.Elements(Ns + "Interface").Select(x => x.Value.Trim()).ToList();
                         row.LinkTo = e.Attribute("refName")?.Value ?? (ifaces.Count > 0 ? string.Join("|", ifaces) : null);
@@ -481,10 +506,14 @@ public static class LoquiXml
             "Int8" or "UInt8" or "Bool" => 1,
             "Double" or "Int64" or "UInt64" or "P2Float" or "P2Int32" => 8,
             "P3Float" => 12,
-            "P3Int16" => 6,
+            "P3Int16" or "P3UInt16" => 6,
             "P2Int16" => 4,
             "Guid" => 16,
-            "Color" => e.Attribute("binaryType")?.Value switch { "Alpha" => 4, "NoAlpha" => 3, _ => null },
+            // Mutagen's ReadColor: NoAlpha 3 bytes, Alpha 4, NoAlphaFloat 12, AlphaFloat 16 (a float a channel; GAPS S252: the
+            // float ones had no size, and a list of them, Fallout 3's image space adapter color frames, was stepped 4 bytes)
+            "Color" => e.Attribute("binaryType")?.Value switch { "Alpha" => 4, "NoAlpha" => 3, "NoAlphaFloat" => 12, "AlphaFloat" => 16,
+                // (none named: Alpha, as every such field's generated reader has it, Starfield's 8; the manifest says 4 too)
+                null => 4, _ => null },
             _ => null,
         };
     }
@@ -508,6 +537,14 @@ public static class LoquiXml
         // LNAM entry and its CITC, CTDA) is read there by hand-written code and stays one.
         foreach (var o in model.Objects.Values)
             if (o.Struct && FirstField(model, o.Name) is { } first && BeginsWithSubrecord(model, first, new HashSet<string>(StringComparer.Ordinal)))
+                o.Struct = false;
+
+        // An abstract object with no field of its own (a script's AScriptReference, whose kinds are an SCRO and an SCRV) is
+        // the kinds it stands for: no struct when none of them is one (GAPS S252: Fallout 3's script references were read
+        // as one struct, so the byte walk stopped at the first SCRV and never reached the SCRO links)
+        foreach (var o in model.Objects.Values)
+            if (o.Struct && o.Abstract && model.Ancestry(o.Name).All(a => a.Fields.Count == 0) && model.Variants(o.Name) is { Count: > 0 } kinds
+                && kinds.Select(k => model.Objects[k]).Where(k => !k.Abstract).All(k => !k.Struct))
                 o.Struct = false;
 
         // The manifest's place of an object's own field (a CustomLogic step's too)
@@ -605,6 +642,14 @@ public static class LoquiXml
 
     /// <summary>The first field of an object (its bases' first) that takes bytes: not a version break or a property
     /// Mutagen adds beyond its XML. Null when it has none.</summary>
+    /// <summary>A field's subrecord signature: the XML's recordType, or its recordTypeHex, the four bytes as a number
+    /// (Fallout 3's weather image spaces, 0x44414900: the bytes 00 49 41 44, "\0IAD", as the reader decodes them, ASCII;
+    /// GAPS S252).</summary>
+    static string? RecordTypeOf(XElement e) => e.Attribute("recordType")?.Value
+        ?? (e.Attribute("recordTypeHex")?.Value is { } hex
+            ? System.Text.Encoding.ASCII.GetString(BitConverter.GetBytes(Convert.ToUInt32(hex, 16)))
+            : null);
+
     static FieldDef? FirstField(SchemaModel model, string obj)
         => model.AllFields(obj).Select(x => x.F).FirstOrDefault(f => f.Kind != "Break" && f.Binary != "Derived" && !f.IsSub);
 

@@ -13,6 +13,9 @@ public sealed class PairRow
     // Filled by the matcher
     public string? Type, Match, Object, Part, SchemaSubrecord, Reason, Detail;
     public int? Ord;
+    /// <summary>The path is a field of several kinds of a list's items, and xEdit's name fits only some of them: it goes to
+    /// each kind's field (FieldDef.XEdit), not to the path (GAPS S278).</summary>
+    public bool ByKind;
 }
 
 public sealed class EvidenceRow
@@ -22,7 +25,8 @@ public sealed class EvidenceRow
     public bool Matched;
 }
 
-public sealed record Annotation(string Object, string Field, string Unit, string Remark);
+/// <param name="XEdit">What the xEdit column says of a plain number whose bits xEdit names one by one (no xEdit pair names the field whole)</param>
+public sealed record Annotation(string Object, string Field, string Unit, string Remark, string XEdit = "");
 
 public static class Inputs
 {
@@ -223,8 +227,8 @@ public static class Inputs
         {
             if (line.Trim().Length == 0 || line.StartsWith('#') || line.StartsWith("Object\t", StringComparison.Ordinal)) continue;
             var c = line.Split('\t');
-            if (c.Length < 3) throw new SchemaException($"{file}: a row needs Object, Field and Unit (tab separated), and may have a Remark: {line}");
-            rows.Add(new Annotation(c[0].Trim(), c[1].Trim(), c[2].Trim(), c.Length > 3 ? c[3].Trim() : ""));
+            if (c.Length < 3) throw new SchemaException($"{file}: a row needs Object, Field and Unit (tab separated), and may have a Remark and an xEdit name: {line}");
+            rows.Add(new Annotation(c[0].Trim(), c[1].Trim(), c[2].Trim(), c.Length > 3 ? c[3].Trim() : "", c.Length > 4 ? c[4].Trim() : ""));
         }
         return rows;
     }

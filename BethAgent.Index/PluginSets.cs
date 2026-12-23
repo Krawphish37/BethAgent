@@ -126,7 +126,9 @@ public static class PluginSets
                 List<IndexedPlugin> members = item switch
                 {
                     "@official" => inData.Where(p => IsOfficial(p.Name)).ToList(),
-                    "@loaded" or "@winners" => inData.Where(p => p.Order.Enabled).ToList(),
+                    // (every one the load order enables: a verb that can't read one of them says so. The winners are the game's alone)
+                    "@loaded" => inData.Where(p => p.Order.Enabled).ToList(),
+                    "@winners" => inData.Where(p => p.InPlay).ToList(),
                     "@all" => inData,
                     _ => throw Unknown(item),
                 };

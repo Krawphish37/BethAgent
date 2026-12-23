@@ -38,15 +38,30 @@ public sealed class ColumnSpec
     internal bool KindTypes;
     /// <summary>The column's default is each kind's own (<see cref="KindDefaults"/>), not one.</summary>
     internal bool UsesKindDefaults => KindTypes && DefaultSql == null && KindDefaults is { } kd && kd.Values.Any(v => v != null);
+    /// <summary>For a list several kinds of the object above it hold under one name (a component's Items): each kind of
+    /// that object, by its name, whose entries hold a link where the column's own default is a value. A link that points
+    /// nowhere is left out of the JSON, and the column gives none for it, not the default (GAPS S246). Null when no kind
+    /// differs so.</summary>
+    internal HashSet<string>? OuterLinks;
+    /// <summary>The column's expression needs the object above the entry's list ({P}), so it can't be made from the
+    /// entry alone.</summary>
+    internal bool NeedsOuter => OuterLinks != null && DefaultSql != null && !Nullable;
     /// <summary>The column as one kind of entry gives it: with that kind's own default (none for a kind whose field may
     /// be absent, or that has no such field). For a reader made for one kind (RawWalkLists.cs).</summary>
     internal ColumnSpec ForKind(string kind)
     {
         var one = (ColumnSpec)MemberwiseClone();
-        string? d = KindDefaults!.GetValueOrDefault(kind);
+        string? d = KindDefaultOf(kind);
         one.DefaultSql = d;
         one.Nullable = d == null;
         return one;
+    }
+    /// <summary>A kind's own default: by its whole name where the kinds of one class differ by what they are of
+    /// (ObjectModFloatProperty&lt;Weapon+Property&gt;: a weapon's property 0 is Speed, an armor's Enchantments), else by the class.</summary>
+    internal string? KindDefaultOf(string kind)
+    {
+        int lt = kind.IndexOf('<');
+        return lt > 0 && KindDefaults!.TryGetValue(kind.Replace('.', '+'), out var of) ? of : KindDefaults!.GetValueOrDefault(lt > 0 ? kind[..lt] : kind);
     }
     internal string? RelPath;
     internal bool Nullable;
@@ -199,6 +214,9 @@ public sealed class ViewBuilder
         public List<string> Lists = new();              // each list's path relative to its scope
         public string Rest = "";                        // the path inside the innermost scope ("" = the entry itself)
         public List<(string ObjPath, string Variant)> Guards = new();   // inside the innermost scope
+        /// <summary>The kind of the object that holds the innermost list, when it is itself an entry of several kinds
+        /// (Components[*]{DisplayCaseComponent}.Items[*]); null otherwise.</summary>
+        public string? Outer;
         public bool VariantAnywhere;
     }
 
@@ -213,7 +231,7 @@ public sealed class ViewBuilder
         {
             char c = path[i];
             if (c == '.') { Flush(); i++; }
-            else if (c == '[') { Flush(); int e = path.IndexOf(']', i); p.Lists.Add(string.Join('.', rel)); rel.Clear(); p.Guards.Clear(); i = e + 1; }
+            else if (c == '[') { Flush(); int e = path.IndexOf(']', i); p.Lists.Add(string.Join('.', rel)); rel.Clear(); p.Outer = EntryKind(p); p.Guards.Clear(); i = e + 1; }
             else if (c == '{') { Flush(); int e = path.IndexOf('}', i); p.Guards.Add((string.Join('.', rel), path[(i + 1)..e])); p.VariantAnywhere = true; i = e + 1; }
             else { name.Append(c); i++; }
         }
@@ -418,6 +436,11 @@ public sealed class ViewBuilder
     /// <summary>The kind of entry a field is reached through, when the entry itself is its only guard.</summary>
     static string? EntryKind(Parsed p) => p.Guards.Count == 1 && p.Guards[0].ObjPath.Length == 0 ? p.Guards[0].Variant : null;
 
+    /// <summary>The name a kind's default is kept under: the class, and what it is of where the list of names is that type's own
+    /// (an object modification's property: Weapon.Property, Armor.Property), as the JSON writes it.</summary>
+    static string KindKey(string kind, FieldRow row) =>
+        row.Def.Object == "AObjectModProperty" && row.Enum is { } e && e.EndsWith("Property", StringComparison.Ordinal) ? $"{kind}<{e.Replace('.', '+')}>" : kind;
+
     /// <summary>One kind's own default in a column of several kinds: a number's, a text's or a named value's, when the
     /// field is always there; none (NULL, as the JSON leaves it out) for a field that may be absent or of another kind.</summary>
     string? KindDefault(string kind, FieldRow row, FieldDef def, string? dflt) =>
@@ -437,7 +460,15 @@ public sealed class ViewBuilder
         {
             if (have.Enum != row.Enum) have.Enum = null;
             // A text translated in one kind and not in another (a perk effect's Text): the JSON's text of each (ShapeVaries)
-            if (have.FirstRow is { } firstRow && firstRow.Def.Translated != def.Translated) have.ShapeVaries = true;
+            // read here by what each holds: a translated one's text in the asked language, any other value as it is (GAPS S279: a
+            // game setting's Data and a perk's Text gave the JSON of every language)
+            if (have.FirstRow is { } firstRow && firstRow.Def.Translated != def.Translated && p.Rest.Length > 0)
+            {
+                have.ShapeVaries = true;
+                have.Expr = $"CASE json_type({{J}}, '{JsonPath(p.Rest)}') WHEN 'object' THEN beth_text({{J}} -> '{JsonPath(p.Rest)}', {{LANG}}) ELSE {{J}} ->> '{JsonPath(p.Rest)}' END";
+            }
+            // The same list held by another kind of object above it, with a link where the column has a default (GAPS S246)
+            if (kind == "FormLink" && have.Kind != "FormLink" && p.Outer is { } outer) (have.OuterLinks ??= new(StringComparer.Ordinal)).Add(outer);
             // The same field reached through another kind of object: both kinds read it
             if (have.FromBase) return;
             have.Row = null;
@@ -448,13 +479,16 @@ public sealed class ViewBuilder
                 if (slot.Variants != null) slot.Variants.Add(g.Variant);
             }
             // Each kind's own default, while every kind is told apart at the entry itself (GAPS S232)
-            if (have.KindDefaults != null && EntryKind(p) is { } hek) have.KindDefaults[hek] = KindDefault(kind, row, def, dflt);
+            if (have.KindDefaults != null && EntryKind(p) is { } hek) have.KindDefaults[KindKey(hek, row)] = KindDefault(kind, row, def, dflt);
             else have.KindDefaults = null;
             if (have.KindKinds != null && EntryKind(p) is { } hkk) have.KindKinds[hkk] = kind == "Enum" && IsFlags(row.Enum) ? "Flags" : kind;
             else have.KindKinds = null;
             // Two kinds with one name and different types: the value is read as it is, with no one default (each kind's
             // own, KindDefaults, where it has them)
             if (have.Kind != (kind == "Enum" && IsFlags(row.Enum) ? "Flags" : kind)) { have.DefaultSql = null; have.Nullable = true; have.KindTypes = true; }
+            // Two lists of names under one name: the first name of each is its own default (a perk entry's Modification, Set for a
+            // value and AddAVMult for an actor value; an object modification's property, GAPS S279)
+            else if (kind == "Enum" && have.DefaultSql != null && dflt != null && dflt != have.DefaultSql && have.KindDefaults != null) { have.DefaultSql = null; have.Nullable = true; have.KindTypes = true; }
             return;
         }
         if (view.Columns.Count + view.FixedColumns.Count + 4 >= MaxColumns) { cat.ColumnsCut++; return; }
@@ -471,7 +505,7 @@ public sealed class ViewBuilder
             GuardOmittable = nullGuard != null && objAlways != null && objAlways.Contains(scopeKey + "|" + nullGuard),
             Row = row, FirstRow = row, Enum = row.Enum,
         };
-        if (view.IsList && EntryKind(p) is { } ek) col.KindDefaults = new(StringComparer.Ordinal) { [ek] = KindDefault(kind, row, def, dflt) };
+        if (view.IsList && EntryKind(p) is { } ek) col.KindDefaults = new(StringComparer.Ordinal) { [KindKey(ek, row)] = KindDefault(kind, row, def, dflt) };
         if (view.IsList && EntryKind(p) is { } kek) col.KindKinds = new(StringComparer.Ordinal) { [kek] = col.Kind };
         foreach (var g in p.Guards)
         {
@@ -532,19 +566,42 @@ public sealed class ViewBuilder
                 null => null,
                 JsonValue v when v.TryGetValue<bool>(out bool b) => b ? "1" : "0",
                 JsonValue v when v.TryGetValue<string>(out string? s) => SqlText.Literal(s),
+                // (a choice with no name for 0: its number as text, as the column gives any other unnamed one, "255")
+                JsonValue v when kind == "Enum" && !IsFlags(enumName) => SqlText.Literal(v.ToJsonString()),
                 JsonValue v => v.ToJsonString(),
                 JsonArray a => SqlText.Literal(a.ToJsonString()),
                 _ => null,
             };
+            // A time of day, a point of whole numbers, a GUID with no default of its own: its zero value, which the
+            // serializer leaves out like a number's 0 (a climate whose sunrise is 00:00: NULL
+            // until 1.1, though the field is always there; GAPS S271)
+            if (dflt == null && json == null && def.Default == null && ZeroText(kind) is { } zero) dflt = SqlText.Literal(zero);
+            // The empty record type (four NULs, an Oblivion spell effect's MagicEffect where the serializer leaves it
+            // out) is no value: NULL, as a straight read of Mutagen's object gives it (DirectColumn.Plain)
+            if (kind == "RecordType" && json is JsonValue rv && rv.TryGetValue<string>(out string? rs) && rs.All(ch => ch == '\0')) dflt = null;
         }
         switch (kind)
         {
-            case "FormLink": return ($"nullif({get}, 'Null') COLLATE NOCASE", null);
+            // (a link the record has no subrecord for, where every record should have one, is written as "": a load screen with
+            // no NNAM, a deleted NPC's Race. No link either way: NULL, as the bytes give it; GAPS S277)
+            case "FormLink": return ($"nullif(nullif({get}, 'Null'), '') COLLATE NOCASE", null);
             case "String" when def.Translated: return ($"beth_text({raw}, {{LANG}})", def.Nullable ? null : "''");
             case "Enum" when IsFlags(enumName): return (raw, dflt);
             default: return (get, dflt);
         }
     }
+
+    /// <summary>The zero value of a kind of field whose default the records layer has no JSON for, as the column shows it.</summary>
+    static string? ZeroText(string kind) => kind switch
+    {
+        // (not a color: the JSON writes a color the record holds, #00000000 too, and leaves out only one it doesn't: a New Vegas
+        // weather with 4 times of day has no high noon, and black there was an answer about nothing; GAPS S279)
+        "TimeOnly" => (string?)DirectColumn.Plain(TimeOnly.MinValue),
+        "Guid" => (string?)DirectColumn.Plain(Guid.Empty),
+        "P2Int16" or "P2Int32" or "P2UInt8" => "0, 0",
+        "P3Int16" or "P3Int32" or "P3UInt8" or "P3UInt16" => "0, 0, 0",
+        _ => null,
+    };
 
     static FieldDef Clone(FieldDef d, string? enumName) => new()
     {
@@ -561,13 +618,21 @@ public sealed class ViewBuilder
         if (c.UsesKindDefaults)
         {
             string t = "{J} ->> '$.MutagenObjectType'";
-            var whens = c.KindDefaults!.Where(kv => kv.Value != null).OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"WHEN {SqlText.Literal(kv.Key)} THEN {kv.Value}");
-            return $"coalesce({c.Expr}, CASE substr({t}, 1, instr({t} || '<', '<') - 1) {string.Join(" ", whens)} END)";
+            static string Whens(IEnumerable<KeyValuePair<string, string?>> kinds) =>
+                string.Join(" ", kinds.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"WHEN {SqlText.Literal(kv.Key)} THEN {kv.Value}"));
+            var byClass = c.KindDefaults!.Where(kv => kv.Value != null && !kv.Key.Contains('<')).ToList();
+            var whole = c.KindDefaults!.Where(kv => kv.Value != null && kv.Key.Contains('<')).ToList();
+            string pick = byClass.Count == 0 ? "NULL" : $"CASE substr({t}, 1, instr({t} || '<', '<') - 1) {Whens(byClass)} END";
+            if (whole.Count > 0) pick = $"CASE {t} {Whens(whole)} ELSE {pick} END";
+            return $"coalesce({c.Expr}, {pick})";
         }
         // No default to give: an absent value reads as NULL whatever the reason
         if (c.DefaultSql == null || c.Nullable || c.Kind is "ObjectType" or "Array2DRow" or "Json") return c.Expr;
         // A JSON value's default is JSON too ('[]' for flags), so that the column gives JSON either way (GAPS S80)
         string expr = $"coalesce({c.Expr}, {(IsJson(c) ? $"json({c.DefaultSql})" : c.DefaultSql)})";
+        // A link in the entries of some kinds of the object above the list: none when it points nowhere (GAPS S246)
+        if (c.NeedsOuter)
+            expr = $"CASE WHEN {{P}} ->> '$.MutagenObjectType' IN ({string.Join(", ", c.OuterLinks!.OrderBy(x => x, StringComparer.Ordinal).Select(SqlText.Literal))}) THEN {c.Expr} ELSE {expr} END";
         var conds = new List<string>();
         if (c.NullGuard != null) conds.Add($"json_type({{J}}, '{JsonPath(c.NullGuard)}') IS NOT NULL");
         if (!c.FromBase)
@@ -583,10 +648,18 @@ public sealed class ViewBuilder
     // ------------------------------------------------------------------ SQL
     /// <summary>One source of rows for a view: a scratch file attached under a name.</summary>
     /// <remarks><c>Table</c>: the table of records to read instead of the file's <c>Rec</c> (records read by key for one
-    /// statement, Session.Keyed.cs); it has Rec's columns.</remarks>
-    public sealed record Member(string Db, string? PluginLiteral, string? Where, bool HasLoadOrder, int? LoadOrder, string? Table = null);
+    /// statement, Session.Keyed.cs); it has Rec's columns.
+    /// <c>Wins</c>: what gives a set's row its IsWinner, when it isn't the column as it is (a type with merged partial forms).</remarks>
+    public sealed record Member(string Db, string? PluginLiteral, string? Where, bool HasLoadOrder, int? LoadOrder, string? Table = null, string? Wins = null);
 
-    static string Fill(string expr, string j, string e, string lang) => expr.Replace("{J}", j).Replace("{E}", e).Replace("{LANG}", lang);
+    static string Fill(string expr, string j, string e, string lang, string outer = "NULL") => expr.Replace("{J}", j).Replace("{E}", e).Replace("{LANG}", lang).Replace("{P}", outer);
+
+    /// <summary>The object that holds a view's innermost list, as SQL: the entry of the list above it, or the record.</summary>
+    static string Outer(ViewSpec v)
+    {
+        int k = v.Lists.Count;
+        return k < 2 ? "r.Json" : v.Lists[k - 2].Kind == "Dictionary" ? $"(e{k - 1}.value -> '$.Value')" : $"e{k - 1}.value";
+    }
 
     /// <summary>The names of a view's columns in order, as a query sees them.</summary>
     public static List<string> ColumnNames(ViewSpec v, bool versions)
@@ -611,7 +684,7 @@ public sealed class ViewBuilder
             if (!v.IsList)
             {
                 sb.Append(", r.IsOverride AS IsOverride");
-                if (versions) sb.Append(mem.HasLoadOrder ? ", r.LoadOrder AS LoadOrder, r.IsWinner AS IsWinner" : $", {(mem.LoadOrder is int lo ? lo.ToString() : "NULL")} AS LoadOrder, beth_iswinner(r.FormKey, {plugin}) AS IsWinner");
+                if (versions) sb.Append(mem.HasLoadOrder ? ", r.LoadOrder AS LoadOrder, " + (mem.Wins ?? "r.IsWinner") + " AS IsWinner" : $", {(mem.LoadOrder is int lo ? lo.ToString() : "NULL")} AS LoadOrder, beth_iswinner(r.FormKey, {plugin}) AS IsWinner");
                 if (v.IsUnion) sb.Append(", r.Type AS Type");
                 j = "r.Json"; e = "r";
             }
@@ -629,7 +702,7 @@ public sealed class ViewBuilder
             foreach (var c in v.Columns)
             {
                 if (onlyColumns != null && !onlyColumns.Contains(c.Name)) continue;
-                string expr = Fill(v.IsList && v.Lists[^1].Kind == "Dictionary" ? c.Expr.Replace("{E}.value", $"({e}.value ->> '$.Value')") : c.Expr, j, e, lang);
+                string expr = Fill(v.IsList && v.Lists[^1].Kind == "Dictionary" ? c.Expr.Replace("{E}.value", $"({e}.value ->> '$.Value')") : c.Expr, j, e, lang, Outer(v));
                 sb.Append(", ").Append(IsJson(c) ? json.Column(expr, c.Name) : expr + " AS " + SqlText.Name(c.Name));
             }
             if (!v.IsList) { if (withJson) sb.Append(", ").Append(json.Column("r.Json", "Json")); }
@@ -674,7 +747,7 @@ public sealed class ViewBuilder
         var parts = new List<string>();
         for (int i = 0; i < k; i++) parts.Add($"e{i + 1}.key");
         foreach (string name in plain)
-            parts.Add(Fill(dict ? v.ByName[name].Expr.Replace("{E}.value", $"({e}.value ->> '$.Value')") : v.ByName[name].Expr, j, e, lang));
+            parts.Add(Fill(dict ? v.ByName[name].Expr.Replace("{E}.value", $"({e}.value ->> '$.Value')") : v.ByName[name].Expr, j, e, lang, Outer(v)));
         parts.Add($"jsonb(json_array({e}.value))");
         var sb = new StringBuilder("SELECT ").Append(string.Join(", ", parts)).Append(" FROM (SELECT $j AS Json) r");
         for (int i = 0; i < k; i++)

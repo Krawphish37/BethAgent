@@ -44,7 +44,12 @@ namespace BethAgent
                 if (g + 1 >= args.Length) { Console.WriteLine($"Error: --game needs a game's name. Fix: one of {GameNames()}."); return 2; }
                 game = args[g + 1];
                 args = args.Where((_, i) => i != g && i != g + 1).ToArray();
-                if (Packs.Find(game) == null) { Console.WriteLine(Packs.NoPackLine(game)); return 2; }
+                if (Packs.Find(game) == null)
+                {
+                    bool json = args.Any(a => a.Equals("--json", StringComparison.OrdinalIgnoreCase));
+                    if (json) Console.Write(Wire.RenderJson(Wire.Failed(Packs.NoPackLine(game)))); else Console.WriteLine(Packs.NoPackLine(game));
+                    return 2;
+                }
             }
             string command = args.Length > 0 ? args[0].ToLowerInvariant() : "";
             switch (command)
@@ -100,6 +105,7 @@ namespace BethAgent
             {
                 using var p = Process.Start(psi);
                 if (p == null) return (2, "");
+                ServiceHost.EndsWithThis(p); // killed from outside, this program takes the reader with it (GAPS S279)
                 string text = capture ? p.StandardOutput.ReadToEnd() : "";
                 p.WaitForExit();
                 return (p.ExitCode, text);

@@ -1,4 +1,5 @@
 using Mutagen.Bethesda;
+using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Aspects;
 using Mutagen.Bethesda.Serialization;
 using BethAgent.Records;
@@ -20,11 +21,11 @@ namespace BethAgent.Engine
         /// <summary>A collector for one thread's walks. <paramref name="indexed"/>: a list item's path carries its index
         /// (<c>Keywords[3]</c>); otherwise <c>Keywords[*]</c>, so the set of paths stays small. Its paths are numbered
         /// and kept from walk to walk (<see cref="FormLinkPlaceCollector.Paths"/>).</summary>
-        public static FormLinkPlaceCollector Collector(bool indexed = false) => new(GameInfo.Release, indexedPaths: indexed, includeNestedRecords: false);
+        public static LinkSink Collector(bool indexed = false) => new(indexed);
 
         /// <summary>Walks one record read through Mutagen. Afterwards the collector holds its links: each path's number
         /// and the target (<see cref="FormLinkPlaceCollector.Links"/>). Null links aren't listed.</summary>
-        public static void Walk(object record, FormLinkPlaceCollector collector) => collector.Collect(RecordSerializer.Registry, record);
+        public static void Walk(object record, LinkSink collector) => collector.Collect(record);
 
         /// <summary>The record's in-game name (in the language the plugin was opened with), or null.</summary>
         public static string? NameOf(object record) => (record as INamedGetter)?.Name is { Length: > 0 } name ? name : null;
@@ -44,6 +45,42 @@ namespace BethAgent.Engine
                 i = close;
             }
             return sb.ToString();
+        }
+    }
+
+    /// <summary>
+    /// The links of one record after another: the serializer's collector, and the links it leaves out, a condition
+    /// parameter flagged as an index that holds a FormID all the same (<see cref="HeldLinks"/>, GAPS S264).
+    /// </summary>
+    public sealed class LinkSink
+    {
+        readonly FormLinkPlaceCollector _inner;
+        readonly bool _indexed;
+        readonly List<string> _paths = new();
+        readonly Dictionary<string, int> _ids = new(StringComparer.Ordinal);
+        readonly List<int> _own = new();   // the collector's path number -> this one's
+        readonly List<(int Path, FormKey FormKey)> _links = new();
+
+        internal LinkSink(bool indexed) { _indexed = indexed; _inner = new(GameInfo.Release, indexedPaths: indexed, includeNestedRecords: false); }
+
+        /// <summary>Every path met so far, by its number: a number stays the same from walk to walk.</summary>
+        public IReadOnlyList<string> Paths => _paths;
+        /// <summary>The last record's links that aren't null.</summary>
+        public IReadOnlyList<(int Path, FormKey FormKey)> Links => _links;
+
+        int IdOf(string path)
+        {
+            if (!_ids.TryGetValue(path, out int id)) { _ids[path] = id = _paths.Count; _paths.Add(path); }
+            return id;
+        }
+
+        internal void Collect(object record)
+        {
+            _links.Clear();
+            _inner.Collect(RecordSerializer.Registry, record);
+            for (int i = _own.Count; i < _inner.Paths.Count; i++) _own.Add(IdOf(_inner.Paths[i]));
+            foreach (var (path, key) in _inner.Links) _links.Add((_own[path], key));
+            foreach (var (path, key) in HeldLinks.Places(record, _links.Count, _indexed)) _links.Add((IdOf(path), key));
         }
     }
 }

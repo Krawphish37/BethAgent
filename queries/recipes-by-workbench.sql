@@ -29,7 +29,7 @@ GROUP BY c.Plugin, c.WorkbenchKeyword
 ORDER BY c.Plugin, Recipes DESC, Workbench;
 -- when: workbench
 CREATE TEMP TABLE parts AS
-SELECT FormKey, Plugin, count(*) AS N FROM ConstructibleObject_ConstructableComponents GROUP BY FormKey, Plugin;
+SELECT FormKey, Plugin, count(*) AS N FROM ConstructibleObject_ConstructibleComponents GROUP BY FormKey, Plugin;
 -- when: workbench
 CREATE INDEX parts_key ON parts(FormKey, Plugin);
 -- table: Recipes of the workbench

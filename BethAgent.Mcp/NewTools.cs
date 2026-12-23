@@ -17,7 +17,9 @@ namespace BethAgent.Mcp;
 /// language, format) is said once, in the server's instructions, and has no description of its own; allow_heavy takes
 /// true, false or "save_index" (J33), which its few words say, as its schema has no one type.
 /// An argument left out is an empty text, 0 or false here: it isn't sent to the service. Each verb takes more
-/// options than its tool lists; the rest are reached through beth_run (["refs", "--help"]).
+/// options than its tool lists; the rest are reached through beth_run (["refs", "--help"]). An argument a tool doesn't
+/// have is refused before the call runs, with what to write instead: <see cref="ToolCheck"/> (GAPS S279), whose table of
+/// the verbs' own options has to follow when one is added here or there.
 /// </summary>
 [McpServerToolType]
 public sealed class NewTools
@@ -29,12 +31,13 @@ public sealed class NewTools
         "A record is written EditorID (FormID:plugin); name one by EditorID or FormKey (0476C4:Starfield.esm in Starfield, 012EB7:Skyrim.esm in Skyrim). The same six hex digits are different records in different plugins, so name the plugin. " +
         "Start with beth_find (what is this?), beth_record (one record), beth_describe (field names: never guess them), then beth_query (SQL). " +
         "Every answer ends with [notes] (warnings: read them), [source] (which copy of which plugins) and [cost]. " +
-        "A [more] line gives a cursor: repeat the call with the same arguments and cursor set. " +
-        "Heavy work runs without asking; its cost is in [cost]. Where the user turned asking on, \"Not run\" states the cost; it, and a line about what was left out to save time, give three answers: allow_heavy=true runs it now; leaving it out runs nothing; " +
-        "allow_heavy=\"save_index\" (beth_refs: world \"save_index\") runs it and then saves the index the answer offers, with its size, the time to make it and how fast later questions of that kind get; it is made in the background and kept (beth_run [\"indexes\"] shows it, [\"indexes\", \"drop\", \"world\"] deletes it). " +
+        "A [more] line gives a cursor: repeat the call with the same arguments and cursor set (every tool that can be cut takes it, beth_run and beth_job too). " +
+        "Heavy work runs without asking; its cost is in [cost]. Where the user turned asking on, \"Not run\" states the cost; it, and a line about what was left out to save time, give three answers: allow_heavy=true (beth_refs, which has no allow_heavy: world=true) runs it now; leaving it out runs nothing; " +
+        "allow_heavy=\"save_index\" (beth_refs: world=\"save_index\") runs it and then saves the index the answer offers, with its size, the time to make it and how fast later questions of that kind get; it is made in the background and kept (beth_run [\"indexes\"] shows it, [\"indexes\", \"drop\", \"world\"] deletes it). " +
         "Where no index would help, the answer says so. Saving one is the user's choice: tell them the options and costs. " +
         "game: the game a call is for, by its pack's name (Starfield, Skyrim, Fallout4, FalloutNV, Fallout3, Oblivion); left out, the one the service uses when none is named (beth_status says which packs are there). " +
-        "Shared arguments: limit or rows (rows a page, default 40), max_chars (characters a page, default 24000), language (default English), format=json (the answer's parts as fields).";
+        "Arguments several tools share: limit or rows (rows a page, default 40), max_chars (characters a page, default 24000), language (default English), format=json (the answer's parts as fields). " +
+        "Each tool takes the ones its definition lists; another is refused with what to write instead (some work through beth_run, whose verbs take more options).";
 
     /// <summary>allow_heavy and beth_refs' world (J33): true, false or "save_index" (the third answer: yes, and save the index
     /// that makes the question fast). The value to send (null: leave it out; false is kept for world, where it means
@@ -170,7 +173,7 @@ public sealed class NewTools
         Bridge.Tool("beth_loadorder", P(("game", game), ("view", view), ("plugin", plugin), ("all", all)), cursor, format, null, false, progress, ct);
 
     [McpServerTool(Name = "beth_check", ReadOnly = true), Description(
-        "Is a plugin built right? what: records (default: 19 checks of masters, FormIDs and their stored forms, links, overrides, ITMs, stored text outside ASCII), itm, assets (missing files), " +
+        "Is a plugin built right? what: records (default: up to 19 checks, by game, of masters, FormIDs and their stored forms, links, overrides, ITMs, stored text outside ASCII), itm, assets (missing files), " +
         "materials (missing textures), roundtrip (written back through Mutagen, compared byte for byte), all.")]
     public static Task<CallToolResult> beth_check(
         [Description("Name or file path")] string plugin,
@@ -203,17 +206,17 @@ public sealed class NewTools
         "[\"help\"] lists them; [\"<verb>\", \"--help\"] a verb's options.")]
     public static Task<CallToolResult> beth_run(
         [Description("One item per word")] string[] args,
-        [Description(ThreeAnswers)] object? allow_heavy = null, string game = "", string format = "",
+        string cursor = "", [Description(ThreeAnswers)] object? allow_heavy = null, string game = "", string format = "",
         IProgress<ProgressNotificationValue>? progress = null, CancellationToken ct = default)
     {
         var heavy = Answer(allow_heavy);
-        return Bridge.Tool("beth_run", P(("game", game), ("args", args), ("allow_heavy", heavy.Value)), null, format, null, heavy.Yes, progress, ct);
+        return Bridge.Tool("beth_run", P(("game", game), ("args", args), ("allow_heavy", heavy.Value)), cursor, format, null, heavy.Yes, progress, ct);
     }
 
     [McpServerTool(Name = "beth_job"), Description("Collect a call that came back \"still working\" with a job number, or cancel it.")]
-    public static Task<CallToolResult> beth_job(string job, bool cancel = false, int wait_seconds = 30, string format = "",
+    public static Task<CallToolResult> beth_job(string job, bool cancel = false, int wait_seconds = 30, string cursor = "", string format = "",
         IProgress<ProgressNotificationValue>? progress = null, CancellationToken ct = default) =>
-        Bridge.Job(job, wait_seconds, cancel, format, progress, ct);
+        Bridge.Job(job, wait_seconds, cancel, format, cursor, progress, ct);
 
     [McpServerTool(Name = "beth_status", ReadOnly = true), Description("Service health: workers, queue, heavy lane, both indexes, open plugins, scratch size, memory.")]
     public static Task<CallToolResult> beth_status(string format = "", CancellationToken ct = default) => Bridge.StatusNew(format, ct);

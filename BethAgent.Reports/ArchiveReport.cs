@@ -3,7 +3,9 @@
 // and files copied out to a folder. Loose files in Data that the game uses in place of an archived one are noted.
 // The archives are read with Mutagen's archive reader, live: nothing about them is stored.
 // Nothing is ever written to the Data folder or the game's folder, and a file whose path inside the archive would
-// lead outside the target folder is refused.
+// lead outside the target folder is refused. A file that is already in the target folder is the user's: it stays as it is
+// and is listed, unless overwrite is asked for. Each file is written under another name and moved into place whole.
+// An archive that is cut short (it ends before the files it lists do) is said, with the files that aren't whole (GAPS S279).
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -26,6 +28,8 @@ public sealed class ArchiveSummary
     /// <summary>Files that also exist as a loose file in Data: the game uses the loose one.</summary>
     public int LooseCopies { get; init; }
     public string? Error { get; init; }
+    /// <summary>Files the archive lists that aren't whole: it is cut short and ends before they do.</summary>
+    public int CutOff { get; init; }
 }
 
 /// <summary>One file in a list.</summary>
@@ -37,6 +41,8 @@ public sealed class ArchiveFileRow
     public long? Size { get; init; }
     /// <summary>True when Data also holds the path as a loose file: the game uses the loose one.</summary>
     public bool LooseCopy { get; init; }
+    /// <summary>True when the archive is cut short and ends before this file does.</summary>
+    public bool CutOff { get; init; }
     /// <summary>The file's extension, lower case with its dot (".nif"); "" for none.</summary>
     public string Extension => System.IO.Path.GetExtension(Path).ToLowerInvariant();
 }
@@ -95,6 +101,15 @@ public sealed class ArchiveAnswer : ReportAnswer
     public long ExtractedBytes { get; set; }
     /// <summary>Files not written because their path inside the archive leads outside the target folder.</summary>
     public List<ArchiveFileRow> Refused { get; } = new();
+    /// <summary>Files not written because the target folder already has one of that name (GAPS S279).</summary>
+    public List<ArchiveFileRow> AlreadyThere { get; } = new();
+    /// <summary>Files of the target folder that were replaced, as asked for.</summary>
+    public List<ArchiveFileRow> Replaced { get; } = new();
+    /// <summary>Files not written because the archive doesn't hold them whole, each with why.</summary>
+    public List<(ArchiveFileRow File, string Why)> NotWhole { get; } = new();
+    /// <summary>Paths that more than one of the archives holds: the archive the file was taken from, and each of the others with
+    /// why it wasn't taken from that one (<see cref="ArchiveOrder.Choose"/>).</summary>
+    public List<(string Path, string From, IReadOnlyList<(string Archive, string Why)> Others)> InSeveral { get; } = new();
 
     public long TotalBytes => Archives.Sum(a => a.Length);
     public long TotalFiles => Archives.Sum(a => (long)a.Files);
@@ -108,6 +123,7 @@ public sealed class ArchiveAnswer : ReportAnswer
             var o = new JsonObject { ["archive"] = a.Name, ["files"] = a.Files, ["bytes"] = a.Length };
             o["kinds"] = new JsonObject(a.Kinds.Select(k => new KeyValuePair<string, JsonNode?>(k.Extension.Length == 0 ? "(none)" : k.Extension, k.Count)));
             o["looseCopies"] = a.LooseCopies;
+            if (a.CutOff > 0) o["filesCutOff"] = a.CutOff;
             if (a.Error != null) o["error"] = a.Error;
             return (JsonNode)o;
         }).ToArray());
@@ -127,6 +143,10 @@ public sealed class ArchiveAnswer : ReportAnswer
         {
             json["to"] = To; json["extracted"] = Files.Count; json["extractedBytes"] = ExtractedBytes;
             json["refused"] = new JsonArray(Refused.Select(f => (JsonNode)Row(f)).ToArray());
+            json["alreadyThere"] = new JsonArray(AlreadyThere.Select(f => (JsonNode)Row(f)).ToArray());
+            json["replaced"] = new JsonArray(Replaced.Select(f => (JsonNode)Row(f)).ToArray());
+            json["notWhole"] = new JsonArray(NotWhole.Select(f => { var o = Row(f.File); o["why"] = f.Why; return (JsonNode)o; }).ToArray());
+            json["inSeveral"] = new JsonArray(InSeveral.Select(f => (JsonNode)new JsonObject { ["file"] = f.Path, ["from"] = f.From, ["notFrom"] = new JsonArray(f.Others.Select(x => (JsonNode)new JsonObject { ["archive"] = x.Archive, ["why"] = x.Why }).ToArray()) }).ToArray());
         }
 
         static JsonObject Row(ArchiveFileRow f)
@@ -134,9 +154,15 @@ public sealed class ArchiveAnswer : ReportAnswer
             var o = new JsonObject { ["archive"] = f.Archive, ["file"] = f.Path };
             if (f.Size != null) o["size"] = f.Size;
             if (f.LooseCopy) o["looseCopyInData"] = true;
+            if (f.CutOff) o["cutOff"] = true;
             return o;
         }
     }
+
+    /// <summary>"First.bsa: Second.esp loads after First.esp, so the game uses its file"; with several, each one's reason behind
+    /// it in brackets (GAPS S282).</summary>
+    internal static string NotFrom(IReadOnlyList<(string Archive, string Why)> others) =>
+        others.Count == 1 ? $"{others[0].Archive}: {others[0].Why}" : string.Join(", nor from ", others.Select(x => $"{x.Archive} ({x.Why})"));
 
     internal static string Kb(long? bytes) => bytes == null ? "" : BethAgent.Records.Sizes.Text(bytes.Value);
 
@@ -163,7 +189,7 @@ public sealed class ArchiveAnswer : ReportAnswer
                     body.Head.Add("| Archive | File | Size | Loose copy in Data |");
                     body.Head.Add("| :--- | :--- | ---: | :--- |");
                 }
-                foreach (var f in Files) body.Rows.Add($"| {Cell(f.Archive)} | {Cell(f.Path)} | {Kb(f.Size)} | {(f.LooseCopy ? "yes: the game uses the loose file" : "")} |");
+                foreach (var f in Files) body.Rows.Add($"| {Cell(f.Archive)} | {Cell(f.Path)} | {Kb(f.Size)}{(f.CutOff ? (f.Size == null ? "" : ", ") + "NOT WHOLE" : "")} | {(f.LooseCopy ? "yes: the game uses the loose file" : "")} |");
                 break;
             case ArchiveMode.Show:
                 body.RowNoun = "lines";
@@ -174,10 +200,25 @@ public sealed class ArchiveAnswer : ReportAnswer
             case ArchiveMode.Extract:
                 body.RowNoun = "files";
                 body.Head.Add($"Extracted {Plural(Files.Count, "file")}, {ArchiveStore.SizeText(ExtractedBytes)}, matching \"{Pattern}\" from {Target} to {To} (their folders inside the archive kept)." +
+                    (Replaced.Count > 0 ? $" {Plural(Replaced.Count, "file")} of that folder replaced, as asked for." : "") +
+                    (AlreadyThere.Count > 0 ? $" {Plural(AlreadyThere.Count, "file")} NOT extracted: {(AlreadyThere.Count == 1 ? "it is" : "they are")} already there, and nothing is replaced unless asked for (overwrite; command line: --overwrite)." : "") +
+                    (NotWhole.Count > 0 ? $" {Plural(NotWhole.Count, "file")} NOT extracted: {(NotWhole.Count == 1 ? "it isn't" : "they aren't")} whole in the archive." : "") +
                     (Refused.Count > 0 ? $" {Plural(Refused.Count, "file")} refused: {(Refused.Count == 1 ? "its path leads" : "their paths lead")} outside that folder." : ""));
-                foreach (var f in Refused) body.Rows.Add($"REFUSED {f.Path} ({f.Archive}): its path leads outside the target folder");
+                Rows("REFUSED", Refused.Select(f => $"{f.Path} ({f.Archive}): its path leads outside the target folder").ToList());
+                Rows("NOT WHOLE", NotWhole.Select(f => $"{f.File.Path} ({f.File.Archive}): {f.Why}").ToList());
+                Rows("ALREADY THERE", AlreadyThere.Select(f => $"{f.Path} ({f.Archive}): the file in the folder was left as it is").ToList());
+                Rows("REPLACED", Replaced.Select(f => $"{f.Path} ({f.Archive})").ToList());
+                Rows("IN SEVERAL ARCHIVES", InSeveral.Select(f => $"{f.Path}: {(Files.Any(w => w.Path.Equals(f.Path, StringComparison.OrdinalIgnoreCase)) ? "taken" : "not written; it would be taken")} from {f.From}, not from {NotFrom(f.Others)}").ToList());
                 if (o.Detail) foreach (var f in Files) body.Rows.Add($"{f.Path} ({f.Archive})");
                 break;
+
+                void Rows(string word, List<string> rows)
+                {
+                    const int Compact = 40;
+                    int show = o.Detail ? rows.Count : Math.Min(rows.Count, Compact);
+                    foreach (var r in rows.Take(show)) body.Rows.Add($"{word} {r}");
+                    if (show < rows.Count) body.Rows.Add($"{word} … {N(rows.Count - show)} more (detail lists every one)");
+                }
         }
     }
 }
@@ -210,7 +251,7 @@ public sealed partial class ArchiveReport
 
     /// <summary>
     /// The archives a caller names: "all" (every archive in Data), a .ba2 (a name in Data, or a path), or a plugin
-    /// (a name, or a path): its own archives, "&lt;plugin name&gt; - &lt;part&gt;.ba2". A plugin file outside Data
+    /// (a name, or a path): its own archives, "&lt;plugin name&gt; - &lt;part&gt;.ba2" (<see cref="ArchiveStore.OfPlugin"/>). A plugin file outside Data
     /// is matched with the archives in Data that carry its name, unless <paramref name="beside"/> asks for the ones
     /// beside the file.
     /// </summary>
@@ -294,7 +335,9 @@ public sealed partial class ArchiveReport
             ArchiveStamp at = (ArchiveStamp?)a ?? names!;
             string? error = a != null ? a.Error : names!.Error;
             int files = a?.Files.Count ?? names!.Paths.Count;
+            var cut = a != null ? a.Cut : names!.Cut;
             if (error != null) answer.Notes.Add($"{at.Name} couldn't be read: {error}.");
+            if (cut != null) answer.Notes.Add(cut.Note(at.Name));
             int loose = 0;
             var counts = new Dictionary<string, int>(StringComparer.Ordinal);
             if (kinds)
@@ -306,7 +349,7 @@ public sealed partial class ArchiveReport
                 }
             answer.Archives.Add(new ArchiveSummary
             {
-                Name = at.Name, Path = at.Path, Length = at.Length, Files = files, Error = error, LooseCopies = loose,
+                Name = at.Name, Path = at.Path, Length = at.Length, Files = files, Error = error, LooseCopies = loose, CutOff = cut?.Files.Count ?? 0,
                 Kinds = counts.OrderByDescending(k => k.Value).ThenBy(k => k.Key, StringComparer.Ordinal).Select(k => (k.Key, k.Value)).ToList(),
             });
             if (a != null) use!(a);
@@ -315,7 +358,7 @@ public sealed partial class ArchiveReport
     }
 
     ArchiveFileRow Row(ArchiveTarget t, ArchivedFile f) =>
-        new() { Archive = f.Archive.Name, Path = f.Path, Size = f.Size, LooseCopy = t.InData && _s.Archives.IsLoose(f.Path) };
+        new() { Archive = f.Archive.Name, Path = f.Path, Size = f.Size, LooseCopy = t.InData && _s.Archives.IsLoose(f.Path), CutOff = f.CutOff };
 
     string? NoArchives(ArchiveTarget t) =>
         t.Archives.Count > 0 ? null
@@ -352,7 +395,7 @@ public sealed partial class ArchiveReport
         answer.EmptyReason = NoArchives(t) ?? (answer.Files.Count == 0 ? $"No file fits \"{pattern}\": {N(answer.FilesLookedAt)} files in {Plural(t.Archives.Count, "archive")} were looked at. A pattern with * or ? must fit the whole path (*.mat, meshes\\*); any other text is looked for anywhere in the path." : null);
         int loose = answer.Files.Count(f => f.LooseCopy);
         if (loose > 0) answer.Notes.Add($"{Plural(loose, "file")} listed also {(loose == 1 ? "exists" : "exist")} as a loose file in Data. The game uses the loose file, not the archived one.");
-        if (answer.Files.Any(f => f.Size == null)) answer.Notes.Add("Textures (.dds) are listed without a size: an archive's table doesn't hold a texture's size as a file.");
+        if (answer.Files.Any(f => f.Size == null && !f.CutOff)) answer.Notes.Add("Textures (.dds) are listed without a size: an archive's table doesn't hold a texture's size as a file.");
         return answer;
     });
 
@@ -371,6 +414,7 @@ public sealed partial class ArchiveReport
         {
             var a = _s.Archives.Open(stamp.Path);
             if (a.Error != null) c.Notes.Add($"{a.Name} couldn't be read: {a.Error}.");
+            if (a.Cut != null) c.Notes.Add(a.Cut.Note(a.Name));
             c.Archives.Add(new ArchiveListing { Name = a.Name, Path = a.Path, Length = a.Length, Error = a.Error, Files = a.Files.Select(f => Row(t, f)).ToList() });
         }
         if (NoArchives(t) is { } none) c.Notes.Add(none);
@@ -380,25 +424,35 @@ public sealed partial class ArchiveReport
     /// <summary>The same as <see cref="List"/> over every archive in Data: which archive has this file?</summary>
     public ArchiveAnswer Find(string text, string target = "all") => List(target, text);
 
-    /// <summary>One file's content. A text file (.mat, .psc, .json, …) is given as text; a binary file is only described.</summary>
+    /// <summary>One file's content. A text file (.mat, .psc, .json, …) is given as text; a binary file is only described. Of a
+    /// path that several of the archives hold, the file the game loads is shown, as <see cref="Extract"/> takes it.</summary>
     public ArchiveAnswer Show(string target, string path, bool beside = false) => _s.RunFiles(() =>
     {
         var t = Resolve(_s, target, beside);
         string want = ArchiveStore.Normalize(path);
         if (want.Length == 0) throw new ReportException("no file was named", "give the file's path inside the archive, as a list shows it");
-        ArchivedFile? hit = null;
-        foreach (var a in t.Archives) { hit = _s.Archives.Open(a.Path).Find(want); if (hit != null) break; }
+        // The archives that hold it, by their names alone (read side by side); then the one the game loads it from (GAPS S282)
+        if (t.Archives.Count > 1) foreach (var read in _s.Archives.ReadAhead(t.Archives.Select(a => a.Path).ToList(), CancellationToken.None)) read.Wait();
+        var holders = t.Archives.Where(a => _s.Archives.Names(a.Path).Has(want)).Select(a => a.Path).ToList();
+        IReadOnlyList<(string Archive, string Why)> others = Array.Empty<(string Archive, string Why)>();
+        string? from = holders.FirstOrDefault();
+        if (holders.Count > 1) (from, others) = new ArchiveOrder(_s).Choose(holders, t.InData);
+        var hit = from == null ? null : _s.Archives.Open(from).Find(want);
+        var unread = t.Archives.Select(a => _s.Archives.Names(a.Path)).Where(n => n.Error != null).Select(n => $"{n.Name} couldn't be read, so it wasn't looked in: {n.Error}").ToList();
         if (hit == null)
         {
             string file = System.IO.Path.GetFileName(want);
             var near = t.Archives.SelectMany(a => _s.Archives.Open(a.Path).Files).Where(f => f.Path.EndsWith("\\" + file, StringComparison.OrdinalIgnoreCase) || f.Path.Equals(file, StringComparison.OrdinalIgnoreCase)).Take(5).Select(f => f.Path).ToList();
-            throw new ReportException($"\"{want}\" isn't in {(t.Archives.Count == 0 ? t.Shown + " (it has no archives)" : t.Archives.Count <= 4 ? string.Join(", ", t.Archives.Select(a => a.Name)) : t.Shown)}",
+            throw new ReportException($"\"{want}\" isn't in {(t.Archives.Count == 0 ? t.Shown + " (it has no archives)" : t.Archives.Count <= 4 ? string.Join(", ", t.Archives.Select(a => a.Name)) : t.Shown)}{(unread.Count > 0 ? $" ({string.Join("; ", unread.Take(3))}{(unread.Count > 3 ? $"; and {unread.Count - 3} more" : "")})" : "")}",
                 near.Count > 0 ? $"give the whole path: {string.Join("; ", near)}" : "find it with a list or a find first, and give the path as shown there");
         }
         var answer = Start(ArchiveMode.Show, t, null);
+        if (others.Count > 0) answer.Notes.Add($"{hit.Path} is in {Plural(others.Count, "other archive")} too. Shown from {hit.Archive.Name}, not from {ArchiveAnswer.NotFrom(others)}.");
+        foreach (var u in unread) answer.Notes.Add(u + ".");
         byte[] bytes;
+        if (hit.CutOff) throw new ReportException($"{hit.Path} isn't whole in {hit.Archive.Name}: the archive is cut short and ends before the file does", "copy or download the archive again");
         try { bytes = hit.Bytes(); }
-        catch (Exception e) when (e is IOException or InvalidDataException) { throw new ReportException($"{hit.Path} couldn't be read from {hit.Archive.Name}: {e.Message}", "check the archive: it may be damaged"); }
+        catch (Exception e) when (ArchiveStore.ReadFault(e)) { throw new ReportException($"{hit.Path} couldn't be read from {hit.Archive.Name}: {e.Message.Split('\n')[0].Trim()}", "check the archive: it may be damaged"); }
         answer.Shown = Row(t, hit);
         answer.ShownBytes = bytes.Length;
         answer.ShownIsText = TextKinds.Contains(hit.Extension) || LooksLikeText(bytes);
@@ -428,9 +482,14 @@ public sealed partial class ArchiveReport
         return full.StartsWith(inside, StringComparison.OrdinalIgnoreCase) && full.Length > inside.Length ? full : null;
     }
 
-    /// <summary>Copies the files that fit a pattern (a glob, or one whole path) into a folder, keeping their folders
-    /// inside the archive. Never into the Data folder or the game's folder.</summary>
-    public ArchiveAnswer Extract(string target, string pattern, string toFolder, bool beside = false) => _s.RunFiles(() =>
+    /// <summary>
+    /// Copies the files that fit a pattern (a glob, or one whole path) into a folder, keeping their folders inside the
+    /// archive. Never into the Data folder or the game's folder. A file the folder already has stays as it is and is
+    /// listed; <paramref name="overwrite"/> replaces it. Of a path that several of the archives hold, the file the game
+    /// loads is taken (<see cref="ArchiveOrder"/>), and the answer says so. A file is written under another name and moved into
+    /// place, so a failed extraction leaves no part of a file behind (GAPS S279).
+    /// </summary>
+    public ArchiveAnswer Extract(string target, string pattern, string toFolder, bool beside = false, bool overwrite = false) => _s.RunFiles(() =>
     {
         if (string.IsNullOrWhiteSpace(toFolder)) throw new ReportException("no target folder was named", "say where to put the files: a folder outside the game's folders");
         if (string.IsNullOrWhiteSpace(pattern)) throw new ReportException("no file or pattern was named", "give one file's path, or a pattern such as *.mat or scripts\\*");
@@ -443,29 +502,88 @@ public sealed partial class ArchiveReport
         answer.To = dest;
         string p = ArchiveStore.Normalize(pattern);
         Func<string, bool> match = p.Contains('*') || p.Contains('?') ? Matcher(p) : s => s.Equals(p, StringComparison.OrdinalIgnoreCase);
+        // First which archive each path is taken from, then the files themselves
+        var from = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var several = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         Each(answer, t, false, a =>
         {
             foreach (var f in a.Files)
             {
                 answer.FilesLookedAt++;
                 if (!match(f.Path)) continue;
-                string? outPath = SafeTarget(dest, f.Path);
-                if (outPath == null) { answer.Refused.Add(Row(t, f)); continue; }
-                byte[] bytes;
-                try { bytes = f.Bytes(); }
-                catch (Exception e) when (e is IOException or InvalidDataException) { answer.Notes.Add($"{f.Path} couldn't be read from {a.Name}: {e.Message}."); continue; }
-                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(outPath)!);
-                File.WriteAllBytes(outPath, bytes);
-                answer.Files.Add(new ArchiveFileRow { Archive = a.Name, Path = f.Path, Size = bytes.Length, LooseCopy = t.InData && _s.Archives.IsLoose(f.Path) });
-                answer.ExtractedBytes += bytes.Length;
+                if (!from.TryGetValue(f.Path, out var have)) { from[f.Path] = a.Path; continue; }
+                if (!several.TryGetValue(f.Path, out var s))
+                {
+                    if (have == a.Path) continue; // the archive lists the path twice: the reader takes the first
+                    several[f.Path] = s = new List<string> { have };
+                }
+                if (s[^1] != a.Path) s.Add(a.Path);
             }
         });
+        // Which of several archives wins is asked once all that hold the path are known, with a reason for each of the others (GAPS S282)
+        var order = new ArchiveOrder(_s);
+        foreach (var (path, s) in several.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            var (at, others) = order.Choose(s, t.InData);
+            from[path] = at;
+            answer.InSeveral.Add((path, System.IO.Path.GetFileName(at), others));
+        }
+
+        var sources = new HashSet<string>(from.Values, StringComparer.OrdinalIgnoreCase);
+        foreach (var stamp in t.Archives.Where(a => sources.Contains(a.Path)))
+        {
+            var a = _s.Archives.Open(stamp.Path);
+            foreach (var f in a.Files)
+            {
+                // (each path once: it is taken out when its file is done)
+                if (!from.TryGetValue(f.Path, out var source) || source != a.Path) continue;
+                from.Remove(f.Path);
+                string? outPath = SafeTarget(dest, f.Path);
+                if (outPath == null) { answer.Refused.Add(Row(t, f)); continue; }
+                bool there = File.Exists(outPath) || Directory.Exists(outPath);
+                if (there && !overwrite) { answer.AlreadyThere.Add(Row(t, f)); continue; }
+                if (f.CutOff) { answer.NotWhole.Add((Row(t, f), $"{a.Name} is cut short and ends before this file does")); continue; }
+                byte[] bytes;
+                try { bytes = f.Bytes(); }
+                catch (Exception e) when (ArchiveStore.ReadFault(e)) { answer.NotWhole.Add((Row(t, f), $"it couldn't be read from {a.Name} ({e.Message.Split('\n')[0].Trim().TrimEnd('.')})")); continue; }
+                if (bytes.Length == 0 && f.Size is { } listed && listed > 0) { answer.NotWhole.Add((Row(t, f), $"{a.Name} gives none of its {N(listed)} bytes")); continue; }
+                Write(outPath, bytes, overwrite, () => $"{f.Path} of {a.Name}", answer.Files.Count);
+                var row = new ArchiveFileRow { Archive = a.Name, Path = f.Path, Size = bytes.Length, LooseCopy = t.InData && _s.Archives.IsLoose(f.Path) };
+                answer.Files.Add(row);
+                if (there) answer.Replaced.Add(row);
+                answer.ExtractedBytes += bytes.Length;
+            }
+        }
         if (answer.Refused.Count > 0)
             answer.Notes.Add($"{Plural(answer.Refused.Count, "file")} {(answer.Refused.Count == 1 ? "was" : "were")} not extracted: {(answer.Refused.Count == 1 ? "its path" : "their paths")} inside the archive (\"..\", a drive, a rooted path) would write outside {dest}. An archive built that way is not to be trusted.");
-        if (answer.Files.Count == 0 && answer.Refused.Count == 0)
+        if (answer.AlreadyThere.Count > 0)
+            answer.Notes.Add($"{Plural(answer.AlreadyThere.Count, "file")} {(answer.AlreadyThere.Count == 1 ? "was" : "were")} already in {dest} and {(answer.AlreadyThere.Count == 1 ? "was" : "were")} left as {(answer.AlreadyThere.Count == 1 ? "it is" : "they are")}: extract into another folder, or ask again with overwrite (command line: --overwrite) to replace {(answer.AlreadyThere.Count == 1 ? "it" : "them")}.");
+        if (answer.InSeveral.Count > 0)
+            answer.Notes.Add($"{Plural(answer.InSeveral.Count, "file")} {(answer.InSeveral.Count == 1 ? "is" : "are")} in more than one of these archives: one copy of each is used, and the row says from which archive and why.");
+        if (answer.Files.Count + answer.Refused.Count + answer.AlreadyThere.Count + answer.NotWhole.Count == 0)
             answer.EmptyReason = NoArchives(t) ?? $"No file fits \"{pattern}\": {N(answer.FilesLookedAt)} files in {Plural(t.Archives.Count, "archive")} were looked at. Without * or ? the pattern must be one file's whole path.";
         int loose = answer.Files.Count(f => f.LooseCopy);
         if (loose > 0) answer.Notes.Add($"{Plural(loose, "file")} extracted also {(loose == 1 ? "exists" : "exist")} as a loose file in Data. The game uses the loose file; what was extracted is the archived one.");
         return answer;
     });
+
+    /// <summary>Writes one extracted file: under a name of its own beside its place, then moved there whole. A failure (a full
+    /// disk, a file another program holds) stops the extraction with the file, the archive and how many files were written
+    /// before it, and leaves nothing of this one.</summary>
+    static void Write(string path, byte[] bytes, bool overwrite, Func<string> what, int before)
+    {
+        string temp = path + "." + Guid.NewGuid().ToString("N")[..8] + ".part";
+        try
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(temp, bytes);
+            File.Move(temp, path, overwrite);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw new ReportException($"{what()} couldn't be written to {path}: {e.Message.Split('\n')[0].Trim().TrimEnd('.')}. {Plural(before, "file")} {(before == 1 ? "was" : "were")} written before it and {(before == 1 ? "is" : "are")} whole; nothing of this one is left",
+                "make room or close the program that holds the file, then ask again: files already there are left as they are");
+        }
+    }
 }

@@ -39,7 +39,8 @@ namespace BethAgent.Engine
                          versions  every copy in every loaded plugin, with LoadOrder and IsWinner
               --rows     rows a page (default 40). The [more] line gives the cursor for the next page.
               --language the language of text columns (default English). @LANGUAGES@
-              --allow-heavy  run a query estimated over 10 s or 2 GB. Without it the answer is what it would cost.
+              --allow-heavy  only where askBeforeHeavy is on in bethagent.json: run a query estimated over 10 s or 2 GB,
+                         which is otherwise answered with what it would cost. By default heavy work runs unasked.
               --allow-heavy=save-index  run it now as --allow-heavy does; when the world link index would make it fast
                          (Links WHERE ToKey = '...' over world data of plugins without one), save that index too (made after
                          the answer). Where no index would help, the answer says so. (MCP: allow_heavy "save_index")
@@ -216,7 +217,7 @@ namespace BethAgent.Engine
                     { answer.Problem($"{blocked.What}. It was left out of {pick.Item}."); unreadable.Add(pick.Plugin.Name); continue; }
                     // So is one Mutagen refuses, or whose master it refuses (C204): the query leaves such a plugin out of the
                     // load-order scopes, and named by a set it failed the whole answer (query @loaded with MissionsGalore.esm)
-                    if (pick.Kind is PluginPickKind.Set or PluginPickKind.Pattern && pick.Plugin.LeftOut is { } leftOut)
+                    if (pick.Kind is PluginPickKind.Set or PluginPickKind.Pattern && pick.Plugin.NotInPlay is { } leftOut && (pick.Plugin.LeftOut != null || pick.Item.Equals("@loaded", StringComparison.OrdinalIgnoreCase)))
                     { answer.Problem($"{pick.Plugin.Name}: {leftOut.TrimEnd('.')}. It was left out of {pick.Item}."); unreadable.Add(pick.Plugin.Name); continue; }
                     picked.Add((ix, pick.Plugin, false));
                 }
@@ -392,6 +393,7 @@ namespace BethAgent.Engine
             }
             Sources(answer, result, target);
             foreach (var r in result.Cost.Read) answer.Read(r);
+            if (result.Cost.Wrote is { } wrote) answer.Read(wrote);
             if (result.Cost.Read.Count == 0 && result.Cost.AlreadyRead.Count > 0) answer.Read($"nothing new ({string.Join(", ", result.Cost.AlreadyRead.Take(6))}{(result.Cost.AlreadyRead.Count > 6 ? $" and {result.Cost.AlreadyRead.Count - 6} more" : "")} already read)");
             // A query over 5 s says where the time went (trap 11)
             if (result.Cost.Seconds > 5 && result.Cost.Steps.Count > 0)
@@ -424,7 +426,7 @@ namespace BethAgent.Engine
             var body = EngineLibs.BodyLines(text);
             foreach (var l in body) answer.Line(l);
             if (text.Contains("\n[notes] Long values were cut to fit", StringComparison.Ordinal))
-                answer.Note("Long values were cut to fit; ask for that column alone, or use format json, to get them whole.");
+                answer.Note(QueryAnswer.CutNote);
             if (!result.HasResult) { answer.Line("The statements ran and gave no rows of their own (no SELECT came last)."); return; }
             int shown = Math.Max(0, body.Count - 2);
             answer.HeaderLines = Math.Min(2, body.Count);

@@ -467,11 +467,11 @@ public static class MaterialPaths
             {
                 byte[] b;
                 try { b = f.GetBytes(); }
-                catch (Exception x) when (x is IOException or InvalidDataException) { continue; }
+                catch (Exception x) when (ArchiveStore.ReadFault(x)) { continue; } // (GAPS S282: Mutagen's archive exceptions too, here and below)
                 Blob(b, e, c, seen);
             }
         }
-        catch (Exception x) when (x is IOException or InvalidDataException or UnauthorizedAccessException or NotImplementedException or ArgumentException or OverflowException) { }
+        catch (Exception x) when (ArchiveStore.ReadFault(x)) { }
     }
 
     static void Blob(byte[] b, MaterialPathEvidence e, Collector c, HashSet<ulong> seen)
@@ -502,7 +502,7 @@ public static class MaterialPaths
             try { meshes = reader.Files.Where(f => f.Path.EndsWith(".nif", StringComparison.OrdinalIgnoreCase)).ToList(); }
             catch { reader.Dispose(); throw; }
         }
-        catch (Exception x) when (x is IOException or InvalidDataException or UnauthorizedAccessException or NotImplementedException or ArgumentException or OverflowException) { return; }
+        catch (Exception x) when (ArchiveStore.ReadFault(x)) { return; }
         using (reader)
         {
             if (meshes.Count == 0) return;
@@ -526,7 +526,7 @@ public static class MaterialPaths
                             if (strings != null || got < want || want == buffer.Length) break;
                         }
                     }
-                    catch (Exception x) when (x is IOException or InvalidDataException) { }
+                    catch (Exception x) when (ArchiveStore.ReadFault(x)) { }
                     n++; inflated += got;
                     found(strings);
                 }

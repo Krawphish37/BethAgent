@@ -26,8 +26,9 @@ public sealed class ScratchFile
     /// The tables behind Links and Forms are LinkRows and FormRows: a table named like a view would be found
     /// by the bare name before the view is made, and a query would read the wrong thing. 2: the Conditions view's
     /// table (CondRows) and Done.CondDone (GAPS S44). 3: FormRows has each record's Size, DataSize and Compressed
-    /// (GAPS S81). 4: FormRows has each record header's Flags (GAPS S108).</summary>
-    public const int Format = 4;
+    /// (GAPS S81). 4: FormRows has each record header's Flags (GAPS S108). 5: a set's winning partial forms have two rows,
+    /// IsWinner 2 as written and 3 as the game has them (GAPS S286).</summary>
+    public const int Format = 5;
 
     public required string Path { get; init; }
     /// <summary>True for a file that holds several plugins (its rows carry Plugin, LoadOrder and IsWinner).</summary>
@@ -68,8 +69,11 @@ public sealed class ScratchFile
     /// <summary>A plugin's file: named by its reading key and the language, and for a localized plugin with string files
     /// by their stamp too (GAPS S31): a table read before a string file changed is never used after it. The build key
     /// comes first: a table another build wrote is never used either.</summary>
+    /// (One key for both: the name was 90 characters long, and in a folder with a path of over 88 no query on a plugin with string
+    /// files could make its file; GAPS S279.)
     public static string PluginFileName(Key128 readingKey, string language, StringsStamp? strings = null) =>
-        $"q{Format}-{BuildKey}-{language.ToLowerInvariant()}-{readingKey}{(strings is { Stamped: true, Key.IsZero: false } ? "-s" + strings.Key : "")}.db";
+        strings is { Stamped: true, Key.IsZero: false } ? SetFileName("q", language, new[] { readingKey.ToString(), strings.Key.ToString() })
+            : $"q{Format}-{BuildKey}-{language.ToLowerInvariant()}-{readingKey}.db";
 
     public static string SetFileName(string kind, string language, IEnumerable<string> keyParts)
     {
@@ -86,7 +90,7 @@ CREATE TABLE Rec(Seq INTEGER PRIMARY KEY, Ord INT NOT NULL, Type TEXT NOT NULL, 
 CREATE INDEX Rec_Type ON Rec(Type, Ord, EditorID, FormKey, IsOverride, Plugin, LoadOrder, IsWinner);
 CREATE INDEX Rec_FormKey ON Rec(FormKey);
 CREATE TABLE Done(Sig TEXT PRIMARY KEY, Rows INT, JsonBytes INT, Seconds REAL, Skipped INT, LinksDone INT NOT NULL DEFAULT 0, CondDone INT NOT NULL DEFAULT 0) WITHOUT ROWID;
-CREATE TABLE Skipped(Sig TEXT, Plugin TEXT, FormKey TEXT, Reason TEXT);
+CREATE TABLE Skipped(Sig TEXT, Plugin TEXT, FormKey TEXT, Reason TEXT, OfColumns TEXT);
 CREATE TABLE LinkRows(FromKey TEXT COLLATE NOCASE, FromType TEXT, Field TEXT, Idx INT, ToKey TEXT COLLATE NOCASE, Path TEXT, Plugin TEXT COLLATE NOCASE, IsWinner INT);
 CREATE INDEX Links_To ON LinkRows(ToKey);
 CREATE INDEX Links_From ON LinkRows(FromKey);
@@ -99,13 +103,25 @@ CREATE TABLE FormRows(FormKey TEXT COLLATE NOCASE, Sig TEXT, EditorID TEXT COLLA
 CREATE TABLE Proj(Type TEXT, TableName TEXT PRIMARY KEY, Cols TEXT, Rows INT) WITHOUT ROWID;
 ";
 
+    // What an index is worth, told once: a FormKey is one record or a few, a type thousands. Without it SQLite took both alike and
+    // joined a record type with its list view by the type, every record with every record (a count over 31,543 recipes and their
+    // categories: 73 s, with it under 1; GAPS S279)
+    const string Worth = @"
+ANALYZE sqlite_schema;
+DELETE FROM sqlite_stat1;
+INSERT INTO sqlite_stat1(tbl, idx, stat) VALUES ('Rec', 'Rec_FormKey', '1000000 2'), ('Rec', 'Rec_Type', '1000000 10000 2 2 2 2 2 2 1');
+";
+
     /// <summary>Makes the file when it isn't there: under a temporary name, renamed when it is whole. Another
     /// process that got there first wins, and its file is used.</summary>
     public void EnsureCreated()
     {
         if (File.Exists(Path)) return;
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
-        string tmp = $"{Path}.tmp-{Environment.ProcessId}-{Guid.NewGuid():N}";
+        // Windows' own limit for a path, with the longest name SQLite puts after the file's (-journal)
+        if (Path.Length > 250)
+            throw new QueryException($"BethAgent's folder has too long a path for its working files ({Path.Length} characters with the file's name; Windows takes 260): {Path}", "move BethAgent's folder to a shorter path");
+        string tmp = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Path)!, $"t{Environment.ProcessId:x}-{Guid.NewGuid().ToString("N")[..12]}.tmp");
         try
         {
             using (var c = new SqliteConnection($"Data Source={tmp};Pooling=False"))
@@ -119,6 +135,7 @@ CREATE TABLE Proj(Type TEXT, TableName TEXT PRIMARY KEY, Cols TEXT, Rows INT) WI
                 Exec(c, "PRAGMA page_size = 8192; PRAGMA journal_mode = WAL; PRAGMA synchronous = OFF;");
                 using var tx = c.BeginTransaction();
                 Exec(c, Ddl);
+                Exec(c, Worth);
                 Exec(c, $"INSERT INTO Meta VALUES ('Format', '{Format}'), ('Kind', '{(IsSet ? "set" : "plugin")}'), ('Made', '{DateTime.UtcNow:O}')");
                 using var ins = c.CreateCommand();
                 ins.CommandText = "INSERT INTO Members VALUES ($o, $p, $lo, $rk, $ck, $s)";
@@ -141,6 +158,24 @@ CREATE TABLE Proj(Type TEXT, TableName TEXT PRIMARY KEY, Cols TEXT, Rows INT) WI
         {
             foreach (string f in new[] { tmp, tmp + "-wal", tmp + "-shm" })
                 try { if (File.Exists(f)) File.Delete(f); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>Makes the file when it isn't there and holds it open until the hold is disposed, so that no other command
+    /// drops it to keep the working files under their limit (ScratchLimit); notes the time as its last use.</summary>
+    public IDisposable Hold()
+    {
+        for (int tries = 0; ; tries++)
+        {
+            EnsureCreated();
+            try
+            {
+                var hold = new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1);
+                try { File.SetLastAccessTimeUtc(Path, DateTime.UtcNow); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                return hold;
+            }
+            // (dropped this moment by another command: made again)
+            catch (IOException) when (tries < 200) { Thread.Sleep(tries < 5 ? 5 : 50); }
         }
     }
 

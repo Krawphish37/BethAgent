@@ -15,7 +15,7 @@
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol" Version="2.2.0" />
     <!-- npcflags reads Starfield.esm's NPCs straight through Mutagen, to hold the old Query's counts against -->
-    <PackageReference Include="Mutagen.Bethesda.Starfield" Version="0.55.0-fixes.31" />
+    <PackageReference Include="Mutagen.Bethesda.Starfield" Version="$(MutagenVersion)" />
     <!-- The message format shared with the BethAgent service -->
     <Compile Include="..\..\BethAgent.Host\Service\Protocol.cs" Link="Protocol.cs" />
     <!-- The memory settings' arithmetic (ServiceConfig.PcDefaults), tested with the numbers of other PCs (smallpc, olderfile) -->

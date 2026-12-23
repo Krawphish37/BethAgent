@@ -13,7 +13,8 @@
 //  - They are decompiled with Champollion once per copy of the compiled scripts, into a small kept folder outside
 //    the Data folder and outside the repo. The folder is named by a hash of the compiled scripts' content: the same
 //    scripts are never decompiled twice, and a changed script gets a new folder. Nothing is ever judged by a date.
-//    It holds script source only, no record data.
+//    It holds script source only, no record data. A run that decompiled nothing is never kept: the answer says why it
+//    failed, and its scripts are listed as not decompiled (GAPS S279).
 //  - Which record carries which script is read live, from the records' own script lists.
 //  - find looks for a text in every line; show prints one script.
 using System.Buffers.Binary;
@@ -79,6 +80,8 @@ public sealed class ScriptInfo
     /// <summary>Why a loose script without the plugin's name in its path is the plugin's: "attached by its records",
     /// "called from X", "used by X as its parent", "named as a type in X". Null for the others.</summary>
     public string? TakenBecause { get; set; }
+    /// <summary>The decompiler made no source of it: its lines aren't known. What is said of it comes from the compiled script.</summary>
+    public bool NotDecompiled { get; init; }
     internal string FullPath = "";
 
     /// <summary>"attached by 3 records", "attached to nothing", or "attached to nothing; extended by X; called from Y".</summary>
@@ -94,6 +97,7 @@ public sealed class ScriptInfo
         o["calledFrom"] = new JsonArray(CalledFrom.Select(x => (JsonNode)x).ToArray());
         o["typeIn"] = new JsonArray(TypeIn.Select(x => (JsonNode)x).ToArray());
         if (TakenBecause != null) o["takenBecause"] = TakenBecause;
+        if (NotDecompiled) o["notDecompiled"] = true;
         o["onRecords"] = new JsonArray(Carriers.Select(c => (JsonNode)new JsonObject { ["record"] = c.Record, ["formKey"] = c.FormKey, ["signature"] = c.Signature, ["where"] = c.Where }).ToArray());
         return o;
     }
@@ -128,6 +132,8 @@ public sealed class ScriptsAnswer : ReportAnswer
     /// <summary>list, find or show.</summary>
     public required string Mode { get; init; }
     public List<ScriptInfo> Scripts { get; } = new();
+    /// <summary>Those with source: the ones find and show look in.</summary>
+    public IEnumerable<ScriptInfo> WithSource => Scripts.Where(s => !s.NotDecompiled);
     public string? Find { get; init; }
     public List<ScriptLine> Lines { get; } = new();
     public long LinesLookedAt { get; set; }
@@ -259,7 +265,7 @@ public sealed class ScriptsAnswer : ReportAnswer
         json["mode"] = Mode;
         json["counts"] = new JsonObject
         {
-            ["scripts"] = Scripts.Count, ["lines"] = Scripts.Sum(s => (long)s.Lines), ["decompiledNow"] = Decompiled,
+            ["scripts"] = Scripts.Count, ["lines"] = Scripts.Sum(s => (long)s.Lines), ["decompiledNow"] = Decompiled, ["notDecompiled"] = Scripts.Count(s => s.NotDecompiled),
             ["scriptsOnRecords"] = Scripts.Count(s => s.Carriers.Count > 0), ["recordsWithScripts"] = RecordsWithScripts, ["scriptsFromElsewhere"] = CarriedFromElsewhere.Select(c => c.Script).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
             ["attachedToNothing"] = CarriersRead ? Scripts.Count(s => s.Carriers.Count == 0) : null, ["missing"] = Missing.Count(),
             ["usedLookedFor"] = UsedLookedFor, ["missingUsed"] = MissingUsed.Count,
@@ -302,7 +308,7 @@ public sealed class ScriptsAnswer : ReportAnswer
         {
             case "find":
                 body.RowNoun = "lines";
-                body.Head.Add($"Lines of the scripts of {who} that contain \"{Find}\": {N(Lines.Count)} in {Plural(Lines.Select(l => l.Plugin + "|" + l.Script).Distinct().Count(), "script")} ({Plural(Scripts.Count, "script")}, {N(LinesLookedAt)} lines looked at).");
+                body.Head.Add($"Lines of the scripts of {who} that contain \"{Find}\": {N(Lines.Count)} in {Plural(Lines.Select(l => l.Plugin + "|" + l.Script).Distinct().Count(), "script")} ({Plural(WithSource.Count(), "script")}, {N(LinesLookedAt)} lines looked at).");
                 if (Lines.Count > 0)
                 {
                     body.Head.Add(multi ? "| Plugin | Script | Line | Text |" : "| Script | Line | Text |");
@@ -320,7 +326,7 @@ public sealed class ScriptsAnswer : ReportAnswer
                 break;
             default:
                 body.RowNoun = "scripts";
-                body.Head.Add($"Scripts of {who}: {Plural(Scripts.Count, "script")}, {N(Scripts.Sum(s => (long)s.Lines))} lines" +
+                body.Head.Add($"Scripts of {who}: {Plural(Scripts.Count, "script")}, {N(Scripts.Sum(s => (long)s.Lines))} lines{(Scripts.Any(s => s.NotDecompiled) ? $" ({N(Scripts.Count(s => s.NotDecompiled))} NOT DECOMPILED: their lines aren't known)" : "")}" +
                     (Scripts.Count > 0 ? $", from {string.Join(", ", Scripts.GroupBy(s => s.From, StringComparer.OrdinalIgnoreCase).Select(g => $"{g.Key} ({N(g.Count())})"))}." : "."));
                 if (CarriersRead && Scripts.Count == 0)
                     body.Head.Add($"On records: {Plural(RecordsWithScripts, "record")} with scripts among {N(RecordsScanned)} looked at.");
@@ -353,7 +359,7 @@ public sealed class ScriptsAnswer : ReportAnswer
                         int show = o.Detail ? records.Count : Math.Min(records.Count, 3);
                         on = records.Count == 0 ? $" {Cell(s.AttachedText)} |" : $" {N(records.Count)}: {Cell(string.Join("; ", records.Take(show)))}{(records.Count > show ? $"; … {N(records.Count - show)} more" : "")} |";
                     }
-                    body.Rows.Add($"{(multi ? $"| {s.Plugin} " : "")}| {Cell(s.Name)} | {N(s.Lines)} | {Cell(s.From)} |{on}");
+                    body.Rows.Add($"{(multi ? $"| {s.Plugin} " : "")}| {Cell(s.Name)} | {(s.NotDecompiled ? "not decompiled" : N(s.Lines))} | {Cell(s.From)} |{on}");
                 }
                 if (MissingUsed.Count > 0)
                 {
@@ -513,11 +519,18 @@ public sealed class ScriptsReport
             {
                 if (_parsed != null || _error != null) return _parsed;
                 try { _parsed = PexFile.Read(Bytes ??= Read()); }
-                catch (InvalidDataException e) { _error = e.Message; }
+                catch (Exception e) when (ArchiveStore.ReadFault(e)) { _error = e.Message.Split('\n')[0].Trim(); }
                 return _parsed;
             }
         }
         public string? Error => Parsed == null ? _error : null;
+        /// <summary>Its bytes, or an error that names it and where it is.</summary>
+        public byte[] Load()
+        {
+            try { return Bytes ??= Read(); }
+            catch (Exception e) when (ArchiveStore.ReadFault(e))
+            { throw new ReportException($"{Name} couldn't be read ({(From == "loose" ? "the loose file in Data" : "from " + From)}): {e.Message.Split('\n')[0].Trim().TrimEnd('.')}", "check that file: it may be damaged, or another program holds it"); }
+        }
     }
 
     sealed class Collected
@@ -537,6 +550,10 @@ public sealed class ScriptsReport
         public List<(string Rel, string Why)> LooseOfMastersByCode = new();
         /// <summary>The scripts each of the plugin's scripts uses, and how (parent, calls, type).</summary>
         public Dictionary<string, List<(string Script, string How)>> Uses = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>An archive that is cut short and ends before some of its compiled scripts do: a line about each, and how
+        /// many scripts weren't read for it (GAPS S279).</summary>
+        public List<string> CutArchives = new();
+        public int NotWhole;
     }
 
     /// <summary>The script a compiled script's path holds: scripts\DarkStar\TGO\X.pex → DarkStar:TGO:X.</summary>
@@ -562,15 +579,18 @@ public sealed class ScriptsReport
             if (TexturesOnly(stamp.Path) || _s.Archives.Names(stamp.Path) is { Error: null, Scripts: 0 }) continue;
             var a = store.Open(stamp.Path);
             bool any = false;
+            int lost = 0;
             foreach (var f in a.Files)
             {
                 if (f.Extension != ".pex") continue;
                 any = true;
+                if (f.CutOff) { c.NotWhole++; lost++; continue; }
                 var file = f;
                 if (byPath.TryAdd(f.Path, new Pex { Name = f.Path, From = a.Name, Read = () => file.Bytes() })) c.Archived++;
             }
             // The quick stamp of each archive that holds scripts: its size, its date, and a hash of its first and last 64 KB
             if (any) c.StampParts.Add($"{a.Name}|{QuickStamp.Read(a.Path)}");
+            if (lost > 0) c.CutArchives.Add($"{a.Cut!.Note(a.Name)} {Plural(lost, "compiled script")} {(lost == 1 ? "is" : "are")} among them and {(lost == 1 ? "wasn't" : "weren't")} read.");
         }
         if (own.InData)
         {
@@ -617,7 +637,7 @@ public sealed class ScriptsReport
                 if (unusedNames != null)
                 {
                     if (unused.Count == 0) break;
-                    try { p.Bytes ??= p.Read(); } catch (Exception e) when (e is IOException or InvalidDataException) { continue; }
+                    try { p.Bytes ??= p.Read(); } catch (Exception e) when (ArchiveStore.ReadFault(e)) { continue; }
                     if (!PexFile.StringTableHolds(p.Bytes, unusedNames)) continue;
                 }
                 foreach (var o in p.Parsed?.Objects ?? new List<PexObject>())
@@ -665,11 +685,11 @@ public sealed class ScriptsReport
         Span<byte> len = stackalloc byte[8];
         foreach (var p in c.Pex)
         {
-            p.Bytes ??= p.Read();
+            var bytes = p.Load();
             h.Append(Encoding.UTF8.GetBytes(p.Name.ToLowerInvariant() + "\n"));
-            BitConverter.TryWriteBytes(len, (long)p.Bytes.Length);
+            BitConverter.TryWriteBytes(len, (long)bytes.Length);
             h.Append(len);
-            h.Append(p.Bytes);
+            h.Append(bytes);
         }
         Span<byte> key = stackalloc byte[16];
         h.GetCurrentHash(key);
@@ -682,8 +702,22 @@ public sealed class ScriptsReport
         public string Folder = "";
         public List<ScriptInfo> Scripts = new();
         public string? Problem;
+        /// <summary>Why the decompiler made nothing of these scripts. Nothing was kept, so the next call tries again.</summary>
+        public string? Failed;
         public int Decompiled;
         public Collected Collected = new();
+    }
+
+    /// <summary>A compiled script with no source: named by its path, so what the records attach is still told to be the plugin's.</summary>
+    static ScriptInfo WithoutSource(string pluginName, Pex p) =>
+        new() { Plugin = pluginName, Name = ScriptOfPath(p.Name), File = "", Pex = p.Name, From = p.From, NotDecompiled = true };
+
+    /// <summary>True for a kept result that holds no script at all: versions up to 1.1.0 kept a failed run, which then
+    /// answered "0 scripts" for good (GAPS S279).</summary>
+    static bool KeptFailure(string manifest)
+    {
+        try { return JsonNode.Parse(System.IO.File.ReadAllText(manifest))?["scripts"] is not JsonArray { Count: > 0 }; }
+        catch (JsonException) { return true; }
     }
 
     /// <summary>
@@ -719,7 +753,14 @@ public sealed class ScriptsReport
         result.Key = key;
         result.Folder = Path.Combine(kept, key);
         string manifest = Path.Combine(result.Folder, "manifest.json");
-        if (!System.IO.File.Exists(manifest)) { Decompile(c, kept, key, pluginName); result.Decompiled = c.Pex.Count; }
+        if (System.IO.File.Exists(manifest) && KeptFailure(manifest)) Directory.Delete(result.Folder, true);
+        bool now = !System.IO.File.Exists(manifest);
+        if (now && Decompile(c, kept, key, pluginName) is { } why)
+        {
+            result.Failed = why;
+            result.Scripts.AddRange(c.Pex.Select(p => WithoutSource(pluginName, p)).OrderBy(s => s.Name, StringComparer.Ordinal));
+            return result;
+        }
 
         JsonNode? m;
         try { m = JsonNode.Parse(System.IO.File.ReadAllText(manifest)); }
@@ -735,6 +776,15 @@ public sealed class ScriptsReport
                 Pex = o["compiled"]?.GetValue<string>() ?? "", From = o["from"]?.GetValue<string>() ?? "", FullPath = Path.Combine(result.Folder, "psc", file),
             });
         }
+        if (now) result.Decompiled = result.Scripts.Count;
+        if (result.Problem != null)
+        {
+            // The ones it made nothing of are listed too, as that
+            var made = result.Scripts.SelectMany(s => new[] { s.Pex, s.Name }).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var lost = c.Pex.Where(p => !made.Contains(p.Name) && !made.Contains(ScriptOfPath(p.Name))).Select(p => WithoutSource(pluginName, p)).ToList();
+            result.Scripts.AddRange(lost);
+            if (lost.Count > 0) result.Problem += $": not {string.Join(", ", lost.Take(5).Select(s => s.Name))}{(lost.Count > 5 ? $" and {lost.Count - 5} more" : "")}";
+        }
         result.Scripts.Sort((a, b) => StringComparer.Ordinal.Compare(a.Name, b.Name));
         return result;
     }
@@ -746,14 +796,47 @@ public sealed class ScriptsReport
         System.IO.File.Move(tmp, path, true);
     }
 
-    void Decompile(Collected c, string kept, string key, string pluginName)
+    /// <summary>True for a path Champollion can be given: it reads its command line in the PC's code page, where a letter of
+    /// another script is lost, and takes [, ] and the like for a pattern (measured by the last review: BethAgent in a folder
+    /// named "[é x]" or "ŁИ" decompiled nothing).</summary>
+    static bool PlainPath(string path) => path.All(ch => ch is >= ' ' and < (char)127 and not ('[' or ']' or '{' or '}' or '*' or '?'));
+
+    /// <summary>
+    /// The folders to decompile in, the first that works: the kept folder's own when its path is plain, else a folder of the
+    /// user's or the PC's temporary files whose path is, and last the kept folder with names relative to it. Each run's folder
+    /// is deleted when it ends.
+    /// </summary>
+    static IEnumerable<(string Folder, bool Relative)> WorkPlaces(string kept)
+    {
+        string own = Path.Combine(kept, "work");
+        if (PlainPath(own)) { yield return (own, false); yield break; }
+        foreach (var root in new[] { Path.GetTempPath(), Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData) })
+            if (root.Length > 0 && PlainPath(root)) yield return (Path.Combine(root, "BethAgent-scripts"), false);
+        yield return (own, true);
+    }
+
+    /// <summary>Decompiles the scripts and keeps their sources under <paramref name="key"/>. Null when it made at least one of
+    /// them; else why it made none, and nothing is kept.</summary>
+    string? Decompile(Collected c, string kept, string key, string pluginName)
     {
         string? champollion = _s.Champollion;
         if (champollion == null || !System.IO.File.Exists(champollion))
             throw new ReportException($"Champollion (the Papyrus decompiler) wasn't found, and the {Plural(c.Pex.Count, "compiled script")} of {pluginName} {(c.Pex.Count == 1 ? "hasn't" : "haven't")} been decompiled before",
                 "put Champollion.exe in tools\\champollion in the BethAgent home, or name it with the BETHAGENT_CHAMPOLLION variable or \"champollion\" in bethagent.json; it is at https://github.com/Orvid/Champollion/releases");
-        string work = Path.Combine(kept, "work", $"{Environment.ProcessId}-{DateTime.UtcNow.Ticks:x}");
-        string input = Path.Combine(work, "pex"), output = Path.Combine(work, "out", "psc");
+        string? why = null;
+        foreach (var (place, relative) in WorkPlaces(kept))
+        {
+            try { why = DecompileIn(place, relative, champollion, c, kept, key, pluginName); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { why = $"{e.Message.Split('\n')[0].Trim().TrimEnd('.')} (in {place})"; }
+            if (why == null) return null;
+        }
+        return why;
+    }
+
+    string? DecompileIn(string place, bool relative, string champollion, Collected c, string kept, string key, string pluginName)
+    {
+        string work = Path.Combine(place, $"{Environment.ProcessId}-{DateTime.UtcNow.Ticks:x}");
+        string input = Path.Combine(work, "pex"), made = Path.Combine(work, "out"), output = Path.Combine(made, "psc");
         try
         {
             var relOf = new Dictionary<string, Pex>(StringComparer.OrdinalIgnoreCase);
@@ -764,14 +847,16 @@ public sealed class ScriptsReport
                 string? dest = ArchiveReport.SafeTarget(input, rel);
                 if (dest == null) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                System.IO.File.WriteAllBytes(dest, p.Bytes ??= p.Read());
+                System.IO.File.WriteAllBytes(dest, p.Load());
                 relOf[Path.ChangeExtension(rel, null)] = p;
             }
+            Directory.CreateDirectory(input);
             Directory.CreateDirectory(output);
-            var psi = new ProcessStartInfo(champollion) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
-            psi.ArgumentList.Add(input);
+            var psi = new ProcessStartInfo(champollion) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, WorkingDirectory = work };
+            psi.ArgumentList.Add(relative ? "pex" : input);
             foreach (var a in DecompileOptions.Split(' ')) psi.ArgumentList.Add(a);
-            psi.ArgumentList.Add("-p"); psi.ArgumentList.Add(output);
+            psi.ArgumentList.Add("-p"); psi.ArgumentList.Add(relative ? Path.Combine("out", "psc") : output);
+            string ended;
             using (var proc = Process.Start(psi) ?? throw new ReportException($"Champollion couldn't be started: {champollion}"))
             {
                 proc.StandardInput.Close();
@@ -783,10 +868,14 @@ public sealed class ScriptsReport
                     throw new ReportException("Champollion took longer than 15 minutes", "ask again; if it happens again, decompile fewer scripts at a time");
                 }
                 so.Wait(); se.Wait();
+                // What it said last, for the answer when it made nothing
+                string? said = (so.Result + "\n" + se.Result).Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0);
+                ended = $"Champollion made no source of {(c.Pex.Count == 1 ? "it" : "any of them")} and ended with code {proc.ExitCode}" + (said == null ? "" : $", saying \"{(said.Length > 200 ? said[..200] + "…" : said)}\"");
             }
+            var sources = Directory.GetFiles(output, "*.psc", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
+            if (sources.Count == 0) return ended;
             var scripts = new JsonArray();
-            int made = 0;
-            foreach (var f in Directory.GetFiles(output, "*.psc", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+            foreach (var f in sources)
             {
                 string text = System.IO.File.ReadAllText(f);
                 var m = ScriptNameRx.Match(text);
@@ -797,29 +886,49 @@ public sealed class ScriptsReport
                     ["script"] = m.Success ? m.Groups[1].Value : Path.GetFileNameWithoutExtension(f), ["file"] = rel,
                     ["lines"] = text.Replace("\r\n", "\n").Split('\n').Length, ["compiled"] = pex?.Name ?? "", ["from"] = pex?.From ?? "",
                 });
-                made++;
             }
             var manifest = new JsonObject
             {
                 ["format"] = Format, ["key"] = key, ["madeFor"] = pluginName, ["made"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
                 ["champollion"] = champollion, ["options"] = DecompileOptions, ["compiledScripts"] = c.Pex.Count, ["scripts"] = scripts,
             };
-            if (made < c.Pex.Count) manifest["problem"] = $"Champollion decompiled {made} of {c.Pex.Count} scripts";
-            System.IO.File.WriteAllText(Path.Combine(work, "out", "manifest.json"), manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            if (sources.Count < c.Pex.Count) manifest["problem"] = $"Champollion decompiled {sources.Count} of {c.Pex.Count} scripts";
+            System.IO.File.WriteAllText(Path.Combine(made, "manifest.json"), manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
             string final = Path.Combine(kept, key);
             // Another process may have made the same folder meanwhile: the same content gives the same sources
             if (Directory.Exists(final) && !System.IO.File.Exists(Path.Combine(final, "manifest.json"))) Directory.Delete(final, true);
             if (!Directory.Exists(final))
             {
-                try { Directory.Move(Path.Combine(work, "out"), final); }
+                // Made elsewhere (perhaps on another drive): brought beside its place first, so it gets there whole
+                string beside = made;
+                if (place != Path.Combine(kept, "work"))
+                {
+                    beside = Path.Combine(kept, "work", Path.GetFileName(work));
+                    CopyFolder(made, beside);
+                }
+                try { Directory.Move(beside, final); }
                 catch (IOException) when (System.IO.File.Exists(Path.Combine(final, "manifest.json"))) { }
+                finally { if (beside != made) Remove(beside, Path.Combine(kept, "work")); }
             }
+            return null;
         }
-        finally
+        // (the folder for work in progress goes too, when no other process has work in it)
+        finally { Remove(work, place); }
+
+        static void Remove(string folder, string holder)
         {
-            try { Directory.Delete(work, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-            // The folder for work in progress goes too, when no other process has work in it
-            try { Directory.Delete(Path.Combine(kept, "work")); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { if (Directory.Exists(folder)) Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { if (Directory.Exists(holder)) Directory.Delete(holder); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+
+        static void CopyFolder(string source, string target)
+        {
+            foreach (var f in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+            {
+                string dest = Path.Combine(target, Path.GetRelativePath(source, f));
+                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                System.IO.File.Copy(f, dest, true);
+            }
         }
     }
 
@@ -869,7 +978,8 @@ public sealed class ScriptsReport
         bool count = only == null;
         var carriers = new List<ScriptCarrier>();
         var p = side.Plugin;
-        if (p.Segment == null || p.Problems.MissingMasters.Count > 0)
+        // (outside Starfield a missing master stops nothing: its name in the header numbers its records)
+        if (p.Segment == null || p.Problems.MissingMasters.Count > 0 && (BethAgent.Index.PluginHeader.SeparatedMasters || p.Problems.Unresolved > 0))
         {
             answer.Notes.Add($"{side.Shown}: its records couldn't be read for the scripts they carry ({(p.Problems.MissingMasters.Count > 0 ? "missing master: " + string.Join(", ", p.Problems.MissingMasters) : p.Problems.ReadError ?? "no header index")}).");
             return carriers;
@@ -1107,7 +1217,7 @@ public sealed class ScriptsReport
             // (the bytes are read first, one archive at a time), and only those scripts are read for their code
             var list = files.ToList();
             foreach (var (_, p) in list)
-                if (p.Bytes == null) try { p.Bytes = p.Read(); } catch (Exception e) when (e is IOException or InvalidDataException) { }
+                if (p.Bytes == null) try { p.Bytes = p.Read(); } catch (Exception e) when (ArchiveStore.ReadFault(e)) { }
             var name = new[] { Encoding.ASCII.GetBytes(function.ToLowerInvariant()) };
             var hits = new bool[list.Count];
             Parallel.For(0, list.Count, i => hits[i] = _read.ContainsKey(list[i].Pex) || (list[i].Pex.Bytes is { } b && PexFile.StringTableHolds(b, name)));
@@ -1214,10 +1324,11 @@ public sealed class ScriptsReport
 
     RecordView? ViewOf(Hit hit, Dictionary<string, RecordView?> views)
     {
-        string key = hit.Plugin.Name + "|" + hit.Ref.Entry;
+        string key = hit.Plugin.Name + "|" + hit.Ref.Entry + (hit.Won ? "|won" : "");
         if (views.TryGetValue(key, out var v)) return v;
-        // A partial form (a quest override that holds only some fields) is merged over the version before it, as the game does
-        try { v = _s.Compare.Effective(hit.Engine, hit.Ref); } catch (CompareException) { v = null; }
+        // A partial form (a quest override that holds only some fields) is merged over the version before it, as the game does: in the load
+        // order for the version that wins, among its own masters for one plugin's
+        try { v = hit.Won ? _s.Compare.AsGame(hit.Engine, hit.Ref) : _s.Compare.Effective(hit.Engine, hit.Ref); } catch (CompareException) { v = null; }
         return views[key] = v;
     }
 
@@ -1622,6 +1733,12 @@ public sealed class ScriptsReport
     }
 
     // ------------------------------------------------------------------ The report
+    /// <summary>What to do when the decompiler made no source.</summary>
+    const string NoSourceFix = "scripts <plugin> --calls reads the code that reaches records from the compiled scripts, with no decompiler; for the source, check that Champollion.exe runs (beth.cmd Service config shows which is used), then ask again";
+
+    static string WhyNot(IEnumerable<Sources> sources, ScriptInfo script) =>
+        sources.FirstOrDefault(s => s.Scripts.Contains(script)) is { } of ? of.Failed ?? of.Problem ?? "the decompiler made nothing of it" : "the decompiler made nothing of it";
+
     /// <summary>The scripts of one plugin, or of several (names separated by commas).</summary>
     public ScriptsAnswer Scripts(string plugins, ScriptsOptions? options = null)
     {
@@ -1664,7 +1781,10 @@ public sealed class ScriptsReport
                 ReportSession.AddSource(answer, side);
                 if (c.Pex.Count > 0)
                     answer.Sources.Add($"{Plural(c.Pex.Count, "compiled script")} of {side.Name} ({string.Join(", ", c.Pex.GroupBy(x => x.From, StringComparer.OrdinalIgnoreCase).Select(g => $"{g.Key} {N(g.Count())}"))})" +
-                        (mode == "calls" ? "" : $", content key {sources.Key[..8]}, " + (sources.Decompiled > 0 ? "decompiled now" : "sources kept from an earlier call")));
+                        (mode == "calls" ? "" : $", content key {sources.Key[..8]}, " + (sources.Failed != null ? "not decompiled" : sources.Decompiled > 0 ? "decompiled now" : "sources kept from an earlier call")));
+                foreach (var cut in c.CutArchives) answer.Notes.Add($"{side.Name}: {cut}");
+                if (sources.Failed != null)
+                    answer.Notes.Add($"{side.Name}: {(c.Pex.Count == 1 ? "its compiled script" : $"its {N(c.Pex.Count)} compiled scripts")} couldn't be decompiled: {sources.Failed}. {(mode == "list" ? "The scripts are named by their files, and what the records attach and what the code reaches is read from the compiled scripts, which needs no decompiler. " : "")}Nothing was kept, so the next call tries again.");
                 if (sources.Problem != null) answer.Notes.Add($"{side.Name}: {sources.Problem}.");
                 if (c.LooseOverArchived > 0) answer.Notes.Add($"{side.Name}: {Plural(c.LooseOverArchived, "script")} in its archives also {(c.LooseOverArchived == 1 ? "exists" : "exist")} as a loose file under Data\\Scripts. The game uses the loose file, so the loose file is the one {(mode == "calls" ? "read" : "decompiled")}.");
                 if (c.LooseByRecords.Count > 0)
@@ -1675,7 +1795,7 @@ public sealed class ScriptsReport
                     answer.Notes.Add($"{side.Name}: its records attach {Plural(c.LooseOfMasters.Count, "loose script")} that a master's archive holds too ({string.Join(", ", c.LooseOfMasters.Select(ScriptOfPath))}): the loose file stands in for the master's script, and it is listed with the scripts of the game and masters.");
                 if (c.LooseOfMastersByCode.Count > 0)
                     answer.Notes.Add($"{side.Name}: its scripts use {Plural(c.LooseOfMastersByCode.Count, "loose script")} that a master holds ({string.Join(", ", c.LooseOfMastersByCode.Select(x => $"{ScriptOfPath(x.Rel)} ({x.Why})"))}): the master's scripts, not taken as its own.");
-                if (c.Pex.Count == 0)
+                if (c.Pex.Count == 0 && c.NotWhole == 0)
                     answer.Notes.Add($"{side.Name} has no compiled scripts: none in {(own.Archives.Count == 0 ? "archives (it has none)" : string.Join(", ", own.Archives.Select(a => a.Name)))}, no loose file under Data\\Scripts with \"{Path.GetFileNameWithoutExtension(side.Name)}\" in its path, and no other loose script that its records attach.");
                 if (mode is "list" or "calls") code.Add((side, ReadCode(side, c, answer, parents, propertyDefaults, finder), finder));
             }
@@ -1695,14 +1815,21 @@ public sealed class ScriptsReport
                         throw new ReportException($"{string.Join(", ", answer.Plugins)} {(sides.Count == 1 ? "has" : "have")} no script named \"{want}\" among {(sides.Count == 1 ? "its" : "their")} {Plural(answer.Scripts.Count, "script")}",
                             near.Count > 0 ? $"did you mean {string.Join(", ", near)}" : "list the scripts first, and give a name as shown there");
                     }
-                    foreach (var s in hits) answer.Shown.Add((s, System.IO.File.ReadAllText(s.FullPath)));
+                    if (hits.All(s => s.NotDecompiled))
+                        throw new ReportException($"{hits[0].Name} couldn't be decompiled, so there is no source to show: {WhyNot(all.Select(x => x.Sources), hits[0])}", NoSourceFix);
+                    foreach (var s in hits.Where(s => !s.NotDecompiled)) answer.Shown.Add((s, System.IO.File.ReadAllText(s.FullPath)));
                     answer.Read.Add($"{Plural(hits.Count, "script source")}");
                     break;
                 }
                 case "find":
                 {
                     string text = options.Find!;
-                    foreach (var s in answer.Scripts)
+                    var without = answer.Scripts.Where(s => s.NotDecompiled).ToList();
+                    if (without.Count > 0 && without.Count == answer.Scripts.Count)
+                        throw new ReportException($"none of the {Plural(without.Count, "compiled script")} of {string.Join(", ", answer.Plugins)} could be decompiled, so there are no lines to look in: {WhyNot(all.Select(x => x.Sources), without[0])}", NoSourceFix);
+                    if (without.Count > 0)
+                        answer.Notes.Add($"{Plural(without.Count, "script")} couldn't be decompiled and {(without.Count == 1 ? "wasn't" : "weren't")} looked in: {string.Join(", ", without.Take(6).Select(s => s.Name))}{(without.Count > 6 ? ", …" : "")}.");
+                    foreach (var s in answer.WithSource)
                     {
                         var lines = System.IO.File.ReadAllText(s.FullPath).Replace("\r\n", "\n").Split('\n');
                         answer.LinesLookedAt += lines.Length;
@@ -1711,8 +1838,8 @@ public sealed class ScriptsReport
                     }
                     if (answer.Lines.Count == 0)
                         answer.EmptyReason = answer.Scripts.Count == 0 ? $"{string.Join(", ", answer.Plugins)}: no scripts to look in."
-                            : $"No line contains \"{text}\": {N(answer.LinesLookedAt)} lines of {Plural(answer.Scripts.Count, "script")} were looked at (letter case doesn't count; the text is taken as it is, with no wildcards).";
-                    answer.Read.Add($"{N(answer.LinesLookedAt)} lines of {Plural(answer.Scripts.Count, "script source")}");
+                            : $"No line contains \"{text}\": {N(answer.LinesLookedAt)} lines of {Plural(answer.WithSource.Count(), "script")} were looked at (letter case doesn't count; the text is taken as it is, with no wildcards).";
+                    answer.Read.Add($"{N(answer.LinesLookedAt)} lines of {Plural(answer.WithSource.Count(), "script source")}");
                     break;
                 }
                 case "calls":

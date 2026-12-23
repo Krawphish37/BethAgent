@@ -38,6 +38,8 @@ public sealed class ObjDef
     /// <summary>The XML's <c>selectorEnum</c> (C57 W3/W4): the enum whose member names the <see cref="SelectorValue"/>s of the
     /// object's kinds are (<c>AComponent.ComponentType</c>: a component's BFCB text). Null when the values are numbers.</summary>
     public string? SelectorEnum;
+    /// <summary>The XML's BaseRecordTypeOverrides: the signatures this object gives the fields it inherits ("BTXT=ATXT").</summary>
+    public string? BaseSigMap;
     /// <summary>The XML's <c>engineClass</c> (C57 W15): the engine's reflected class the object is laid out as
     /// (<c>BGSAtmosphere</c>). Null for most objects.</summary>
     public string? EngineClass;
@@ -170,6 +172,10 @@ public sealed class FieldDef
     /// reader meets it: a -1 in a field one or two bytes wide is stored as 255 or 65535. Mutagen holds such a field as
     /// null (a book that teaches no skill). Null when the XML gives none.</summary>
     public int? NoneValue;
+    /// <summary>On a field or a parsing step in a data block that Mutagen reads by hand: the bytes its hand-written reader
+    /// reads in place, where the decompiled reader proves it (HandFills.ProvenSizes: a race's Flags and Flags2, 4 bytes
+    /// each). A byte walk passes over them to the fields after; their value stays Mutagen's code's. Null when unproven.</summary>
+    public int? CustomSize;
     /// <summary>On a float (or a percent): the XML's <c>integerType</c>, <c>multiplier</c> and <c>divisor</c>, as written.
     /// The field is stored as a whole number of that type (UInt, UShort, Byte, ByteHundred), which Mutagen's
     /// FloatBinaryTranslation turns into the value (stored × multiplier ÷ divisor: a dialogue response's ResetHours, a
@@ -406,6 +412,17 @@ public sealed class SchemaModel
         return l;
     }
 
+    /// <summary>The signature map of a field an object inherits from the base <paramref name="level"/> steps up: the
+    /// BaseRecordTypeOverrides of the objects below that base (nearest first), then <paramref name="outer"/>.</summary>
+    public string? InheritedMap(string obj, int level, string? outer)
+    {
+        if (level == 0) return outer;
+        var maps = Ancestry(obj).Take(level).Select(o => o.BaseSigMap).Where(m => m != null).ToList();
+        if (maps.Count == 0) return outer;
+        if (outer != null) maps.Add(outer);
+        return string.Join(",", maps);
+    }
+
     public static string? MapSig(string? map, string? sig)
     {
         if (map == null || sig == null) return sig;
@@ -421,7 +438,7 @@ public sealed class SchemaModel
         foreach (var (f, level) in AllFields(n.Object))
         {
             var owner = Objects[f.Object];
-            string? map = f.SigMap ?? n.Map;
+            string? map = f.SigMap ?? InheritedMap(n.Object, level, n.Map);
             string? raw = f.Subrecord ?? (f.RefObject != null && Objects.TryGetValue(f.RefObject, out var ro) ? ro.Sig : null) ?? (owner.Struct ? n.Ctx : null);
             int? abs = f.Offset == null ? null : f.OffsetRel ? n.Base + f.Offset : f.Offset;
             yield return new FieldRow
@@ -506,7 +523,7 @@ public sealed class SchemaModel
     static readonly Dictionary<string, string[]> Components = new(StringComparer.Ordinal)
     {
         ["P2Float"] = new[] { "X", "Y" }, ["P2Int16"] = new[] { "X", "Y" }, ["P2Int32"] = new[] { "X", "Y" },
-        ["P3Float"] = new[] { "X", "Y", "Z" }, ["P3Int16"] = new[] { "X", "Y", "Z" }, ["P3Int32"] = new[] { "X", "Y", "Z" },
+        ["P3Float"] = new[] { "X", "Y", "Z" }, ["P3Int16"] = new[] { "X", "Y", "Z" }, ["P3UInt16"] = new[] { "X", "Y", "Z" }, ["P3Int32"] = new[] { "X", "Y", "Z" },
         ["Color"] = new[] { "R", "G", "B", "A" },
         ["AssetLink"] = new[] { "GivenPath", "DataRelativePath" },
         ["FormLinkOrIndex"] = new[] { "Link", "Index" },

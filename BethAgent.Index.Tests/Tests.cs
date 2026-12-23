@@ -768,11 +768,24 @@ static class Tests
             catch (InvalidOperationException) { refused++; }
         }
         Check(refused == 3, $"{3 - refused} scratch folder(s) inside a plugin folder were accepted");
+        // A plugin named by its path: its own folder is refused, one below it isn't (GAPS S284), and a folder with a game's main plugin is
+        string named = Path.Combine(folder, p.Name), below = Path.Combine(ctx.Work, "guard-named", "BethAgent", "scratch");
+        bool Taken(string scratch, params string[] files)
+        {
+            using var index = new HeaderIndex(PluginSource.FromFiles(files), new IndexOptions { ScratchFolder = scratch, VersionText = Ctx.Version, PluginsTxt = "" });
+            try { index.Refresh(); return index.Plugins.Count == files.Length; }
+            catch (InvalidOperationException) { return false; }
+        }
+        Check(!Taken(folder, named), "the folder of a plugin named by its path was accepted");
+        Directory.CreateDirectory(below); string loose = Path.Combine(ctx.Work, "guard-named", p.Name); File.Copy(named, loose, true);
+        Check(Taken(below, loose), "a scratch folder below a folder that merely holds a named plugin was refused");
+        File.Copy(named, Path.Combine(ctx.Work, "guard-named", "Skyrim.esm"), true);
+        Check(!Taken(below, loose), "a scratch folder below a folder with a game's main plugin was accepted");
         var left = Directory.EnumerateFileSystemEntries(folder).Select(Path.GetFileName).ToList();
         Check(left.Count == 1 && left[0] == p.Name, $"the plugin folder now holds: {string.Join(", ", left)}");
         // And the real Data folder: the index of all of it wrote nothing there
         int strays = Directory.EnumerateFiles(ctx.Data).Count(f => f.EndsWith(".seg", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(f).Equals("stamps.tsv", StringComparison.OrdinalIgnoreCase));
         Check(strays == 0, $"{strays} index file(s) are in the Data folder");
-        return $"a scratch folder that is the plugin folder, or inside it, is refused (3 of 3) before anything is written; the folder still holds only {p.Name}; no index file is in the Data folder";
+        return $"a scratch folder that is the plugin folder, or inside it, is refused (3 of 3) before anything is written; one below a folder that merely holds a plugin named by its path is taken; the folder still holds only {p.Name}; no index file is in the Data folder";
     }
 }

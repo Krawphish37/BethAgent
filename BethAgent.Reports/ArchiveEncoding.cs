@@ -365,7 +365,7 @@ public static partial class ArchiveGrep
             f.Encoding = f.ControlAt != null ? TextEncoding.Binary : mode == 1 ? TextEncoding.Utf16LE : mode == 2 ? TextEncoding.Utf16BE : Decide(f.OutsideAscii, f.NotUtf8, f.Utf8Mark);
             return f;
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or NotImplementedException or ArgumentException or OverflowException or ObjectDisposedException)
+        catch (Exception e) when (ArchiveStore.ReadFault(e))
         {
             lock (errors) errors.Add($"{it.Path} ({where}): {e.Message.Split('\n')[0].TrimEnd('.')}");
             return null;

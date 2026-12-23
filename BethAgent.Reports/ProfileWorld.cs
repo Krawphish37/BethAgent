@@ -59,8 +59,8 @@ public sealed partial class ProfileReport
     /// through Mutagen (see the file's head).</summary>
     void RunWorld(ProfilePlan plan, ProfileAnswer answer, List<FieldStats> fields, List<ByteField> route, Walker walker, ReadScope scope, IWorldLinkIndex world)
     {
-        var index = session.Index;
-        var engine = session.Engine;
+        var index = plan.Set.Index;
+        var engine = plan.Set.Engine;
         var seeds = plan.Targets.Select(t => Walker.Seed(t.Name)).ToArray();
         var picks = fields.Select(_ => new List<(ulong Mark, int Plugin, int Entry)>()).ToArray();
         var read = new List<IndexedPlugin>();
@@ -141,10 +141,11 @@ public sealed partial class ProfileReport
         foreach (var g in picks.SelectMany(x => x).Select(x => (x.Plugin, x.Entry)).Distinct().GroupBy(x => x.Plugin))
         {
             var p = index.Plugins[g.Key];
+            if (NoMaster(answer, plan, p, "is counted, and none of its records is a sample")) continue;
             scope.Touch(engine, p.Name);
             var arr = g.Select(x => x.Entry).ToArray();
             Array.Sort(arr.Select(e => p.Segment![e].Offset).ToArray(), arr);
-            var res = walker.Batch(engine, index, new PluginCtx(p, plan.Set.WinnersOnly), arr, 0, arr.Length);
+            var res = walker.Batch(engine, index, new PluginCtx(p, plan.Set), arr, 0, arr.Length);
             sampled += arr.Length;
             foreach (var (i, acc) in res.Fields)
             {
@@ -154,7 +155,7 @@ public sealed partial class ProfileReport
             foreach (var (why, n) in res.Skipped) answer.Skipped[why] = answer.Skipped.GetValueOrDefault(why) + n;
         }
         answer.Sources.Add(world.Source(read));
-        answer.ReadFromBytes = $"the field's links from {world.Source(read)} (GAPS S99); {ReportAnswer.Plural(sampled, "sample record")} read through Mutagen for the values beside the field";
+        answer.ReadFromBytes = $"the field's links from {world.Source(read)}; {ReportAnswer.Plural(sampled, "sample record")} read through Mutagen for the values beside the field";
         answer.Notes.Add("The census came from the world link index, which keeps every link that isn't null: the values counted are those links (a null link isn't kept, so none is counted, and the records counted are those with a link).");
     }
 }

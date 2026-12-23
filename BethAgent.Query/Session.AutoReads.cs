@@ -55,6 +55,9 @@ public sealed partial class QueryEngine
         string? _autoReadNote, _autoReadRefused;
         /// <summary>The statement narrows Records, Links or Conditions to some types or records.</summary>
         bool _narrowed;
+        /// <summary>The types Records, Links and Conditions need read whole for this statement; null when that wasn't worked out (a stored
+        /// query says what it reads): then any type may be. A typed view of such a type isn't read by its named columns or by key.</summary>
+        HashSet<string>? _needWhole;
         /// <summary>J33: plugins with no world link file whose world types a Links WHERE ToKey = '…' would have to read whole,
         /// and those types: what the world link index would answer instead (offered as the third answer).</summary>
         readonly HashSet<IndexedPlugin> _worldHelpPlugins = new();
@@ -67,32 +70,67 @@ public sealed partial class QueryEngine
 
         /// <summary>
         /// Each text literal the statement compares a column with: <c>Col = 'x'</c>, <c>'x' = Col</c>,
-        /// <c>Col IN ('x', 'y')</c> (not NOT IN), with the column's name (its last part when qualified).
+        /// <c>Col IN ('x', 'y')</c> (not NOT IN), with the column's name and what qualifies it ("" when nothing does).
         /// </summary>
-        static List<(string Column, string Value)> Comparisons(List<Tok> toks)
+        static List<(string Table, string Column, string Value)> Comparisons(List<Tok> toks)
         {
-            var found = new List<(string, string)>();
+            var found = new List<(string, string, string)>();
+            string Of(int at) => at >= 2 && toks[at - 1].IsPunct(".") && toks[at - 2].IsName ? toks[at - 2].Text : "";
             for (int i = 0; i < toks.Count; i++)
             {
                 if (toks[i].Kind != TokKind.String) continue;
-                string? col = null;
+                string? col = null; string table = "";
                 int j = i - 1;
                 if (j >= 0 && (toks[j].IsPunct("=") || toks[j].IsPunct("==")))
                 {
-                    if (j - 1 >= 0 && toks[j - 1].IsName) col = toks[j - 1].Text;
+                    if (j - 1 >= 0 && toks[j - 1].IsName) { col = toks[j - 1].Text; table = Of(j - 1); }
                 }
                 else
                 {
                     while (j >= 0 && (toks[j].Kind == TokKind.String || toks[j].IsPunct(","))) j--;
                     if (j >= 1 && toks[j].IsPunct("(") && toks[j - 1].Is("IN") && !(j >= 2 && toks[j - 2].Is("NOT")) && j >= 2 && toks[j - 2].IsName)
-                        col = toks[j - 2].Text;
+                    { col = toks[j - 2].Text; table = Of(j - 2); }
                 }
                 // 'x' = Col, 'x' = t.Col
                 if (col == null && i + 2 < toks.Count && (toks[i + 1].IsPunct("=") || toks[i + 1].IsPunct("==")) && toks[i + 2].IsName)
-                    col = i + 4 < toks.Count && toks[i + 3].IsPunct(".") && toks[i + 4].IsName ? toks[i + 4].Text : toks[i + 2].Text;
-                if (col != null) found.Add((col, toks[i].Text));
+                    (table, col) = i + 4 < toks.Count && toks[i + 3].IsPunct(".") && toks[i + 4].IsName ? (toks[i + 2].Text, toks[i + 4].Text) : ("", toks[i + 2].Text);
+                if (col != null) found.Add((table, col, toks[i].Text));
             }
             return found;
+        }
+
+        /// <summary>
+        /// The places Records, Links and Conditions stand in a statement, and what narrows each. A comparison narrows only the
+        /// table it is on: "f.Sig = 'KYWD'" on a joined Forms was taken as one on Links, which then read the keywords alone and
+        /// had none of the links to them (GAPS S278).
+        /// </summary>
+        sealed class Narrowing
+        {
+            public required List<(string Table, string Alias)> All { get; init; }
+            /// <summary>The places of the three among <see cref="All"/>.</summary>
+            public required List<int> Here { get; init; }
+            public required Func<string, string, bool> Has { get; init; }
+
+            /// <summary>The places of the three a comparison of this column is on; empty when it is on another table.</summary>
+            public List<int> On(string table, string column)
+            {
+                if (table.Length > 0)
+                    return Here.Where(i => (All[i].Alias.Length > 0 ? All[i].Alias : All[i].Table).Equals(table, StringComparison.OrdinalIgnoreCase)).ToList();
+                // Unqualified: SQLite takes the one table there that has the column; another one of the statement that has it
+                // too (a subquery's) may be the one meant
+                if (Enumerable.Range(0, All.Count).Any(i => !Here.Contains(i) && Has(All[i].Table, column))) return new List<int>();
+                return Here.Where(i => Has(All[i].Table, column)).ToList();
+            }
+        }
+
+        Narrowing NarrowingOf(List<Tok> toks)
+        {
+            var all = SqlText.TableAliases(toks);
+            return new Narrowing
+            {
+                All = all, Here = Enumerable.Range(0, all.Count).Where(i => all[i].Table.ToLowerInvariant() is "records" or "links" or "conditions").ToList(),
+                Has = (table, column) => Special.Columns(table, true)?.Contains(column, StringComparer.OrdinalIgnoreCase) ?? _e.Views.Find(table)?.ByName.ContainsKey(column) ?? false,
+            };
         }
 
         /// <summary>The signature a text names as a record type: a signature (WEAP), a record type (Weapon) or a union view (ObjectModification).</summary>
@@ -124,7 +162,9 @@ public sealed partial class QueryEngine
             bool links = probed.Special.Contains("Links"), records = probed.Special.Contains("Records"), conds = probed.Special.Contains("Conditions");
             _narrowed = false;
             _anyOr = toks.Any(t => t.Is("OR"));
+            _needWhole = !links && !records && !conds ? new HashSet<string>(StringComparer.Ordinal) : null;
             if (!links && !records && !conds || _req.NoAutoReads) return null;
+            var needed = _needWhole = new HashSet<string>(StringComparer.Ordinal);
             var tables = new List<string>();
             if (records) tables.Add("Records");
             if (links) tables.Add("Links");
@@ -147,15 +187,13 @@ public sealed partial class QueryEngine
             // J33: for each world type, the plugins whose world link index covers it: a statement that names it with a
             // ToKey (and no OR) gets its records that link to the key from the index, not by reading the type whole
             var worldCovered = new Dictionary<string, HashSet<IndexedPlugin>>(StringComparer.Ordinal);
-            // Links joined to a view by what the links point at (JOIN Keyword k ON k.FormKey = l.ToKey): the links of
-            // the types read so far would give a short answer, or none (GAPS S208)
-            bool linksByTarget = links && probed.Views.Count > 0 && probed.SpecialColumns.TryGetValue("Links", out var linkColumns) && linkColumns.Contains("ToKey");
             // The types whose records link to one record: from the link index of each plugin, the schema for what the
             // index doesn't cover, the world link index or a byte search for world data (the ToKey = '…' rule)
             void LinkTarget(string value)
             {
-                if (_functions.Signature(value) is not { } targetSig) { Note($"No plugin in Data holds {value}, so no type is read for it."); return; }
-                var schemaSigs = _e.CanLinkTo(targetSig);
+                // (a link may point at a record that nothing holds: any type may have it)
+                if (_functions.Signature(value) is not { } targetSig) Note($"No plugin in Data holds {value}: a link to it points at nothing. Such links are searched in every type.");
+                var schemaSigs = _functions.Signature(value) is { } known ? _e.CanLinkTo(known) : inScope.Keys.ToHashSet(StringComparer.Ordinal);
                 bool fromIndex = false, fromSchema = false;
                 foreach (var p in _members)
                 {
@@ -184,18 +222,22 @@ public sealed partial class QueryEngine
                     why.Add(!fromSchema ? $"the types whose records link to {value}, from the link index"
                         : $"the types whose records link to {value} (link index), and those the index doesn't cover that can (schema)");
             }
-            bool narrowed = false;
-            foreach (var (col, value) in Comparisons(toks).Distinct())
+            var places = NarrowingOf(toks);
+            // What each of the three is held to, by its own SELECT (Session.Narrow.cs)
+            var shape = new Shape(this, toks);
+            var three = shape.Three().ToList();
+            foreach (var (table_, col, value) in Comparisons(toks).Distinct())
             {
+                var on = places.On(table_, col);
                 if (TypeColumns.Any(c => c.Equals(col, StringComparison.OrdinalIgnoreCase)))
                 {
-                    narrowed = true;
+                    if (on.Count == 0) continue;
                     if (SigOfType(value) is { } sig) { named.Add(sig); wanted.Add(sig); why.Add("the types it names"); }
                     else unknownTypes.Add(value);
                 }
                 else if (RecordColumns.Any(c => c.Equals(col, StringComparison.OrdinalIgnoreCase)) || col.Equals("EditorID", StringComparison.OrdinalIgnoreCase))
                 {
-                    narrowed = true;
+                    if (on.Count == 0) continue;
                     var refs = new List<RecordRef>();
                     if (col.Equals("EditorID", StringComparison.OrdinalIgnoreCase)) refs.AddRange(Index.FindEditorId(value));
                     else if (HeaderIndex.TryParseFormKey(value, out _, out _) && Index.Versions(value) is { } v) refs.AddRange(v.Holders);
@@ -203,18 +245,23 @@ public sealed partial class QueryEngine
                     foreach (var r in refs)
                         if (_members.Contains(Index.Plugins[r.Plugin])) wanted.Add(Index.Describe(r).Signature);
                     if (wanted.Count > before) why.Add($"the type of {value}");
-                    if (linksByTarget)
-                        foreach (string key in refs.Select(r => Index.Describe(r).FormKey).Distinct(StringComparer.OrdinalIgnoreCase).Take(64)) LinkTarget(key);
                 }
-                else if (col.Equals("ToKey", StringComparison.OrdinalIgnoreCase) && links && probed.Views.Count == 0)
+                else if (col.Equals("ToKey", StringComparison.OrdinalIgnoreCase) && links && on.Count > 0)
                 {
-                    narrowed = true;
                     // ToKey holds the ID the game reads: an ID asked with digits above a light plugin's size matches no row (S219)
                     if (Index.SeenKeyOrSame(value) is var seenKey && !seenKey.Equals(value, StringComparison.OrdinalIgnoreCase))
                         Note($"Links WHERE ToKey = '{value}' matches no row: Links.ToKey holds the ID the game reads, and it reads {value} as {seenKey} (a light or Medium plugin's IDs are cut to its size). Ask for ToKey = '{seenKey}'.");
-                    LinkTarget(value);
                 }
             }
+            var whole = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var held in three.Select(x => x.Held).OfType<Held>())
+            {
+                if (!held.Types.All(wanted.Contains)) why.Add("the types it joins by their records");
+                named.UnionWith(held.Named); wanted.UnionWith(held.Types); whole.UnionWith(held.Whole);
+            }
+            foreach (string key in three.SelectMany(x => x.Held?.Targets ?? Enumerable.Empty<string>()).Distinct(StringComparer.OrdinalIgnoreCase)) LinkTarget(key);
+            // (a table that couldn't be placed, a join in brackets, a name built another way: any type may be needed)
+            bool narrowed = shape.Judged && three.All(x => x.Held != null);
             _narrowed = narrowed;
             if (WorldOffer() is { } offer) _answer.IndexWouldHelp = offer;
             foreach (var (p, key, schemaSigs) in byBytes) SearchBytes(p, key, schemaSigs, named, tooBig, tooBigSigs);
@@ -223,8 +270,9 @@ public sealed partial class QueryEngine
             foreach (string u in unknownTypes.Distinct(StringComparer.OrdinalIgnoreCase))
                 Note($"'{u}' isn't a record type, so nothing is read for it.{BethAgent.SchemaGen.NearNames.DidYouMean(_e.Views.RootNames.Where(r => r.Contains(u, StringComparison.OrdinalIgnoreCase) || u.Contains(r, StringComparison.OrdinalIgnoreCase)).Take(4).ToList())}");
 
-            // Joined by ToKey with no record named: any type may hold such a link, so every type is read, as for Links alone
-            if (!narrowed && (probed.Views.Count == 0 || linksByTarget))
+            // One of the three with nothing that narrows it (a link's target joined, a record a list's entry names): any type may
+            // hold such a row, so every type is read
+            if (!narrowed)
             {
                 bool anyRead = _files.Any(f => _done[f].Keys.Any(k => k != FormsDone && candidate(k)));
                 var unread = inScope.Keys.Where(s => candidate(s) && _e._schema.TypesOf(s).Count > 0 && _files.Any(f => !_done[f].ContainsKey(s))).ToList();
@@ -258,11 +306,12 @@ public sealed partial class QueryEngine
                 if (_files.All(f => _done[f].ContainsKey(sig))) { if (!narrowed) continue; _usedLabels.Add(_e.LabelOf(sig)); continue; }
                 // A world type named with a ToKey, covered by the world link index of every plugin of the scope that holds it:
                 // its records that link to the key are read alone (FromWorldIndex), not the whole type (J33)
-                if (named.Contains(sig) && !_anyOr && worldCovered.TryGetValue(sig, out var covering)
+                if (named.Contains(sig) && narrowed && !whole.Contains(sig) && worldCovered.TryGetValue(sig, out var covering)
                     && _members.Where(m => m.Segment != null && m.Segment.Signatures.Any(x => x.Signature == sig)).All(covering.Contains)) continue;
                 var est = Estimate.None; long count = 0;
                 foreach (var f in _files) foreach (var l in Loads(f, sig)) { est += CostModel.Full(l.Load); count += l.Load.Count; }
                 if (!named.Contains(sig) && (Heavy(est) || count > _e._options.HeavyRecords)) { tooBig.Add($"{_e.LabelOf(sig)} ({count:N0} records)"); tooBigSigs.Add(sig); continue; }
+                needed.Add(sig);
                 if (_e.Views.Find(_e.LabelOf(sig)) is { IsList: false } view && !probed.Views.ContainsKey(view)) views.Add(view);
             }
             if (tooBig.Count > 0) NoteTooBig(tooBig, tooBigSigs, table, links);
@@ -329,6 +378,7 @@ public sealed partial class QueryEngine
             if (!_bytesFound.TryGetValue(key, out var found)) _bytesFound[key] = found = new BytesFound();
             found.Plugins++; found.Records += r.Records; found.Bytes += r.Bytes; found.Ms += r.Ms; found.Hits += r.Hits.Count; found.NotInflated += r.NotInflated.Count;
             foreach (int e in r.Hits) found.Types.Add(_e.LabelOf(seg.SignatureOf(seg[e])));
+            AddPartialWinners(file, refs);
             if (refs.Count > 0) _keyedJobs.Add((file, refs, true, "", $"found by a byte search of {p.Name}"));
         }
 
@@ -349,10 +399,22 @@ public sealed partial class QueryEngine
                 var refs = entries.Where(e => !_done[file].ContainsKey(seg.SignatureOf(seg[e]))).Select(e => new RecordRef(p.Id, e)).ToList();
                 foreach (var r in refs) s.Types.Add(_e.LabelOf(seg.SignatureOf(seg[r.Entry])));
                 said[key] = (s.Plugins + 1, s.Records + refs.Count, s.Types);
+                AddPartialWinners(file, refs);
                 if (refs.Count > 0) _keyedJobs.Add((file, refs, true, "", $"from the world link index of {p.Name}"));
             }
             foreach (var (key, s) in said)
                 Note($"Links WHERE ToKey = '{key}': the world records that link to it (cells, placed objects, navmeshes, terrain) came from the world link index of {(s.Plugins == 1 ? "1 plugin" : $"{s.Plugins:N0} plugins")}: {s.Records:N0} record(s){(s.Types.Count > 0 ? $" ({string.Join(", ", s.Types.Take(8))}{(s.Types.Count > 8 ? ", …" : "")})" : "")}, read alone.");
+        }
+
+        /// <summary>A record read alone because it links to the key may have a winner that is a partial form: the game has the link through
+        /// that one, which holds nothing of it itself, so it is read too (GAPS S286).</summary>
+        void AddPartialWinners(ScratchFile file, List<RecordRef> refs)
+        {
+            if (!_winners || !Overlaid(file, null)) return;
+            var have = new HashSet<RecordRef>(refs);
+            foreach (var r in refs.ToList())
+                if (Index.Describe(r) is { Unresolved: false } info && _e._records.CanBePartial(info.Signature) && Index.Versions(info.FormKey) is { Winner: >= 0 } v
+                    && v.Holders[v.Winner] is var top && _e._records.PartialWinner(top) is { Why: null } && have.Add(top)) refs.Add(top);
         }
 
         void NoteByBytes()

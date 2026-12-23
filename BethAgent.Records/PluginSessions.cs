@@ -125,10 +125,11 @@ public sealed class PluginSession : IDisposable
     /// <summary>The language Mutagen reads the plugin's translated texts in (StringsReadParameters.TargetLanguage): what
     /// its TranslatedString gives as <c>String</c>.</summary>
     public Language TargetLanguage { get; }
-    /// <summary>The strings lookup every read of this plugin uses (the overlay's, the record reader's, <see cref="StringsFor"/>):
+    /// <summary>The strings lookup every read of this plugin's records uses (the record reader's, <see cref="StringsFor"/>; the overlay
+    /// makes one of its own, so a localized plugin's records aren't read through it: RecordEngine.Load):
     /// for a translated text read from the record's bytes, the same tables and texts as Mutagen's (RawColumns.cs, GAPS
     /// S152). Null when the plugin isn't localized.</summary>
-    public IStringsFolderLookup? StringsLookup => _strings;
+    public PluginStrings? StringsLookup => _strings;
     /// <summary>The strings tables of a plugin that isn't localized and ships them all the same, asked by the ID in
     /// the Creation Kit's tag before each of its texts (GAPS S190, TagTexts.cs). Null when it has none, or is
     /// localized. Made at the first ask: it looks through Data's archives.</summary>
@@ -142,7 +143,7 @@ public sealed class PluginSession : IDisposable
     readonly Lazy<MajorRecordReader> _records;
     /// <summary>The strings lookup <see cref="StringsFor"/> asks, made as every reading makes it. Null when the plugin
     /// isn't localized.</summary>
-    readonly IStringsFolderLookup? _strings;
+    readonly PluginStrings? _strings;
     readonly Dictionary<string, IGroupGetter?> _groups = new(StringComparer.Ordinal);
     // More handles on the same file, one for each thread that reads at the same moment: see ReadAt
     readonly ConcurrentBag<SafeFileHandle> _idleHandles = new();
@@ -176,7 +177,9 @@ public sealed class PluginSession : IDisposable
             // A plugin Mutagen refuses (C204, one FormKey held twice) is opened all the same, with Mutagen's read for
             // diagnostic tools: of each pair, the later record is in the groups. The tools that answer for the load
             // order leave such a plugin out (IndexedPlugin.LeftOut); record and check read it, and say so.
-            DuplicateFormKeys = Refused != null ? DuplicateFormKeyOption.KeepLater : DuplicateFormKeyOption.Refuse,
+            // In the games with one list of masters such a plugin isn't left out: every tool reads its records one by one,
+            // both of the pair, and the notes and check name it (GAPS S279)
+            DuplicateFormKeys = Refused != null || !BethAgent.Index.PluginHeader.SeparatedMasters ? DuplicateFormKeyOption.KeepLater : DuplicateFormKeyOption.Refuse,
         };
         var modPath = new ModPath(ModKey, Path);
         _mod = new Lazy<IGameModDisposableGetter>(() =>
@@ -193,7 +196,7 @@ public sealed class PluginSession : IDisposable
         _records = new Lazy<MajorRecordReader>(() => MajorRecordReader.FromPath(modPath, GameInfo.Release, read, _strings),
             LazyThreadSafetyMode.ExecutionAndPublication);
         if (Localized)
-            _strings = StringsFolderLookupOverlay.TypicalFactory(StringFiles.ReleaseOf(System.IO.Path.GetDirectoryName(Path)), ModKey, System.IO.Path.GetDirectoryName(Path)!, read.StringsParam);
+            _strings = new PluginStrings(Path, Name, read.StringsParam);
         else
             _tagTexts = new Lazy<TagTexts?>(() => BethAgent.Records.TagTexts.For(ModKey, System.IO.Path.GetDirectoryName(Path)!, read.StringsParam!), LazyThreadSafetyMode.ExecutionAndPublication);
         OpenSeconds = clock.Elapsed.TotalSeconds;
@@ -340,13 +343,14 @@ public sealed class PluginSession : IDisposable
     /// which list, which order, the group's own values, without reading the children. <paramref name="stubs"/>: how
     /// many children it laid out so.
     /// </summary>
-    public object ReadDirect(string typeName, long offset, bool withChildStubs, out int stubs)
+    /// <param name="typeName">The Mutagen type it must be; null: any (a signature several types share: the caller looks).</param>
+    public object ReadDirect(string? typeName, long offset, bool withChildStubs, out int stubs)
     {
         Span<byte> head = stackalloc byte[4];
         ReadAt(offset, head);
         if (BinaryPrimitives.ReadUInt32LittleEndian(head) == Grup)
             throw new RecordException($"The file has a group, not a record, at 0x{offset:X} of {Name}. The plugin may have changed: run the command again.");
-        string what = $"the {typeName} at 0x{offset:X} of {Name}";
+        string what = $"the {typeName ?? "record"} at 0x{offset:X} of {Name}";
         var record = Read(typeName, new RecordType(BinaryPrimitives.ReadInt32LittleEndian(head)), what,
             () => _records.Value.ReadAt(offset, withChildStubs ? ChildRecordRead.Headers : ChildRecordRead.None));
         stubs = withChildStubs && record is IMajorRecordGetterEnumerable holder ? holder.EnumerateMajorRecords().Count() : 0;
@@ -392,9 +396,9 @@ public sealed class PluginSession : IDisposable
     /// <summary>A record read by Mutagen's <see cref="MajorRecordReader"/>, which picks the class from the record's
     /// signature as the full import does (an OMOD's or a GMST's from its content). The record read must be a
     /// <paramref name="typeName"/>.</summary>
-    object Read(string typeName, RecordType signature, string what, Func<IMajorRecord> read)
+    object Read(string? typeName, RecordType signature, string what, Func<IMajorRecord> read)
     {
-        var type = MutagenTypes.Class(typeName) ?? throw new RecordException($"Mutagen has no type named {typeName}.");
+        var type = typeName == null ? null : MutagenTypes.Class(typeName) ?? throw new RecordException($"Mutagen has no type named {typeName}.");
         if (MajorRecordReader.GetRecordClass(GameInfo.Category, signature) == null)
             throw new RecordException($"Mutagen reads no {signature} record on its own: {what} can't be read on its own.");
         IMajorRecord record;
@@ -403,7 +407,7 @@ public sealed class PluginSession : IDisposable
         {
             throw new RecordException($"Mutagen couldn't read {what}: {e.GetType().Name}: {e.Message}");
         }
-        if (!type.IsInstanceOfType(record))
+        if (type != null && !type.IsInstanceOfType(record))
             throw new RecordException($"Mutagen read {what} as a {record.GetType().Name}, not a {typeName}.");
         return record;
     }
@@ -634,7 +638,7 @@ public sealed class PluginSessions : IDisposable
             throw new RecordException($"{p.Name} can't be read: {p.Problems.ReadError ?? "it has no header index"}.");
         // (outside Starfield a master's file isn't needed to read the plugin's FormIDs: its name in the header numbers them)
         if (p.Problems.MissingMasters.Count > 0 && BethAgent.Index.PluginHeader.SeparatedMasters)
-            throw new RecordException($"{p.Name} can't be read: its master {string.Join(", ", p.Problems.MissingMasters)} isn't there. Without it the FormIDs in {p.Name} can't be told apart, and nothing is guessed. Put the master back, then run the command again.");
+            throw new RecordException($"{p.Name} can't be read: {p.Problems.MissingText}. Without it the FormIDs in {p.Name} can't be told apart, and nothing is guessed. Put the master back, then run the command again.");
         try { s = new PluginSession(p, _dataFolder, Language); }
         catch (Exception e) when (e is not RecordException)
         {

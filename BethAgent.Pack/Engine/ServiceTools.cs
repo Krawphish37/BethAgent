@@ -120,6 +120,11 @@ namespace BethAgent.Engine
                 // Where they are kept, how big, and whether they outlive a start (J31)
                 answer.Line(IndexesTool.StatusLine());
                 string root = EngineLibs.ScratchRoot;
+                static string Limit()
+                {
+                    var (used, limit) = BethAgent.Query.ScratchLimit.Now(EngineLibs.ScratchRoots(), ServiceConfig.Load(Home.EngineDir).ScratchMaxGB);
+                    return $" The working files of all games take {BethAgent.Query.ScratchLimit.Gb(used)} of the {BethAgent.Query.ScratchLimit.Gb(limit)} they may (scratchMaxGB); over it the ones used longest ago are dropped.";
+                }
                 var parts = new List<string>();
                 long all = 0; int files = 0;
                 if (Directory.Exists(root))
@@ -131,7 +136,7 @@ namespace BethAgent.Engine
                         if (f > 0) parts.Add($"{Path.GetFileName(dir)} {Mb(b)} in {f:N0} file(s)");
                     }
                 }
-                answer.Line($"Scratch folder: {root}, {Mb(all)} in {files:N0} file(s){(parts.Count > 0 ? ": " + string.Join("; ", parts) : "")}. The service empties it at every start; everything in it is made again when needed.");
+                answer.Line($"Scratch folder: {root}, {Mb(all)} in {files:N0} file(s){(parts.Count > 0 ? ": " + string.Join("; ", parts) : "")}. The service empties it at every start; everything in it is made again when needed.{Limit()}");
                 var (keptBytes, keptFiles) = EngineLibs.FolderSize(EngineLibs.KeptRoot);
                 answer.Line(keptFiles == 0 ? $"Kept files: none yet ({EngineLibs.KeptRoot} holds decompiled scripts and the history log once a report makes them)."
                     : $"Kept files: {EngineLibs.KeptRoot}, {Mb(keptBytes)} in {keptFiles:N0} file(s) (decompiled scripts, the history log). They outlive a service start, and can be deleted.");
@@ -175,7 +180,8 @@ namespace BethAgent.Engine
         public const string Help = """
             job <job> [--wait-seconds N] [--cancel]
               Collects the answer of a command the service is still running (a tool call that came back with a job number),
-              or cancels it. Answers are kept for an hour.
+              or cancels it. Answers are kept for an hour. 'Service status' lists the commands that run and wait, with
+              their job numbers: a command goes on when the program that asked it was closed.
               Exit code: the collected command's own; 2 an error (one line, Error: ... Fix: ...), such as a job that doesn't exist.
             """;
 

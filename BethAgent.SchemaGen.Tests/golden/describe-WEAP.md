@@ -1,8 +1,8 @@
 # Weapon (WEAP)
 
 Record type. Signature WEAP, Mutagen name Weapon, xEdit name "Weapon", defined in Major Records/Weapon.xml.
-320 rows below; 270 fields, 4 of them unknown, 231 with a name from xEdit.
-Links to these also accept it: IBaseObject, IBindableEquipment, IConstructibleObjectTarget, IExplodeSpawn, IItem, IPlaceableObject, IResearchResourceTarget, IStaticTarget.
+302 rows below; 256 fields, 55 of them unknown, 188 with a name from xEdit.
+Links to these also accept it: IBaseObject, IBindableEquipment, IConstructibleObjectTarget, IItem, IObjectId, IPlaceableObject, IResearchResourceTarget, IStaticTarget.
 Fields that can hold several kinds of object show one row. Add --all to spell every kind out, or describe the kind.
 
 | Path | Sig | Type | xEdit name | Notes |
@@ -13,6 +13,7 @@ Fields that can hold several kinds of object show one row. Add --all to spell ev
 | EditorID | EDID | String | Editor ID | may be absent |
 | UnknownSubrecords |  | ByteArray |  | **unknown**; may be absent; read by hand-written Mutagen code |
 | UnknownSubrecordsSource |  | String |  | **unknown**; may be absent; read by hand-written Mutagen code |
+| UnknownSubrecordsPlace |  | String |  | **unknown**; may be absent; read by hand-written Mutagen code |
 | IsDeleted |  | Bool |  | not declared in Mutagen's XML: MajorRecord, hand-written in Mutagen; laid out in HandReadLayouts.xml's record Header; the record header's flag 0x20 (bit 5 of MajorRecordFlagsRaw): a view of MajorRecordFlagsRaw |
 | IsCompressed |  | Bool |  | not declared in Mutagen's XML: MajorRecord, hand-written in Mutagen; laid out in HandReadLayouts.xml's record Header; the record header's flag 0x40000 (bit 18 of MajorRecordFlagsRaw): a view of MajorRecordFlagsRaw |
 | FormVersion |  | UInt16, 2 B | Form Version | Mutagen's layout: in the record header, offset 20 |
@@ -41,17 +42,17 @@ Fields that can hold several kinds of object show one row. Add --all to spell ev
 | ObjectPaletteDefaults.FootprintSize | OPDS | Enum ObjectPaletteDefaults.FootprintSizes, 4 B @16 | Footprint (Meters) |  |
 | ObjectPaletteDefaults.ScalePercent | OPDS | Float, 4 B @20 | Scale % +/- |  |
 | ObjectPaletteDefaults.ScaleVariance | OPDS | Float, 4 B @24 | Scale Variance +/- |  |
-| ObjectPaletteDefaults.AngleX | OPDS | Float, 4 B @28 | Angle X (Deg) | unit: degrees |
-| ObjectPaletteDefaults.AngleXVariance | OPDS | Float, 4 B @32 | Angle X Variance +/- |  |
-| ObjectPaletteDefaults.AngleY | OPDS | Float, 4 B @36 | Angle Y (Deg) | unit: degrees |
-| ObjectPaletteDefaults.AngleYVariance | OPDS | Float, 4 B @40 | Angle Y Variance +/- |  |
-| ObjectPaletteDefaults.AngleZ | OPDS | Float, 4 B @44 | Angle Z (Deg) | unit: degrees |
-| ObjectPaletteDefaults.AngleZVariance | OPDS | Float, 4 B @48 | Angle Z Variance +/- |  |
+| ObjectPaletteDefaults.AngleXDegrees | OPDS | Float, 4 B @28 | Angle X (Deg) | stored value multiplied by 57.2958 (radians to degrees) |
+| ObjectPaletteDefaults.AngleXVariance | OPDS | Float, 4 B @32 | Angle X Variance +/- | stored value multiplied by 57.2958 (radians to degrees) |
+| ObjectPaletteDefaults.AngleYDegrees | OPDS | Float, 4 B @36 | Angle Y (Deg) | stored value multiplied by 57.2958 (radians to degrees) |
+| ObjectPaletteDefaults.AngleYVariance | OPDS | Float, 4 B @40 | Angle Y Variance +/- | stored value multiplied by 57.2958 (radians to degrees) |
+| ObjectPaletteDefaults.AngleZDegrees | OPDS | Float, 4 B @44 | Angle Z (Deg) | stored value multiplied by 57.2958 (radians to degrees) |
+| ObjectPaletteDefaults.AngleZVariance | OPDS | Float, 4 B @48 | Angle Z Variance +/- | stored value multiplied by 57.2958 (radians to degrees) |
 | ObjectPaletteDefaults.SlopePercent | OPDS | Float, 4 B @52 | Slope % |  |
 | ObjectPaletteDefaults.SlopePercentVariance | OPDS | Float, 4 B @56 | Slope % Variance +/- |  |
 | ObjectPaletteDefaults.Density | OPDS | Float, 4 B @60 | Density |  |
-| ObjectPaletteDefaults.Frequency | OPDS | Float, 4 B @64 | Frequency % |  |
-| ObjectPaletteDefaults.SlopeLimit | OPDS | Float, 4 B @68 | Slope Limit |  |
+| ObjectPaletteDefaults.FrequencyPercent | OPDS | Float, 4 B @64 | Frequency % |  |
+| ObjectPaletteDefaults.SlopeLimit | OPDS | Float, 4 B @68 | Slope Limit | stored value multiplied by 57.2958 (radians to degrees) |
 | ObjectPaletteDefaults.DistanceBelowWater | OPDS | Float, 4 B @72 | Distance Below Water |  |
 | ObjectPaletteDefaults.DistanceAboveWater | OPDS | Float, 4 B @76 | Distance Above Water |  |
 | Transforms | PTT2 | Object Transforms, 32 B | Transforms | may be absent |
@@ -64,58 +65,43 @@ Fields that can hold several kinds of object show one row. Add --all to spell ev
 | Transforms.Workbench | PTT2 | FormLink → Transform, 4 B @20 | Workbench 3D Override Transform  |  |
 | Transforms.MainGameUI | PTT2 | FormLink → Transform, 4 B @24 | Data Menu 3D Override Transform |  |
 | Transforms.#break | PTT2 | Break |  | older files end here (version break) |
-| Transforms.ResearchMenu | PTT2 | FormLink → Transform, 4 B @28 | Research Menu 3D Override Transform |  |
-| XalgFlags | XALG | Enum XalgFlag, 8 B |  | may be absent |
+| Transforms.Unknown | PTT2 | FormLink → Transform, 4 B @28 | Research Menu 3D Override Transform | **unknown** |
+| XALG | XALG | UInt64, 8 B |  | **unknown**; may be absent |
 | Components |  | List | Base Form Components |  |
-| Components[*] |  | Object AComponent | Component | one of 67 kinds of AComponent: `describe AComponent` lists them |
+| Components[*] |  | Object AComponent | Component | one of 66 kinds of AComponent: `describe AComponent` lists them |
 | Name | FULL | String | Name | may be absent; translated text (.strings) |
 | Model |  | Object Model |  | may be absent |
 | Model.File | MODL | AssetLink | Model | may be absent |
 | Model.TextureFileHashes | MODT | ByteArray |  | may be absent; evidence: in no record of Starfield.esm |
-| Model.MaterialSwapsLogic | MOLM | CustomLogic |  | may be absent; read by hand-written Mutagen code; a parsing step, not a value: no property; reads MOLM; fills MaterialSwaps, MaterialSwaps2, MaterialPermutations |
-| Model.LightLayer | FLLD | Enum Light.LightLayer, 4 B | Light Layer | may be absent |
+| Model.MaterialSwaps | MOLM | List | Material Swaps | may be absent; its count (2 bytes) comes before the entries |
+| Model.MaterialSwaps[*] | MOLM | FormLink → LayeredMaterialSwap, 4 B | Layered Material Swap |  |
+| Model.MaterialSwaps2 | MOLM | List |  | may be absent; its count (2 bytes) comes before the entries |
+| Model.MaterialSwaps2[*] | MOLM | FormLink → LayeredMaterialSwap, 4 B |  |  |
+| Model.LightLayer | FLLD | UInt32, 4 B | Light Layer: 0x1 Default Light Layer, 0x2 Helmet Light, 0x4 Ship Interior, 0x8 Ship Exterior | may be absent |
 | Model.Flags | XFLG | Enum Model.Flag, 1 B | Flags | may be absent |
 | Model.ColorRemappingIndex | MODC | Float, 4 B | Color Remapping Index | may be absent |
 | Model.FlagsVestigial | MODF | Enum Model.Flag, 1 B |  | may be absent |
-| Model.MaterialSwaps | MOLM | List | Material Swaps | may be absent; read by hand-written Mutagen code; its count (2 bytes) comes before the entries; filled by Mutagen's hand-written code (MaterialSwapsLogic) from MOLM |
-| Model.MaterialSwaps[*] | MOLM | FormLink → LayeredMaterialSwap, 4 B | Layered Material Swap |  |
-| Model.MaterialSwaps2 | MOLM | List |  | may be absent; read by hand-written Mutagen code; its count (2 bytes) comes before the entries; filled by Mutagen's hand-written code (MaterialSwapsLogic) from MOLM |
-| Model.MaterialSwaps2[*] | MOLM | FormLink → LayeredMaterialSwap, 4 B |  |  |
-| Model.MaterialPermutations | MOLM | List |  | may be absent; read by hand-written Mutagen code; filled by Mutagen's hand-written code (MaterialSwapsLogic) from MOLM |
-| Model.MaterialPermutations[*] | MOLM | Object ModelMaterialPermutation |  |  |
-| Model.MaterialPermutations[*].Name | MOLM | String |  | stored with a 2-byte length before it; filled by Mutagen's hand-written code (ModelMaterialPermutation.ReadMolm) |
-| Model.MaterialPermutations[*].Materials | MOLM | List |  | its count (2 bytes) comes before the entries; filled by Mutagen's hand-written code (ModelMaterialPermutation.ReadMolm) |
-| Model.MaterialPermutations[*].Materials[*] | MOLM | Object ModelMaterialPermutationEntry |  |  |
-| Model.MaterialPermutations[*].Materials[*].MeshPart | MOLM | String |  | stored with a 2-byte length before it; filled by Mutagen's hand-written code (ModelMaterialPermutationEntry.ReadMolm) |
-| Model.MaterialPermutations[*].Materials[*].FileHash | MOLM | UInt32, 4 B |  | filled by Mutagen's hand-written code (ModelMaterialPermutationEntry.ReadMolm) |
-| Model.MaterialPermutations[*].Materials[*].Extension | MOLM | String |  | filled by Mutagen's hand-written code (ModelMaterialPermutationEntry.ReadMolm) |
-| Model.MaterialPermutations[*].Materials[*].FolderHash | MOLM | UInt32, 4 B |  | filled by Mutagen's hand-written code (ModelMaterialPermutationEntry.ReadMolm) |
-| Model.MaterialPermutations[*].Materials[*].MaterialPath | MOLM | String |  | stored with a 2-byte length before it; filled by Mutagen's hand-written code (ModelMaterialPermutationEntry.ReadMolm) |
 | ObjectEffect | EITM | FormLink → ObjectEffect, 4 B | Effect | may be absent |
 | EnchantmentAmount | EAMT | UInt16, 2 B | Capacity | may be absent |
 | EquipmentType | ETYP | FormLink → EquipType, 4 B | Equipment Type | may be absent |
 | BlockBashImpactDataSet | BIDS | FormLink → ImpactDataSet, 4 B | Block Bash Impact Data Set | may be absent |
 | AlternateBlockMaterial | BAMT | FormLink → MaterialType, 4 B | Alternate Block Material | may be absent |
 | PickupSound | PUSH | Object SoundReference, 40 B | Pickup Sound | may be absent |
-| PickupSound.StartEvent | PUSH | Guid, 16 B @0 | Start Event/Form |  |
-| PickupSound.StopEvent | PUSH | Guid, 16 B @16 | Stop |  |
-| PickupSound.ConditionForm | PUSH | FormLink → ConditionRecord, 4 B @32 | Condition | CK: "Condition Form" |
-| PickupSound.EventForm | PUSH | FormLink → WWiseEventData, 4 B @36 | Start Form | CK: "Event Form" |
+| PickupSound.Start | PUSH | Guid, 16 B @0 | Start Event/Form | CK: "StartEvent" |
+| PickupSound.Stop | PUSH | Guid, 16 B @16 | Stop | CK: "StopEvent" |
+| PickupSound.Condition | PUSH | FormLink → ConditionRecord, 4 B @32 | Condition | CK: "Condition Form" |
+| PickupSound.EventMapping | PUSH | FormLink → WWiseEventData, 4 B @36 | Start Form | CK: "Event Form" |
 | DropdownSound | PDSH | Object SoundReference, 40 B | Putdown Sound | may be absent |
-| DropdownSound.StartEvent | PDSH | Guid, 16 B @0 | Start Event/Form |  |
-| DropdownSound.StopEvent | PDSH | Guid, 16 B @16 | Stop |  |
-| DropdownSound.ConditionForm | PDSH | FormLink → ConditionRecord, 4 B @32 | Condition | CK: "Condition Form" |
-| DropdownSound.EventForm | PDSH | FormLink → WWiseEventData, 4 B @36 | Start Form | CK: "Event Form" |
+| DropdownSound.Start | PDSH | Guid, 16 B @0 | Start Event/Form | CK: "StartEvent" |
+| DropdownSound.Stop | PDSH | Guid, 16 B @16 | Stop | CK: "StopEvent" |
+| DropdownSound.Condition | PDSH | FormLink → ConditionRecord, 4 B @32 | Condition | CK: "Condition Form" |
+| DropdownSound.EventMapping | PDSH | FormLink → WWiseEventData, 4 B @36 | Start Form | CK: "Event Form" |
 | Keywords | KWDA | List | Keywords | may be absent; counted by KSIZ |
 | Keywords[*] | KWDA | FormLink → Keyword, 4 B | Keyword |  |
 | Description | DESC | String |  | may be absent; translated text (.dlstrings) |
 | InstanceNaming | INRD | FormLink → InstanceNamingRules, 4 B | Instance Naming | may be absent |
 | AttachParentSlots | APPR | List | Attach Parent Slots | may be absent |
 | AttachParentSlots[*] | APPR | FormLink → Keyword, 4 B | Keyword |  |
-| AttachParentSlotGroups | APGD | List |  | may be absent |
-| AttachParentSlotGroups[*] | APGD | Object AttachParentSlotGroup |  |  |
-| AttachParentSlotGroups[*].Keyword | APGD | FormLink → Keyword, 4 B @0 |  |  |
-| AttachParentSlotGroups[*].Group | APGD | UInt32, 4 B @4 |  |  |
 | ObjectTemplates |  | List | Combination | may be absent; counted by OBTE |
 | ObjectTemplates[*] |  | Object ObjectTemplate | Object Mod Template Item |  |
 | ObjectTemplates[*].IsEditorOnly | OBTF | Bool, 0 B |  | true when the subrecord is present |
@@ -139,7 +125,7 @@ Fields that can hold several kinds of object show one row. Add --all to spell ev
 | ObjectTemplates[*].Properties[*] | OBTS | Object AObjectModProperty | Property | one of 7 kinds of AObjectModProperty: `describe AObjectModProperty` lists them; signature from xEdit's pairs (Mutagen's files name it for the hand-written code that fills the field, OBTSLogic) |
 | STOP | STOP | Marker, 0 B |  | empty marker subrecord, not a value; evidence: second pass: marker only; in no record of Starfield.esm; empty marker; nothing to name |
 | EmbeddedWeaponMod | NNAM | FormLink → AObjectModification, 4 B | Embedded Weapon Mod | may be absent |
-| IsEmbeddedWeapon | BNAM | Bool, 0 B |  | true when the subrecord is present |
+| BNAM | BNAM | ByteArray |  | **unknown**; may be absent |
 | SightedTransitionSeconds | WAIM | Float, 4 B @0 | Sighted Transition (Seconds) | unit: seconds |
 | AimDownSightTemplate | WAIM | FormLink → Zoom, 4 B @4 | Aim Down Sight Template |  |
 | AimModel | WAIM | FormLink → AimModel, 4 B @8 | Aim Model |  |
@@ -148,12 +134,12 @@ Fields that can hold several kinds of object show one row. Add --all to spell ev
 | AimAssistTemplate | WAIM | FormLink → AimAssistModel, 4 B @14 | Aim Assist Template |  |
 | AimOpticalSightModel | WAIM | FormLink → AimOpticalSightMarker, 4 B @18 | Aim Optical Sight Model |  |
 | MeleeAimAssistModel | WAIM | FormLink → MeleeAimAssistModel, 4 B @22 | Melee Aim Assist Model |  |
-| UpdateAdvancedAimInfo | WAIM | Bool, 1 B @26 | Update Advanced Aim Info |  |
-| EnableOrientFireNodesToAimingDirection | WAIM | Bool, 1 B @27 | Enable Orient Fire Nodes To Aiming Direction |  |
+| WAIMUnknown1 | WAIM | UInt8, 1 B @26 |  | **unknown** |
+| WAIMUnknown2 | WAIM | UInt8, 1 B @27 |  | **unknown** |
 | EnableMarkingTargets | WAIM | Bool, 1 B @28 | Enable Marking Targets |  |
-| ReticleType | WAIM | Enum Weapon.ReticleTypeEnum, 4 B @29 | Reticle Type |  |
-| InverseReticleSpread | WAIM | Bool, 1 B @33 | Inverse Reticle Spread |  |
-| DisplayedReticleIgnoresPlayerMovement | WAIM | Bool, 1 B @34 | Displayed Reticle on UI Ignores Player Movement |  |
+| ReticleType | WAIM | UInt32, 4 B @29 | Reticle Type |  |
+| WAIMUnknown3 | WAIM | UInt8, 1 B @33 |  | **unknown** |
+| WAIMUnknown4 | WAIM | UInt8, 1 B @34 |  | **unknown** |
 | AmmoType | WAM2 | FormLink → Ammunition, 4 B @0 | Ammo Type |  |
 | AmmoCapacity | WAM2 | UInt32, 4 B @4 | Ammo Capacity |  |
 | AmmoList | WAM2 | FormLink → LeveledItem, 4 B @8 | Ammo List |  |
@@ -161,53 +147,53 @@ Fields that can hold several kinds of object show one row. Add --all to spell ev
 | OverrideShellCasing | WAM2 | FormLink → ArtObject, 4 B @16 | Override Shell Casing |  |
 | ProjectilesCount | WAM2 | UInt8, 1 B @20 | Projectiles Count |  |
 | NpcsUseAmmo | WAM2 | Bool, 1 B @21 | NPCs Use Ammo |  |
-| NumberOfImpactSounds | WAM2 | UInt8, 1 B @22 | Number of Impact Sounds |  |
+| WAM2Unknown1 | WAM2 | UInt8, 1 B @22 |  | **unknown** |
 | WAMM | WAMM | ByteArray |  | **unknown**; may be absent; evidence: in no record of Starfield.esm |
 | MeleeOrCreature | WAUD | Object SoundReference, 40 B @0 | Attack Sound |  |
-| MeleeOrCreature.StartEvent | WAUD | Guid, 16 B @0 | Start Event/Form |  |
-| MeleeOrCreature.StopEvent | WAUD | Guid, 16 B @16 | Stop |  |
-| MeleeOrCreature.ConditionForm | WAUD | FormLink → ConditionRecord, 4 B @32 | Condition | CK: "Condition Form" |
-| MeleeOrCreature.EventForm | WAUD | FormLink → WWiseEventData, 4 B @36 | Start Form | CK: "Event Form" |
+| MeleeOrCreature.Start | WAUD | Guid, 16 B @0 | Start Event/Form | CK: "StartEvent" |
+| MeleeOrCreature.Stop | WAUD | Guid, 16 B @16 | Stop | CK: "StopEvent" |
+| MeleeOrCreature.Condition | WAUD | FormLink → ConditionRecord, 4 B @32 | Condition | CK: "Condition Form" |
+| MeleeOrCreature.EventMapping | WAUD | FormLink → WWiseEventData, 4 B @36 | Start Form | CK: "Event Form" |
 | PrimedExplosive | WAUD | Object SoundReference, 40 B @40 | Throwable Primed Sound |  |
-| PrimedExplosive.StartEvent | WAUD | Guid, 16 B @40 | Start Event/Form |  |
-| PrimedExplosive.StopEvent | WAUD | Guid, 16 B @56 | Stop |  |
-| PrimedExplosive.ConditionForm | WAUD | FormLink → ConditionRecord, 4 B @72 | Condition | CK: "Condition Form" |
-| PrimedExplosive.EventForm | WAUD | FormLink → WWiseEventData, 4 B @76 | Start Form | CK: "Event Form" |
+| PrimedExplosive.Start | WAUD | Guid, 16 B @40 | Start Event/Form | CK: "StartEvent" |
+| PrimedExplosive.Stop | WAUD | Guid, 16 B @56 | Stop | CK: "StopEvent" |
+| PrimedExplosive.Condition | WAUD | FormLink → ConditionRecord, 4 B @72 | Condition | CK: "Condition Form" |
+| PrimedExplosive.EventMapping | WAUD | FormLink → WWiseEventData, 4 B @76 | Start Form | CK: "Event Form" |
 | DryFire | WAUD | Object SoundReference, 40 B @80 | Attack Fail Sound |  |
-| DryFire.StartEvent | WAUD | Guid, 16 B @80 | Start Event/Form |  |
-| DryFire.StopEvent | WAUD | Guid, 16 B @96 | Stop |  |
-| DryFire.ConditionForm | WAUD | FormLink → ConditionRecord, 4 B @112 | Condition | CK: "Condition Form" |
-| DryFire.EventForm | WAUD | FormLink → WWiseEventData, 4 B @116 | Start Form | CK: "Event Form" |
+| DryFire.Start | WAUD | Guid, 16 B @80 | Start Event/Form | CK: "StartEvent" |
+| DryFire.Stop | WAUD | Guid, 16 B @96 | Stop | CK: "StopEvent" |
+| DryFire.Condition | WAUD | FormLink → ConditionRecord, 4 B @112 | Condition | CK: "Condition Form" |
+| DryFire.EventMapping | WAUD | FormLink → WWiseEventData, 4 B @116 | Start Form | CK: "Event Form" |
 | Idle | WAUD | Object SoundReference, 40 B @120 | Idle Sound |  |
-| Idle.StartEvent | WAUD | Guid, 16 B @120 | Start Event/Form |  |
-| Idle.StopEvent | WAUD | Guid, 16 B @136 | Stop |  |
-| Idle.ConditionForm | WAUD | FormLink → ConditionRecord, 4 B @152 | Condition | CK: "Condition Form" |
-| Idle.EventForm | WAUD | FormLink → WWiseEventData, 4 B @156 | Start Form | CK: "Event Form" |
+| Idle.Start | WAUD | Guid, 16 B @120 | Start Event/Form | CK: "StartEvent" |
+| Idle.Stop | WAUD | Guid, 16 B @136 | Stop | CK: "StopEvent" |
+| Idle.Condition | WAUD | FormLink → ConditionRecord, 4 B @152 | Condition | CK: "Condition Form" |
+| Idle.EventMapping | WAUD | FormLink → WWiseEventData, 4 B @156 | Start Form | CK: "Event Form" |
 | Equip | WAUD | Object SoundReference, 40 B @160 | Equip Sound |  |
-| Equip.StartEvent | WAUD | Guid, 16 B @160 | Start Event/Form |  |
-| Equip.StopEvent | WAUD | Guid, 16 B @176 | Stop |  |
-| Equip.ConditionForm | WAUD | FormLink → ConditionRecord, 4 B @192 | Condition | CK: "Condition Form" |
-| Equip.EventForm | WAUD | FormLink → WWiseEventData, 4 B @196 | Start Form | CK: "Event Form" |
+| Equip.Start | WAUD | Guid, 16 B @160 | Start Event/Form | CK: "StartEvent" |
+| Equip.Stop | WAUD | Guid, 16 B @176 | Stop | CK: "StopEvent" |
+| Equip.Condition | WAUD | FormLink → ConditionRecord, 4 B @192 | Condition | CK: "Condition Form" |
+| Equip.EventMapping | WAUD | FormLink → WWiseEventData, 4 B @196 | Start Form | CK: "Event Form" |
 | Unequip | WAUD | Object SoundReference, 40 B @200 | Unequip Sound |  |
-| Unequip.StartEvent | WAUD | Guid, 16 B @200 | Start Event/Form |  |
-| Unequip.StopEvent | WAUD | Guid, 16 B @216 | Stop |  |
-| Unequip.ConditionForm | WAUD | FormLink → ConditionRecord, 4 B @232 | Condition | CK: "Condition Form" |
-| Unequip.EventForm | WAUD | FormLink → WWiseEventData, 4 B @236 | Start Form | CK: "Event Form" |
+| Unequip.Start | WAUD | Guid, 16 B @200 | Start Event/Form | CK: "StartEvent" |
+| Unequip.Stop | WAUD | Guid, 16 B @216 | Stop | CK: "StopEvent" |
+| Unequip.Condition | WAUD | FormLink → ConditionRecord, 4 B @232 | Condition | CK: "Condition Form" |
+| Unequip.EventMapping | WAUD | FormLink → WWiseEventData, 4 B @236 | Start Form | CK: "Event Form" |
 | FastEquip | WAUD | Object SoundReference, 40 B @240 | Fast Equip Sound |  |
-| FastEquip.StartEvent | WAUD | Guid, 16 B @240 | Start Event/Form |  |
-| FastEquip.StopEvent | WAUD | Guid, 16 B @256 | Stop |  |
-| FastEquip.ConditionForm | WAUD | FormLink → ConditionRecord, 4 B @272 | Condition | CK: "Condition Form" |
-| FastEquip.EventForm | WAUD | FormLink → WWiseEventData, 4 B @276 | Start Form | CK: "Event Form" |
+| FastEquip.Start | WAUD | Guid, 16 B @240 | Start Event/Form | CK: "StartEvent" |
+| FastEquip.Stop | WAUD | Guid, 16 B @256 | Stop | CK: "StopEvent" |
+| FastEquip.Condition | WAUD | FormLink → ConditionRecord, 4 B @272 | Condition | CK: "Condition Form" |
+| FastEquip.EventMapping | WAUD | FormLink → WWiseEventData, 4 B @276 | Start Form | CK: "Event Form" |
 | SoundLevel | WAUD | Enum SoundLevel, 4 B @280 | Sound Level |  |
-| MeleeDetectionSoundLevel | WAUD | Enum SoundLevel, 4 B @284 | Melee Detection Sound Level |  |
-| TurretEnabled | WTUR | Bool, 1 B @0 | Enabled |  |
-| TurretHeadingMin | WTUR | Float, 4 B @1 | Min |  |
-| TurretHeadingMax | WTUR | Float, 4 B @5 | Max |  |
-| TurretPitchMin | WTUR | Float, 4 B @9 | Min |  |
-| TurretPitchMax | WTUR | Float, 4 B @13 | Max |  |
-| TurretHeadingSpeed | WTUR | Float, 4 B @17 | Heading Speed |  |
-| TurretPitchSpeed | WTUR | Float, 4 B @21 | Pitch Speed |  |
-| TurretAccuracy | WTUR | Float, 4 B @25 | Accuracy |  |
+| WAUDUnknown2 | WAUD | Int32, 4 B @284 |  | **unknown** |
+| WTURUnknown1 | WTUR | UInt8, 1 B @0 |  | **unknown** |
+| WTURUnknown2 | WTUR | Float, 4 B @1 |  | **unknown** |
+| WTURUnknown3 | WTUR | Float, 4 B @5 |  | **unknown** |
+| WTURUnknown4 | WTUR | Float, 4 B @9 |  | **unknown** |
+| WTURUnknown5 | WTUR | Float, 4 B @13 |  | **unknown** |
+| WTURUnknown6 | WTUR | Float, 4 B @17 |  | **unknown** |
+| WTURUnknown7 | WTUR | Float, 4 B @21 |  | **unknown** |
+| WTURUnknown8 | WTUR | Float, 4 B @25 |  | **unknown** |
 | ChargeFullPowerSeconds | WCHG | Float, 4 B @0 | Full Power (Seconds) | unit: seconds |
 | ChargeMinPowerPerShot | WCHG | Float, 4 B @4 | Min Power Per Shot |  |
 | ChargeCritBonus | WCHG | Float, 4 B @8 | Crit Charge Bonus |  |
@@ -223,12 +209,12 @@ Fields that can hold several kinds of object show one row. Add --all to spell ev
 | HitBehavior | WDMG | Enum HitBehavior, 1 B @25 | Hit Behavior |  |
 | Resistance | WDMG | FormLink → ActorValueInformation, 4 B @26 | Resistance |  |
 | Skill | WDMG | FormLink → ActorValueInformation, 4 B @30 | Skill |  |
-| LowGravityScaleControlPoint | WDMG | Float, 4 B @34 | Scale Control Point |  |
-| LowGravityRangeMultMin | WDMG | Float, 4 B @38 | Min |  |
-| LowGravityRangeMultMax | WDMG | Float, 4 B @42 | Max |  |
-| HighGravityScaleControlPoint | WDMG | Float, 4 B @46 | Scale Control Point |  |
-| HighGravityRangeMultMin | WDMG | Float, 4 B @50 | Min |  |
-| HighGravityRangeMultMax | WDMG | Float, 4 B @54 | Max |  |
+| WDMGUnknown4 | WDMG | Float, 4 B @34 |  | **unknown** |
+| WDMGUnknown5 | WDMG | Float, 4 B @38 |  | **unknown** |
+| WDMGUnknown6 | WDMG | Float, 4 B @42 |  | **unknown** |
+| WDMGUnknown7 | WDMG | Float, 4 B @46 |  | **unknown** |
+| WDMGUnknown8 | WDMG | Float, 4 B @50 |  | **unknown** |
+| WDMGUnknown9 | WDMG | Float, 4 B @54 |  | **unknown** |
 | CritChanceIncMult | WDMG | Float, 4 B @58 | Crit Chance Inc Mult |  |
 | DamageTypes | DAMA | List | Damage Types | may be absent |
 | DamageTypes[*] | DAMA | Object WeaponDamageType | Damage Type |  |
@@ -245,39 +231,34 @@ Fields that can hold several kinds of object show one row. Add --all to spell ev
 | BoltAction | WFIR | Bool, 1 B @19 | Bolt Action |  |
 | DisableShellCaseEject | WFIR | Bool, 1 B @20 | Disable ShellCase Eject |  |
 | ShotsPerSecond | WFIR | Float, 4 B @21 | Shots Per Second |  |
-| WeaponAttackAnimationDuration | WFIR | Float, 4 B @25 | Weapon Attack Animation Duration |  |
+| WFIRUnknown7 | WFIR | Float, 4 B @25 |  | **unknown** |
 | OverrideRateOfFire | WFIR | Bool, 1 B @29 | Override Rate of Fire |  |
 | TriggerThresholdPrimaryTrigger | WFIR | Float, 4 B @30 | Trigger Threshold - Primary Trigger |  |
-| OverrideTriggerThreshold | WFIR | Bool, 1 B @34 | Override Trigger Threshold |  |
+| WFIRUnknown10 | WFIR | UInt8, 1 B @34 |  | **unknown** |
 | TriggerThresholdSecondStage | WFIR | Float, 4 B @35 | Trigger Threshold - Second Stage |  |
 | HasStagedTrigger | WFIR | Bool, 1 B @39 | Use Staged Trigger |  |
 | HasDualTrigger | WFIR | Bool, 1 B @40 | Has Dual Trigger |  |
-| BurstDelaySeconds | WFIR | Float, 4 B @41 | Burst Delay (Seconds) | unit: seconds |
+| BurstDelaySeconds | WFIR | Float, 4 B @41 | Burst Delay (Seconds) | **unknown**; unit: seconds |
 | NonPlayable | WFLG | Bool, 1 B @0 | Non-Playable |  |
 | PlayerOnly | WFLG | Bool, 1 B @1 | Player Only |  |
-| PreventUseInNormalCombat | WFLG | Bool, 1 B @2 | Prevent Use In Normal Combat |  |
-| IsSecondary | WFLG | Bool, 1 B @3 | Is Secondary |  |
+| WFLGUnknown1 | WFLG | Bool, 1 B @2 |  | **unknown** |
+| WFLGUnknown2 | WFLG | Bool, 1 B @3 |  | **unknown** |
 | CannotDrop | WFLG | Bool, 1 B @4 | Can't Drop |  |
 | MinorCrime | WFLG | Bool, 1 B @5 | Minor Crime |  |
 | NonHostile | WFLG | Bool, 1 B @6 | Non-Hostile |  |
-| Bound | WFLG | Bool, 1 B @7 | Bound |  |
-| NpcPrefersLongBursts | WFLG | Bool, 1 B @8 | NPC Prefers Long Bursts |  |
-| NpcsOnlyFireWhenMagazineFull | WFLG | Bool, 1 B @9 | NPCs Only Fire When Magazine Full |  |
-| UseSequentialFireNodes | WFLG | Bool, 1 B @10 | Use Sequential Fire Nodes |  |
-| UseRandomFireNodes | WFLG | Bool, 1 B @11 | Use Random Fire Nodes |  |
-| AnimationType | WGEN | Enum Weapon.AnimationTypes, 4 B @0 | Type |  |
+| WFLGUnknown3 | WFLG | Bool, 1 B @7 |  | **unknown** |
+| WFLGUnknown4 | WFLG | Bool, 1 B @8 |  | **unknown** |
+| WFLGUnknown5 | WFLG | Bool, 1 B @9 |  | **unknown** |
+| WFLGUnknown6 | WFLG | Bool, 1 B @10 |  | **unknown** |
+| WFLGUnknown7 | WFLG | Bool, 1 B @11 |  | **unknown** |
+| WGENUnknown1 | WGEN | UInt32, 4 B @0 |  | **unknown** |
 | BaseWeight | WGEN | Float, 4 B @4 | Base weight |  |
 | BaseValue | WGEN | UInt32, 4 B @8 | Base value |  |
 | BaseSpeed | WGEN | Float, 4 B @12 | Base Speed |  |
 | AttackOxygenCost | WGEN | Float, 4 B @16 | Attack Oxygen Cost |  |
 | WeaponBarrel | WGEN | FormLink → WeaponBarrelModel, 4 B @20 | Weapon Barrel |  |
-| Abbreviation | WABB | String | Abbreviation | may be absent; translated text (.strings) |
-| ActorValueModifiers | AVMG | List |  | may be absent |
-| ActorValueModifiers[*] | AVMG | Object ActorValueModifier |  |  |
-| ActorValueModifiers[*].ActorValue | AVMG | FormLink → ActorValueInformation, 4 B @0 |  |  |
-| ActorValueModifiers[*].Value | AVMG | UInt32, 4 B @4 |  |  |
-| ActorValueModifiers[*].CurveTable | AVMG | FormLink → CurveTable, 4 B @8 |  |  |
-| AttackSpeed | WMEL | Enum Weapon.AttackSpeedEnum, 1 B @0 | Attack Speed |  |
+| General | WABB | String |  | may be absent; translated text (.strings) |
+| WMELUnknown1 | WMEL | UInt8, 1 B @0 |  | **unknown** |
 | MeleeBashDamage | WMEL | Float, 4 B @1 | Bash Damage |  |
 | MeleeReach | WMEL | Float, 4 B @5 | Reach |  |
 | MeleeStagger | WMEL | Enum Stagger, 4 B @9 | Stagger |  |
@@ -287,17 +268,17 @@ Fields that can hold several kinds of object show one row. Add --all to spell ev
 | ConsumeAmmo | QNAM | Bool, 1 B @12 | Consume Ammo |  |
 | PowerBonus | QNAM | FormLink → ActorValueInformation, 4 B @13 | Power - Bonus |  |
 | UsePower | QNAM | Bool, 1 B @17 | Use Power |  |
-| VariablePowerEnabled | QNAM | Bool, 1 B @18 | Variable Power Enabled |  |
-| VariablePowerTransitionDuration | QNAM | Float, 4 B @19 | Variable Power Transition Duration |  |
-| UseChargeOnlyInFocusMode | QNAM | Bool, 1 B @23 | Use Charge Only In Focus Mode |  |
-| PowerIntensityCurve | QNAM | FormLink → CurveTable, 4 B @24 | Power Intensity Curve |  |
-| PowerDamageMultiplier | QNAM | Float, 4 B @28 | Power Damage Multiplier |  |
+| QNAMUnknown1 | QNAM | UInt8, 1 B @18 |  | **unknown** |
+| QNAMUnknown2 | QNAM | Float, 4 B @19 |  | **unknown** |
+| QNAMUnknown3 | QNAM | UInt8, 1 B @23 |  | **unknown** |
+| QNAMUnknown4 | QNAM | FormLink → CurveTable, 4 B @24 |  | **unknown** |
+| QNAMUnknown5 | QNAM | Float, 4 B @28 |  | **unknown** |
 | PowerConsumption | QNAM | FormLink → CurveTable, 4 B @32 | Power Consumption Multiplier Curve |  |
-| ReloadSeconds | WRLO | Float, 4 B @0 | Reload Seconds | unit: seconds |
-| ReloadSpeed | WRLO | Float, 4 B @4 | Reload Speed |  |
+| WRLOUnknown1 | WRLO | Float, 4 B @0 |  | **unknown** |
+| ReloadSpeed | WRLO | Float, 4 B @4 | Reload Speed | **unknown** |
 | ReloadCharging | WRLO | Bool, 1 B @8 | Charging |  |
 | ReloadSingle | WRLO | Bool, 1 B @9 | Single |  |
-| UnusedWRUM | WRUM | ByteArray |  | **unknown**; may be absent; evidence: in no record of Starfield.esm |
+| WRUM | WRUM | ByteArray |  | **unknown**; may be absent |
 | ApertureValueMin | WVAR | Float, 4 B @0 | Value - Min |  |
 | ApertureValueMax | WVAR | Float, 4 B @4 | Value - Max |  |
 | ApertureInputMin | WVAR | Float, 4 B @8 | Input - Min |  |
@@ -313,17 +294,18 @@ Fields that can hold several kinds of object show one row. Add --all to spell ev
 | UseVariableRange | WVAR | Bool, 1 B @48 | Use Variable Range |  |
 | FirstPersonModel |  | Object FirstPersonModel |  | may be absent |
 | FirstPersonModel.File | MOD4 | AssetLink | 1st Person Model | may be absent |
-| FirstPersonModel.TextureFileHashes | MO4T | ByteArray |  | may be absent |
-| FirstPersonModel.LightLayer | FLLD | Enum Light.LightLayer, 4 B |  | may be absent |
+| FirstPersonModel.LightLayer | FLLD | UInt32, 4 B | Light Layer: 0x1 Default Light Layer, 0x2 Helmet Light, 0x4 Ship Interior, 0x8 Ship Exterior | may be absent |
 | FirstPersonModel.MaterialSwap | MO4S | FormLink → LayeredMaterialSwap, 4 B |  | may be absent |
 | FirstPersonModel.ColorRemappingIndex | MO4C | Float, 4 B |  | may be absent |
-| FirstPersonOffset | WVIS | P3Float, 12 B @0 | First Person Offset |  |
+| WVISUnknown1 | WVIS | Float, 4 B @0 |  | **unknown** |
+| WVISUnknown2 | WVIS | Float, 4 B @4 |  | **unknown** |
+| WVISUnknown3 | WVIS | Float, 4 B @8 |  | **unknown** |
 | ImpactDataSet | WVIS | FormLink → ImpactDataSet, 4 B @12 | Impact Data Set |  |
 | ColorRemappingIndex | WVIS | Float, 4 B @16 |  |  |
 | ImageSpaceAdapter | WVIS | FormLink → ImageSpaceAdapter, 4 B @20 | Image Space Adapter |  |
-| AttackActionPointCost | WTRM | Float, 4 B @0 | Attack Action Point Cost |  |
-| OverrideDefaultCameraShake | WTRM | Bool, 1 B @4 | Override Default Camera Shake |  |
-| FiringCameraShakeIntensity | WTRM | Float, 4 B @5 | Firing Camera Shake Intensity |  |
-| FiringCameraShakeDuration | WTRM | Float, 4 B @9 | Firing Camera Shake Duration |  |
-| AiFiringArc | WTRM | Float, 4 B @13 | AI Firing Arc |  |
+| WTRMUnknown1 | WTRM | Float, 4 B @0 |  | **unknown** |
+| WTRMUnknown2 | WTRM | UInt8, 1 B @4 |  | **unknown** |
+| WTRMUnknown3 | WTRM | Float, 4 B @5 |  | **unknown** |
+| WTRMUnknown4 | WTRM | Float, 4 B @9 |  | **unknown** |
+| WTRMUnknown5 | WTRM | Float, 4 B @13 |  | **unknown** |
 | MajorFlags |  | Enum Weapon.MajorFlag | Record Flags | not declared in Mutagen's XML: Mutagen adds it for majorFlag="true" (its property manifest: derived="majorFlag"); the record header's flags (MajorRecordFlagsRaw) as this record type names them |

@@ -69,17 +69,20 @@ static class ProfileStatsTests
         string Links() => string.Join(", ", t.Links.Where(l => l.Links > 0).OrderBy(l => l.Place.Path, StringComparer.Ordinal).Select(l => $"{l.Place.Path} {l.Links}/{l.Rows}/{l.DistinctTargets}/{l.Records}"));
         const string wantLinks = "Base 2/2/1/2, Layer 1/1/1/1, LayeredMaterialSwaps[*] 3/2/2/1, LinkedReferences[*].KeywordOrReference 1/1/1/1, LinkedReferences[*].Reference 2/2/2/1, ProjectedDecalReferences[*] 1/1/1/1";
         Check(Links() == wantLinks, $"REFR's links: {Links()}; written: {wantLinks}");
-        // Every link field is read from the bytes (GAPS S92). The component's BFCB text ("BGSSomeComponent") names no kind:
-        // since Mutagen 0.55.0-fixes.20 (C63) such a component is an UnknownComponent that keeps the text as its TypeName
-        // and its subrecords as Data, so the walk follows it and leaves no field; its XLYR stays the component's (Layer 1)
-        Check(t.LinksLeft.Count == 0, "link fields left: " + string.Join(", ", t.LinksLeft.Take(5).Select(l => $"{l.Path} ({l.Why})")));
-        Check(a.Notes.Count == 0, "notes on the made plugin: " + string.Join(" ", a.Notes));
-        // The component as Mutagen reads it: an UnknownComponent named by its text
-        var record = Mutagen.Bethesda.Plugins.Binary.MajorRecordReader.FromPath(path, Mutagen.Bethesda.GameRelease.Starfield)
-            .Read(ProfileOrderTests.Record("REFR", 0x801, false, written[1].Item3), 0);
-        var component = (record as IPlacedObjectGetter)?.Components.SingleOrDefault();
-        Check(component is IUnknownComponentGetter { TypeName: "BGSSomeComponent" }, $"000801's component as Mutagen reads it: {component?.GetType().Name ?? "none"} {(component as IUnknownComponentGetter)?.TypeName}");
-        return "made plugin: records, sizes, 9 subrecords and 6 link fields as written (a compressed record, a component's XLYR left out, null links left out; a component of no kind is Mutagen's UnknownComponent \"BGSSomeComponent\", no field left)";
+        // Every link field is read from the bytes (GAPS S92) but a component's: the made one's BFCB text ("BGSSomeComponent")
+        // names no kind, so the walk can't follow it and says so for the components' fields; its XLYR stays the component's
+        Check(t.LinksLeft.Count > 0 && t.LinksLeft.All(l => l.Path.StartsWith("Components[*]", StringComparison.Ordinal) && l.Why == "the byte walk couldn't follow Components in 1 record"), "link fields left: " + string.Join(", ", t.LinksLeft.Take(5).Select(l => $"{l.Path} ({l.Why})")));
+        Check(a.Notes.Count == 1 && a.Notes[0].Contains("in 1 record the byte walk couldn't follow every link field", StringComparison.Ordinal), "notes on the made plugin: " + string.Join(" ", a.Notes));
+        // The component as Mutagen reads it: a BFCB text that names no kind is refused, as in official Mutagen
+        string? refused = null;
+        try
+        {
+            Mutagen.Bethesda.Plugins.Binary.MajorRecordReader.FromPath(path, Mutagen.Bethesda.GameRelease.Starfield)
+                .Read(ProfileOrderTests.Record("REFR", 0x801, false, written[1].Item3), 0);
+        }
+        catch (Exception x) { refused = x.ToString(); }
+        Check(refused?.Contains("BGSSomeComponent", StringComparison.Ordinal) == true, $"000801's component of no kind: Mutagen {(refused == null ? "read it" : "refused it without naming it: " + refused.Split('\n')[0])}");
+        return "made plugin: records, sizes, 9 subrecords and 6 link fields as written (a compressed record, a component's XLYR left out, null links left out; a component of no kind, \"BGSSomeComponent\", said as not followed)";
     }
 
     /// <summary>

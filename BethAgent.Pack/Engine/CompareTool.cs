@@ -46,6 +46,8 @@ namespace BethAgent.Engine
               --all      every row on one page, no cursor (for scripts)
               --world    taken for check's sake: compare always reads world data (cells, worldspaces, placed objects,
                          navmeshes); plugin_vs_masters says how many of the overrides are world records
+              A record that sits in another topic, cell, worldspace or quest than the version it is held against has changed
+              ("moved to another topic"), so it is never listed as an ITM, whatever else is the same.
               A translated text counts in every language: a language dropped or added, or no text against an empty one,
               is a change of that field. A field that is the same value written another way is listed too, and says so.
               Exit code: 0 answered; 1 answered, and compare records with --expect found a difference outside the expected
@@ -155,7 +157,7 @@ namespace BethAgent.Engine
             var eng = EngineIndex.Get();
             answer.Checked(eng.Check());
             using var session = EngineLibs.Compare(eng, language);
-            var compare = new Comparer(session);
+            var compare = new Comparer(session) { KeepValues = EngineAnswer.JsonMode };
             string? pa = a.Text("a"), pb = a.Text("b"), record = a.Text("record"), recordB = a.Text("record_b");
             CompareAnswer result;
             switch (kind)
@@ -218,7 +220,7 @@ namespace BethAgent.Engine
             else
             {
                 string text = result.ToText(new TextOptions { Detail = detail, MaxChars = maxChars, Cursor = start }, out int next);
-                EngineLibs.Paged(answer, text, start, next, question);
+                EngineLibs.Paged(answer, text, start, next, question, result.RowCount, result.RowNoun);
             }
             if (result.Failed) Environment.ExitCode = 1;
         }

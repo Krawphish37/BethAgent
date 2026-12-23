@@ -440,6 +440,28 @@ public sealed class ScriptInjections
     public int ScriptsRead { get; private set; }
     /// <summary>Scripts looked up since <see cref="Begin"/>.</summary>
     public int ScriptsLookedUp { get { lock (_gate) return _now.Count; } }
+    /// <summary>The compiled scripts found since <see cref="Begin"/> that couldn't be read, each with where it is and why.</summary>
+    readonly SortedDictionary<string, (string Where, string Why)> _unread = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>For the answer's notes: each compiled script that couldn't be read, where it is and why, up to 5 (GAPS S282).</summary>
+    public IReadOnlyList<string> UnreadNotes()
+    {
+        lock (_gate)
+        {
+            var notes = _unread.Take(5).Select(u => $"The compiled script {u.Key} ({u.Value.Where}) couldn't be read, so what its code does isn't known: {u.Value.Why}.").ToList();
+            if (_unread.Count > 5) notes.Add($"{_unread.Count - 5:N0} more compiled scripts couldn't be read.");
+            return notes;
+        }
+    }
+
+    /// <summary>Notes a script that couldn't be read, and gives why in words. What is known of it isn't kept for the next answer:
+    /// another program may have held its file for a moment.</summary>
+    string Unread(string script, string where, Exception e)
+    {
+        string why = e.Message.Split('\n')[0].Trim().TrimEnd('.');
+        _unread[ScriptsReport.PathOfScript(script)] = (where, why);
+        return why;
+    }
 
     /// <param name="store">A report session's archives (<see cref="ReportSession.Archives"/>).</param>
     public ScriptInjections(ArchiveStore store) : this(store, false, new object()) { }
@@ -461,7 +483,7 @@ public sealed class ScriptInjections
         lock (_gate)
         {
             if (_ownStore) _store.Begin();
-            _archives = null; _now.Clear(); _located.Clear(); _order.Clear(); ScriptsRead = 0;
+            _archives = null; _now.Clear(); _located.Clear(); _order.Clear(); _unread.Clear(); ScriptsRead = 0;
         }
     }
 
@@ -506,7 +528,7 @@ public sealed class ScriptInjections
                 var file = PexFile.Read(at.Bytes());
                 parent = (file.Objects.FirstOrDefault(o => o.Name.Equals(script, StringComparison.OrdinalIgnoreCase)) ?? file.Objects.FirstOrDefault())?.Parent;
             }
-            catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException) { parent = null; }
+            catch (Exception e) when (ArchiveStore.ReadFault(e)) { Unread(script, at.Where, e); return null; }
             Parents[key] = (at.Stamp, parent);
             return parent;
         }
@@ -531,7 +553,12 @@ public sealed class ScriptInjections
         if (archive == null) return null;
         var ai = new FileInfo(archive);
         return (Path.GetFileName(archive), $"{archive}|{ai.Length}|{ai.LastWriteTimeUtc.Ticks}",
-            () => _store.Open(archive).Find(rel)?.Bytes() ?? throw new IOException($"{rel} is no longer in {Path.GetFileName(archive)}"));
+            () =>
+            {
+                var a = _store.Open(archive);
+                var file = a.Find(rel) ?? throw new IOException(a.Error ?? $"{rel} is no longer in {a.Name}");
+                return file.CutOff ? throw new InvalidDataException("the archive is cut short and ends before the script does") : file.Bytes();
+            });
     }
 
     (string? Where, string Parent, List<Injection> Injections, string? Error) Read(string script, string? plugin)
@@ -545,6 +572,7 @@ public sealed class ScriptInjections
         string parent = "";
         var found = new List<Injection>();
         string? error = null;
+        bool whole = true;
         var called = new List<(string Script, string Stamp)>();
         try
         {
@@ -565,7 +593,7 @@ public sealed class ScriptInjections
                     ScriptsRead++;
                     return loaded[name] = cf;
                 }
-                catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException) { return loaded[name] = null; }
+                catch (Exception e) when (ArchiveStore.ReadFault(e)) { Unread(name, cat.Where, e); whole = false; return loaded[name] = null; }
             }
             (bool AddForm, List<string> Calls)? ShapeOf(string name)
             {
@@ -633,10 +661,9 @@ public sealed class ScriptInjections
                 parent = (file.Objects.FirstOrDefault(o => o.Name.Equals(script, StringComparison.OrdinalIgnoreCase)) ?? file.Objects.FirstOrDefault())?.Parent ?? "";
             }
         }
-        catch (InvalidDataException e) { error = $"its compiled script {rel} ({where}) can't be read: {e.Message}"; }
-        catch (IOException e) { error = $"its compiled script {rel} ({where}) can't be read: {e.Message}"; }
-        catch (UnauthorizedAccessException e) { error = $"its compiled script {rel} ({where}) can't be read: {e.Message}"; }
-        Parsed[key] = (at.Stamp, parent, found, error, called);
+        // (all that reading an archive's file can throw, Mutagen's own exceptions too: one bad script lost the whole answer, GAPS S282)
+        catch (Exception e) when (ArchiveStore.ReadFault(e)) { error = $"its compiled script {rel} ({where}) can't be read: {Unread(script, where, e)}"; whole = false; }
+        if (whole) Parsed[key] = (at.Stamp, parent, found, error, called);
         return (where, parent, found, error);
     }
 

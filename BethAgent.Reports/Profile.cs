@@ -100,7 +100,7 @@ public sealed partial class ProfileReport(ReportSession session)
     public ProfilePlan Plan(ProfileOptions o)
     {
         session.Index.Refresh();
-        var set = PluginSet.Parse(session.Index, o.In);
+        var set = PluginSet.Parse(session, o.In);
         var targets = new List<ProfileTarget>();
         var notes = new List<string>();
         var model = session.Schema.Model;
@@ -138,7 +138,7 @@ public sealed partial class ProfileReport(ReportSession session)
         long records = 0, bytes = 0;
         var sigs = targets.Select(t => t.Signature).ToHashSet(StringComparer.Ordinal);
         foreach (var p in set.Plugins)
-            foreach (var s in session.Index.Stats(p.Name))
+            foreach (var s in set.Index.Stats(p.Name))
                 if (sigs.Contains(s.Signature)) { records += s.Count; bytes += s.Bytes; }
         double seconds = 0.5 + records * SecondsPerRecord + bytes / 1048576.0 * SecondsPerMB;
         long memory = 300 + bytes / 1048576 * 2;
@@ -257,8 +257,8 @@ public sealed partial class ProfileReport(ReportSession session)
             return root;
         }, StringComparer.Ordinal);
         var sigs = targets.Select(t => t.Signature).ToHashSet(StringComparer.Ordinal);
-        var engine = session.Engine;
-        var index = session.Index;
+        var engine = plan.Set.Engine;
+        var index = plan.Set.Index;
         int threads = Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
         // Each field's samples are picked by marks seeded by its name: the same samples whatever else is asked with it
         var walker = new Walker(tries, targets.Select(t => Walker.Seed(t.Name)).ToArray(), targets.Select(t => t.Census).ToArray(), plan.Function);
@@ -271,6 +271,8 @@ public sealed partial class ProfileReport(ReportSession session)
                 answer.Notes.Add($"{p.Name} can't be read ({p.Problems.ReadError ?? "it has no header index"}): left out.");
                 continue;
             }
+            // One plugin whose master isn't there stopped the whole question (GAPS S278)
+            if (NoMaster(answer, plan, p, "is left out")) continue;
             var entries = new List<int>();
             foreach (var s in sigs) entries.AddRange(seg.EntriesOf(s));
             ReportSession.AddSource(answer, p);
@@ -281,7 +283,7 @@ public sealed partial class ProfileReport(ReportSession session)
             var arr = entries.ToArray();
             var offsets = arr.Select(e => seg[e].Offset).ToArray();
             Array.Sort(offsets, arr);
-            var ctx = new PluginCtx(p, plan.Set.WinnersOnly);
+            var ctx = new PluginCtx(p, plan.Set);
             const int batch = 256;
             int batches = (arr.Length + batch - 1) / batch;
             // A wave of batches at a time on the reading threads, then added up in file order
@@ -327,7 +329,8 @@ public sealed partial class ProfileReport(ReportSession session)
         }
         foreach (var (why, n) in answer.Skipped.OrderByDescending(x => x.Value))
             answer.Notes.Add($"{ReportAnswer.Plural(n, "record")} couldn't be read and {(n == 1 ? "is" : "are")} left out: {why}.");
-        if (plan.Set.WinnersOnly) answer.Notes.Add("@winners: each record counts once, in the version the game uses (the last loaded plugin that holds it).");
+        if (plan.Set.WinnersOnly) answer.Notes.Add("@winners: each record counts once, in the version the game uses (the last loaded plugin that holds it); a partial form (header flag 0x4000) is counted as its plugin wrote it, not laid over the version under it.");
+        plan.Set.SayLeftOut(answer.Notes, plan.Targets.Select(t => (string?)t.Signature).ToArray());
         return answer;
     });
 
@@ -388,7 +391,7 @@ public sealed partial class ProfileReport(ReportSession session)
                     if (float.IsFinite(fl) && Math.Abs(fl) >= 1e-4 && Math.Abs(fl) <= 1e6) ws.FloatLike += c;
                     if ((w & 0xFFFFFF) < ProfileReport.SmallObjectId) continue;
                     ws.Tested += c;
-                    var (sig, str) = ctx.Look(w, session);
+                    var (sig, str) = ctx.Look(w);
                     if (sig != null) { ws.FormIdHits += c; ws.FormIdTypes[sig] = ws.FormIdTypes.GetValueOrDefault(sig) + c; }
                     if (str) ws.StringHits += c;
                 }
@@ -405,15 +408,27 @@ public sealed partial class ProfileReport(ReportSession session)
 
     // ------------------------------------------------------------------ One plugin's lookups
     /// <summary>The plugin a batch is read from, and what its 4-byte values read as (each value looked up once).</summary>
-    internal sealed class PluginCtx(IndexedPlugin plugin, bool winnersOnly)
+    /// <summary>Whether a plugin's records can't be read through Mutagen because a master is missing (Starfield alone needs
+    /// the master's own file): said in a note, and the other plugins go on; asked alone, it is the error it was.</summary>
+    static bool NoMaster(ProfileAnswer answer, ProfilePlan plan, IndexedPlugin p, string what)
+    {
+        if (p.Problems.MissingMasters.Count == 0 || !BethAgent.Index.PluginHeader.SeparatedMasters) return false;
+        string gone = string.Join(", ", p.Problems.MissingMasters);
+        if (plan.Set.Plugins.Count == 1) throw new ReportException($"{p.Name} can't be read: its master {gone} isn't in Data, so its records can't be told apart", "put the master in Data, or ask about another plugin");
+        answer.Notes.Add($"{p.Name} {what}: its master {gone} isn't in Data, so its records can't be told apart.");
+        return true;
+    }
+
+    internal sealed class PluginCtx(IndexedPlugin plugin, PluginSet set)
     {
         public IndexedPlugin Plugin { get; } = plugin;
-        public bool WinnersOnly { get; } = winnersOnly;
+        readonly PluginSet _set = set;
+        public bool WinnersOnly { get; } = set.WinnersOnly;
         readonly Dictionary<uint, (string? Sig, bool Str)> _seen = new();
 
         /// <summary>The record type a value names as a FormID of this plugin (its own masters' numbering), when such a
         /// record is in Data; and whether it is a strings ID of this plugin's strings files (English).</summary>
-        public (string? Sig, bool Str) Look(uint w, ReportSession session)
+        public (string? Sig, bool Str) Look(uint w)
         {
             if (_seen.TryGetValue(w, out var have)) return have;
             string? sig = null;
@@ -424,7 +439,7 @@ public sealed partial class ProfileReport(ReportSession session)
             {
                 // The record must be one its owner holds (or this plugin, when it adds a record in its master's
                 // name): a plugin elsewhere in Data that holds the FormKey without its owner doesn't count
-                if (session.Index.Plugin(owner)?.Segment is { } os && os.Find(os.SelfOwner, local) is >= 0 and var at)
+                if (_set.Index.Plugin(owner)?.Segment is { } os && os.Find(os.SelfOwner, local) is >= 0 and var at)
                     sig = os.SignatureOf(os[at]);
                 else if (Plugin.Segment is { } ps && ps.OwnerOf(owner) is >= 0 and var o && ps.Find(o, local) is >= 0 and var mine)
                     sig = ps.SignatureOf(ps[mine]);
@@ -432,7 +447,7 @@ public sealed partial class ProfileReport(ReportSession session)
             bool str = false;
             if (Plugin.Header is { } h && (h.Flags & 0x80) != 0)
             {
-                try { str = session.Engine.Sessions.Get(Plugin.Name).StringsFor(w, Language.English).Count > 0; }
+                try { str = _set.Engine.Sessions.Get(Plugin.Name).StringsFor(w, Language.English).Count > 0; }
                 catch (RecordException) { }
             }
             return _seen[w] = (sig, str);
@@ -583,7 +598,7 @@ public sealed partial class ProfileReport(ReportSession session)
             return new IndexParameter(alias, (uint)t.GetProperty("Index")!.GetValue(v)!);
         }
 
-        static bool IsBytes(object v) => v is ReadOnlyMemorySlice<byte> or byte[] or IReadOnlyList<byte> or Memory<byte> or ReadOnlyMemory<byte>;
+        static bool IsBytes(object v) => v is ReadOnlyMemorySlice<byte> or byte[] or IEnumerable<byte> or Memory<byte> or ReadOnlyMemory<byte>;
 
         void Value(int field, object value, object parent, Visit c)
         {
@@ -812,7 +827,8 @@ public sealed partial class ProfileReport(ReportSession session)
             case IndexParameter ip: return ((ip.Alias ? "alias index " : "package data index ") + ip.Index.ToString(inv), ip.Index, null);
             case ReadOnlyMemorySlice<byte> ms: return Hex(ms.ToArray());
             case byte[] arr: return Hex(arr);
-            case IReadOnlyList<byte> bl: return Hex(bl.ToArray());
+            // (any other run of bytes, a MemorySlice too: GAPS S258, "[4 entries]" for a REFR's XPCI, every value alike)
+            case IEnumerable<byte> bl: return Hex(bl.ToArray());
             case P3Float p3: return (FormattableString.Invariant($"{p3.X}, {p3.Y}, {p3.Z}"), Math.Abs(p3.X) + Math.Abs(p3.Y) + Math.Abs(p3.Z), null);
             case P2Float p2: return (FormattableString.Invariant($"{p2.X}, {p2.Y}"), Math.Abs(p2.X) + Math.Abs(p2.Y), null);
             case P3Int16 i3: return (FormattableString.Invariant($"{i3.X}, {i3.Y}, {i3.Z}"), Math.Abs(i3.X) + Math.Abs(i3.Y) + Math.Abs(i3.Z), null);
@@ -1096,7 +1112,7 @@ public sealed class ProfileAnswer : ReportAnswer
         string which = FunctionAsked is { } fa ? $"function {fa}{(Functions.TryGetValue(fa, out var only) ? " " + only.Name : "")}" : "every function";
         body.Head.Add($"Condition census ({which}) over {Set.Shown}: {N(CensusConditions)} conditions in {N(CensusRecords)} records, {Plural(Functions.Count, "function")}; {N(RecordsRead)} records of the {Plural(holding, "record type")} that can hold a condition read in {Plural(PluginsRead, "plugin")}.");
         body.RowNoun = "functions";
-        if (Functions.Count == 0) { body.Empty = $"No condition{(FunctionAsked != null ? " of that function" : "")} in {Set.Shown}."; return; }
+        if (Functions.Count == 0) { body.Empty = $"No condition{(FunctionAsked != null ? " of that function" : "")} in {Set.Shown}{Set.ButNot()}."; return; }
         bool full = options.Detail || Functions.Count == 1;
         var ordered = Functions.Values.OrderByDescending(f => f.Conditions).ThenBy(f => f.Index).ToList();
         if (!full)
@@ -1148,7 +1164,7 @@ public sealed class ProfileAnswer : ReportAnswer
                 body.Rows.Add($"| {Cell(f.Target.Name)} | {Cell(f.Target.Row.Def.Kind)} | {N(f.Records)} ({f.Plugins.Count(p => p.Value.Records > 0)}) | {N(f.Values)} | {Pct(f.Zero, f.Values)} | {N(f.Distinct)}{(f.OtherValues > 0 ? "+" : "")} | {TopText(f, 3)} | {reads} |");
             }
             var empty = Fields.Where(f => f.Values == 0).Select(f => f.Target.Name).ToList();
-            if (empty.Count > 0) body.Rows.Add($"No value in {Set.Shown} ({Plural(empty.Count, "field")}): {string.Join(", ", empty)}.");
+            if (empty.Count > 0) body.Rows.Add($"No value in {Set.Shown}{Set.ButNot()} ({Plural(empty.Count, "field")}): {string.Join(", ", empty)}.");
             if (Fields.Count == 0) body.Empty = "No field to profile.";
             return;
         }
@@ -1160,7 +1176,7 @@ public sealed class ProfileAnswer : ReportAnswer
             lines.Add($"## {f.Target.Name} ({About(f.Target)})");
             if (f.Values == 0)
             {
-                lines.Add($"No record of {Set.Shown} has a value here: {(RecordsRead == 0 ? "no record of the type was read" : "the field is absent (a subrecord or object not there)")}.");
+                lines.Add($"No record of {Set.Shown} has a value here{Set.ButNot()}: {(RecordsRead == 0 ? "no record of the type was read" : "the field is absent (a subrecord or object not there)")}.");
                 body.Rows.Add(string.Join("\n", lines));
                 continue;
             }

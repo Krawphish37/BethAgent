@@ -8,7 +8,7 @@
 -- scope: plugins with masters
 -- column: List | The leveled list's EditorID.
 -- column: ListKey | The leveled list's FormKey.
--- column: ListType | LeveledItem or LeveledCreature.
+-- column: ListType | LeveledItem, LeveledCreature or LeveledSpell.
 -- column: Kind | "new list" for a list the plugin makes, "added" for an entry added to a master's list.
 -- column: Item | The FormKey of what the entry gives.
 -- column: ItemEditorID | Its EditorID.
@@ -18,20 +18,24 @@
 -- column: Times | How many such entries were added (the same item, level and count can be in a list more than once).
 -- example: plugin=Knights.esp
 CREATE TEMP TABLE entries AS
-SELECT 'LeveledItem' AS ListType, e.FormKey, e.EditorID, e.Plugin, l.IsOverride, e.Reference AS Reference, e.Level AS Level, e.Count AS Count, count(*) AS N
+SELECT 'LeveledItem' AS ListType, e.FormKey, e.EditorID, e.Plugin, l.IsOverride, e.Reference AS Reference, e.Level AS Level, coalesce(e.Count, 1) AS Count, count(*) AS N
 FROM LeveledItem_Entries e JOIN LeveledItem l ON l.FormKey = e.FormKey AND l.Plugin = e.Plugin
-GROUP BY e.FormKey, e.Plugin, e.Reference, e.Level, e.Count
+GROUP BY e.FormKey, e.Plugin, e.Reference, e.Level, coalesce(e.Count, 1)
 UNION ALL
-SELECT 'LeveledCreature' AS ListType, e.FormKey, e.EditorID, e.Plugin, l.IsOverride, e.Reference AS Reference, e.Level AS Level, e.Count AS Count, count(*) AS N
+SELECT 'LeveledCreature' AS ListType, e.FormKey, e.EditorID, e.Plugin, l.IsOverride, e.Reference AS Reference, e.Level AS Level, coalesce(e.Count, 1) AS Count, count(*) AS N
 FROM LeveledCreature_Entries e JOIN LeveledCreature l ON l.FormKey = e.FormKey AND l.Plugin = e.Plugin
-GROUP BY e.FormKey, e.Plugin, e.Reference, e.Level, e.Count;
+GROUP BY e.FormKey, e.Plugin, e.Reference, e.Level, coalesce(e.Count, 1)
+UNION ALL
+SELECT 'LeveledSpell' AS ListType, e.FormKey, e.EditorID, e.Plugin, l.IsOverride, e.Reference AS Reference, e.Level AS Level, coalesce(e.Count, 1) AS Count, count(*) AS N
+FROM LeveledSpell_Entries e JOIN LeveledSpell l ON l.FormKey = e.FormKey AND l.Plugin = e.Plugin
+GROUP BY e.FormKey, e.Plugin, e.Reference, e.Level, coalesce(e.Count, 1);
 CREATE INDEX entries_key ON entries(FormKey COLLATE NOCASE, IsOverride);
 SELECT m.EditorID AS List, m.FormKey AS ListKey, m.ListType, CASE WHEN m.IsOverride = 0 THEN 'new list' ELSE 'added' END AS Kind,
        m.Reference AS Item, edid(m.Reference) AS ItemEditorID, type(m.Reference) AS ItemType, m.Level, m.Count,
        m.N - coalesce(b.N, 0) AS Times
 FROM entries m
 LEFT JOIN entries b ON b.FormKey = m.FormKey COLLATE NOCASE AND b.IsOverride = 0 AND b.Plugin <> m.Plugin AND b.ListType = m.ListType
-                   AND b.Reference IS m.Reference COLLATE NOCASE AND b.Level = m.Level AND b.Count = m.Count
+                   AND b.Reference IS m.Reference COLLATE NOCASE AND b.Level IS m.Level AND b.Count = m.Count
 WHERE m.Plugin = :plugin COLLATE NOCASE AND m.N > coalesce(b.N, 0)
   AND (:pattern IS NULL OR m.EditorID LIKE :pattern ESCAPE '\')
 ORDER BY m.ListType, m.EditorID, m.FormKey, m.Level, ItemEditorID, m.Reference, m.Count;

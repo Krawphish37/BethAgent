@@ -87,4 +87,4 @@ Names are matched in any case. `describe` returns 1 when it finds nothing, and n
 ## Moving to a new Mutagen build
 1. Change `MutagenVersion` in the project file. Nothing is copied: the record XML comes with the package (fixes.14 on).
 2. Build. The build fails when the restored package's nuspec doesn't name the compiled assembly's version and commit, when one of its XML files differs from the package's `.nupkg` (edited after the restore), when the package carries no record XML (a build before fixes.14), or when `annotations.tsv` names a field that no longer exists. `schemagen check` runs the package check alone.
-3. Run the tests. `describe WEAP` is held to `BethAgent.SchemaGen.Tests\golden\describe-WEAP.md`: when a change is meant, rerun with `SFS_UPDATE_GOLDEN=1` and read the difference.
+3. Run the tests. `describe WEAP` is held to `BethAgent.SchemaGen.Tests\golden\describe-WEAP.md`: when a change is meant, rerun with `BETH_UPDATE_GOLDEN=1` and read the difference.

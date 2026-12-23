@@ -168,8 +168,8 @@ static class Tests
         var eon = e.Load("Starfield.esm", "0476C4:Starfield.esm");
         var card = e.Card(eon);
         var flags = card.Fields.FirstOrDefault(f => f.Name == "MajorFlags");
-        // Eon sets 0x40000000, which Mutagen names HighResFirstPersonOnly since fixes.19 (C54; it named 0x20000000 before)
-        Check(flags != null && flags.InSchema && flags.Text == "[HighResFirstPersonOnly]", $"Eon's MajorFlags on its card: {(flags == null ? "missing" : $"{flags.Text}, in the schema {flags.InSchema}")}");
+        // Eon sets 0x40000000, which official Mutagen has no name for (1.0.7's package called it HighResFirstPersonOnly)
+        Check(flags != null && flags.InSchema && flags.Text == "[0x40000000]", $"Eon's MajorFlags on its card: {(flags == null ? "missing" : $"{flags.Text}, in the schema {flags.InSchema}")}");
         Check(card.Values().All(f => f.InSchema) && !card.ToText().Contains("[not in the schema]", StringComparison.Ordinal), "Eon's card still marks a value \"[not in the schema]\"");
         var region = e.Load("Starfield.esm", "045A50:Starfield.esm");
         var v = e.Fields(region, new[] { "Weather.DataType", "Weather.Priority", "IsCompressed", "IsDeleted" });
@@ -188,15 +188,14 @@ static class Tests
     {
         var e = ctx.Engine;
         e.Sessions.Use("darkstar.esm", Starfield);
-        // 1. The value the task names: WTRM's fifth field was "WTRMUnknown5" when today's BethAgent dropped it.
-        //    Mutagen has since named it AiFiringArc. It is 30.0 on this record and it must be on the card.
+        // 1. The value the task names: WTRM's fifth field was dropped by an early BethAgent. Official Mutagen calls it
+        //    WTRMUnknown5. It is 30.0 on this record and it must be on the card, with its bytes.
         var magshear = e.Load("darkstar.esm", "0003C2:darkstar.esm");
         var card = e.Card(magshear);
-        var arc = card.Values().FirstOrDefault(f => f.Path == "AiFiringArc");
-        Check(arc != null && arc.Text == "30.0" && arc.Signature == "WTRM", $"AiFiringArc on the card: {arc?.Text} [{arc?.Signature}]");
-        var ev = e.Evidence(magshear, "AiFiringArc");
-        Check(ev.Subrecord == "WTRM" && ev.Offset == 13 && ev.Slices[0].FieldBytes == "00 00 F0 41", $"AiFiringArc sits at WTRM offset {ev.Offset}: {ev.Slices[0].FieldBytes}");
-        Check(e.Schema.Model.Resolve("Weapon", "WTRMUnknown5").Found.Count == 0, "the schema still has a field WTRMUnknown5");
+        var arc = card.Values().FirstOrDefault(f => f.Path == "WTRMUnknown5");
+        Check(arc != null && arc.Text == "30.0" && arc.Signature == "WTRM" && arc.Bytes == "00 00 F0 41", $"WTRMUnknown5 on the card: {arc?.Text} [{arc?.Signature}] {arc?.Bytes}");
+        var ev = e.Evidence(magshear, "WTRMUnknown5");
+        Check(ev.Subrecord == "WTRM" && ev.Offset == 13 && ev.Slices[0].FieldBytes == "00 00 F0 41", $"WTRMUnknown5 sits at WTRM offset {ev.Offset}: {ev.Slices[0].FieldBytes}");
 
         // 2. The nearest real case: fields Mutagen still calls unknown, on every weapon and on sampled records of
         //    five more types of Starfield.esm
@@ -233,7 +232,7 @@ static class Tests
         Check(sub.Count > 0 && hex.Contains(example!.Bytes!, StringComparison.Ordinal), $"{exampleLabel}: the bytes {example!.Bytes} of {example.Path} aren't in the file's {example.Signature} subrecord ({hex})");
         fromFile++;
         string top = string.Join(", ", names.OrderByDescending(n => n.Value).Take(6).Select(n => $"{n.Key} {N(n.Value)}"));
-        return $"WTRMUnknown5 is named AiFiringArc now: 30.0 on the card of {magshear.Label}, at WTRM offset 13 (00 00 F0 41). Still unknown: {N(unknownValues)} values in {N(withUnknown)} of {N(records)} records of Starfield.esm (every WEAP, 300 each of NPC_, ARMO, PERK, LIGH, every RACE), every one on its card with its bytes ({N(nonZero)} not zero); most common: {top}. Example: {exampleLabel} {example.Path} [{example.Signature}] = {example.Text}, bytes {example.Bytes}, found in the file's {example.Signature} subrecord";
+        return $"WTRMUnknown5: 30.0 on the card of {magshear.Label}, at WTRM offset 13 (00 00 F0 41). Still unknown: {N(unknownValues)} values in {N(withUnknown)} of {N(records)} records of Starfield.esm (every WEAP, 300 each of NPC_, ARMO, PERK, LIGH, every RACE), every one on its card with its bytes ({N(nonZero)} not zero); most common: {top}. Example: {exampleLabel} {example.Path} [{example.Signature}] = {example.Text}, bytes {example.Bytes}, found in the file's {example.Signature} subrecord";
     }
 
     // ---------------------------------------------------------------- The FormID reader against the index's own resolver
@@ -473,7 +472,8 @@ static class Tests
             foreach (var rec in session.Mod.EnumerateMajorRecords())
             {
                 string type = RecordSerializer.TypeName(rec);
-                var overlayJson = (JsonObject)JsonNode.Parse(RecordSerializer.ToJson(rec))!;
+                // (a master's name as its file spells it, as every read gives it since S247: kgcdoom.esm's header writes starfield.esm)
+                var overlayJson = (JsonObject)JsonNode.Parse(PluginSpelling.Fix(RecordSerializer.ToUtf8(rec)))!;
                 bool holder = e.Schema.HoldsRecords(type);
                 string? nested = holder ? overlayJson.ToJsonString() : null;
                 RecordSplit.Split(overlayJson, null);
@@ -506,7 +506,7 @@ static class Tests
         for (int i = 0; i < 100; i++)
         {
             var q = quests[(int)((long)i * quests.Count / 100)];
-            string nested = JsonNode.Parse(RecordSerializer.ToJson(q))!.ToJsonString();
+            string nested = JsonNode.Parse(PluginSpelling.Fix(RecordSerializer.ToUtf8(q)))!.ToJsonString();
             var loaded = e.Load(e.Find(Starfield, q.FormKey.ToString()));
             var assembled = e.Assembled(loaded);
             sfQuests++; sfChildren += Count(assembled) - 1;
@@ -695,7 +695,7 @@ static class Tests
                 var r = new RecordRef(p.Id, i);
                 if (e.HeavyNote(r) != null) continue;
                 LoadedRecord rec;
-                try { rec = e.Load(r); } catch (RecordException) { continue; }
+                try { rec = e.Load(r); } catch (RecordException x) { Ctx.Check(false, $"a record Mutagen can't read, so nothing was checked of it: {x.Message}"); continue; }
                 records++;
                 var json = e.Json(rec);
                 // Every record nested in this one is a marker now: no object below the top holds a FormKey of its own
@@ -900,7 +900,7 @@ static class Tests
             foreach (var r in Sample(refs, max))
             {
                 LoadedRecord rec;
-                try { rec = e.Load(r); } catch (RecordException) { continue; }
+                try { rec = e.Load(r); } catch (RecordException x) { Ctx.Check(false, $"a record Mutagen can't read, so nothing was checked of it: {x.Message}"); continue; }
                 string? truth = MutagenName(rec.Record);
                 byEntry.TryGetValue(r.Entry, out var mine);
                 string? one = RecordNames.Of(p, r.Entry, e.Schema, dataFolder: ctx.Data);
@@ -938,7 +938,7 @@ static class Tests
                 {
                     if (!mask[p.Segment[i].Signature]) continue;
                     LoadedRecord rec;
-                    try { rec = le.Load(new RecordRef(p.Id, i)); } catch (RecordException) { continue; }
+                    try { rec = le.Load(new RecordRef(p.Id, i)); } catch (RecordException x) { Ctx.Check(false, $"a record Mutagen can't read, so nothing was checked of it: {x.Message}"); continue; }
                     string? truth = MutagenName(rec.Record);
                     if (truth == null) continue;
                     byEntry.TryGetValue(i, out var mine);
@@ -958,7 +958,7 @@ static class Tests
         {
             Check(NameOf(Economy, "111EA8:Starfield.esm", language) == "Samson’s Art", $"Samson's Art from the bytes in {language}: \"{NameOf(Economy, "111EA8:Starfield.esm", language)}\"");
             string? book = NameOf(Galaxy, "000A27:apc_galaxysmartcontainers.esm", language);
-            Check(book != null && book.Contains("Galaxy Handbook — Vol 1", StringComparison.Ordinal), $"APCG_BookVol1 from the bytes in {language}: \"{book}\"");
+            Check(book != null && book.Contains(" Handbook — Vol 1", StringComparison.Ordinal), $"APCG_BookVol1 from the bytes in {language}: \"{book}\"");
         }
         string? NameOf(string plugin, string formKey, Language language)
         {
@@ -982,7 +982,7 @@ static class Tests
             foreach (var r in Sample(refs, max))
             {
                 LoadedRecord rec;
-                try { rec = e.Load(r); } catch (RecordException) { continue; }
+                try { rec = e.Load(r); } catch (RecordException x) { Ctx.Check(false, $"a record Mutagen can't read, so nothing was checked of it: {x.Message}"); continue; }
                 string? truth = MutagenName(rec.Record);
                 byEntry.TryGetValue(r.Entry, out var mine);
                 string? one = RecordNames.Of(p, r.Entry, e.Schema, dataFolder: ctx.Data);

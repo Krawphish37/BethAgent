@@ -31,7 +31,7 @@ namespace BethAgent
         /// Raise it only when one of those things changes in a way an older pack or engine would get wrong: a new
         /// Mutagen, a new verb or a fix inside a pack changes nothing here.
         /// </summary>
-        public const int Contract = 1;
+        public const int Contract = 2;    // 2: 1.1 (a pack asks the engine for scratchMaxGB, which 1.0.7's doesn't have)
 
         /// <summary>One pack: the game it reads, its folder, and its program.</summary>
         public sealed record Pack(string Game, string Folder, string Program, string Version, int Contract = Packs.Contract)

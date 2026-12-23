@@ -21,6 +21,7 @@ using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Binary.Parameters;
 using Mutagen.Bethesda.Plugins.Binary.Streams;
 using Mutagen.Bethesda.Plugins.Binary.Translations;
+using Mutagen.Bethesda.Plugins.Meta;
 using Mutagen.Bethesda.Strings;
 using BethAgent.Index;
 
@@ -58,10 +59,27 @@ public static class RecordNames
             try
             {
                 var param = StringFiles.ReadParameters(plugin.Path, plugin.Name, dataFolder, language);
-                return StringsFolderLookupOverlay.TypicalFactory(StringFiles.ReleaseOf(Path.GetDirectoryName(plugin.Path)), ModKey.FromFileName(plugin.Name), Path.GetDirectoryName(plugin.Path)!, param);
+                return new PluginStrings(plugin.Path, plugin.Name, param);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException) { return null; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or InvalidOperationException or KeyNotFoundException) { return null; }
         })).Value;
+
+    /// <summary>Why names of this plugin are missing from a search: its strings files, or the archive that holds them, can't be read,
+    /// or there are none in the language. Null when nothing is known to be wrong. (GAPS S282: "no in-game name holds the word" was said
+    /// over a mod whose names couldn't be read.)</summary>
+    /// <param name="open">Open the files to see; false: only what their stamps and an earlier read tell.</param>
+    public static string? Trouble(IndexedPlugin plugin, Language language, string? dataFolder, bool open)
+    {
+        if (!Localized(plugin)) return null;
+        var format = GameConstants.Get(GameInfo.Release).StringsLanguageFormat;
+        if (plugin.Strings.Stamped && format is { } f && !plugin.Strings.Files.Any(s => StringsUtility.TryRetrieveInfoFromString(f, s.Name, out _, out var of, out _) && of == language))
+            return $"there are no {language} strings files for it (looked in the Strings folder and in its archives)";
+        var key = (plugin.Path.ToLowerInvariant(), plugin.Stamp, plugin.Strings.Key, language);
+        if (!open && plugin.Strings.Stamped && !Strings.ContainsKey(key)) return null;
+        if (StringsOf(plugin, language, dataFolder) is not PluginStrings lookup) return "its strings files can't be read";
+        if (open || !plugin.Strings.Stamped) lookup.TryLookup(StringsSource.Normal, language, 1, out _);
+        return lookup.Fault is { } why ? $"{why} (that file can't be read)" : null;
+    }
 
     static bool Localized(IndexedPlugin plugin) => ((plugin.Header?.Flags ?? 0) & 0x80) != 0;
 
@@ -270,19 +288,8 @@ public static class RecordNames
 
     static string? Clean(string? s) => CardBuilder.NoTag(s) is { Length: > 0 } c ? c : null;
 
-    // How Mutagen reads text stored in the plugin itself, per language asked: the encodings its own reading state picks
-    // (ParsingMeta, the same rule the record layer's sessions get). Since 0.55.0-fixes.12 (C150) it is one reading in
-    // every language: Starfield's code page 1252 for a translated text of a plugin with no strings files, and for a
-    // text that is never translated.
-    static readonly ConcurrentDictionary<Language, EncodingBundle> Encodings = new();
-
-    /// <summary>The encoding Mutagen reads a stored text of this kind with, for the language asked.</summary>
-    internal static IMutagenEncoding EncodingOf(bool translated, Language language)
-    {
-        var bundle = Encodings.GetOrAdd(language, l => ParsingMeta.FactoryNoMasters(
-            new BinaryReadParameters { StringsParam = new StringsReadParameters { TargetLanguage = l } }, GameInfo.Release, ModKey.Null).Encodings);
-        return translated ? bundle.NonLocalized : bundle.NonTranslated;
-    }
+    /// <summary>The encoding a stored text of this kind is read with: one reading in every language (TextEncodings).</summary>
+    public static IMutagenEncoding EncodingOf(bool translated, Language language) => translated ? TextEncodings.NonLocalized : TextEncodings.NonTranslated;
 
     /// <summary>A stored text: its bytes up to the closing zero, read by Mutagen's own string reading and encoding, so
     /// the name is the one <c>record</c> and SQL give.</summary>
@@ -305,7 +312,10 @@ public static class RecordNames
     /// every cell of two mods and a sample of Starfield.esm in names-from-bytes; notes\fix-f1-world-names.md checked
     /// every cell in Data.
     /// </summary>
-    static byte[]? StopOf(string signature, byte[] looked) => signature == "CELL" && looked.AsSpan().SequenceEqual(Full) ? CellData : null;
+    static byte[]? StopOf(string signature, byte[] looked) => !looked.AsSpan().SequenceEqual(Full) ? null : signature == "CELL" ? CellData
+        // Oblivion: an effect's own name (a FULL after its EFID, EFIT and SCIT) is no name of the spell or enchantment (GAPS S278)
+        : GameInfo.Pack == "Oblivion" && signature is "ENCH" or "SPEL" or "ALCH" or "INGR" or "SGST" ? EffectStart : null;
+    static readonly byte[] EffectStart = "EFID"u8.ToArray();
 
     /// <summary>The first subrecord of this signature in a record's data (its long form through XXXX read too), or empty.
     /// The search ends at <paramref name="stop"/> when one is given. <paramref name="cut"/>: the data ended inside a
@@ -314,11 +324,16 @@ public static class RecordNames
     static ReadOnlySpan<byte> Subrecord(ReadOnlySpan<byte> data, ReadOnlySpan<byte> signature, byte[]? stop, out bool cut, out int offset)
     {
         int pos = 0; uint longLength = 0; bool longForm = false;
+        // An object template's name (a FULL between OBTE and STOP) is the template's, not the record's: Fallout 4's NPCs have
+        // theirs before their own name, and every one of them was called "Default" (GAPS S278)
+        bool templates = false, names = signature.SequenceEqual(Full);
         cut = false; offset = -1;
         while (pos + 6 <= data.Length)
         {
             var sig = data.Slice(pos, 4);
             int len = BinaryPrimitives.ReadUInt16LittleEndian(data[(pos + 4)..]);
+            if (names && sig.SequenceEqual("OBTE"u8)) templates = true;
+            else if (templates && sig.SequenceEqual("STOP"u8)) templates = false;
             if (sig.SequenceEqual("XXXX"u8) && len == 4)
             {
                 if (pos + 10 > data.Length) { cut = true; return default; }
@@ -329,7 +344,7 @@ public static class RecordNames
             if (longForm) { if (longLength > int.MaxValue) return default; len = (int)longLength; longForm = false; }
             if (stop != null && sig.SequenceEqual(stop)) return default;
             if (pos + 6 + (long)len > data.Length) { cut = true; return default; }
-            if (sig.SequenceEqual(signature)) { offset = pos + 6; return data.Slice(pos + 6, len); }
+            if (!templates && sig.SequenceEqual(signature)) { offset = pos + 6; return data.Slice(pos + 6, len); }
             pos += 6 + len;
         }
         cut = pos < data.Length;

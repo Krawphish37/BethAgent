@@ -12,6 +12,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using Mutagen.Bethesda.Plugins.Binary.Translations;
 using Mutagen.Bethesda.Plugins.Meta;
+using BethAgent.Records;
 using BethAgent.SchemaGen;
 
 namespace BethAgent.Query;
@@ -73,7 +74,7 @@ static class VaryingColumn
                     case ushort i: jw.WriteValue(i); break;
                     case sbyte i: jw.WriteValue(i); break;
                     case byte i: jw.WriteValue(i); break;
-                    default: throw new InvalidOperationException($"a list column's item is a {item?.GetType().Name ?? "null"}, which isn't a plain value");
+                    default: throw new NotStraightException($"a list column's item is a {item?.GetType().Name ?? "null"}, which isn't a plain value");
                 }
             }
             jw.WriteEndArray();
@@ -95,15 +96,15 @@ static class VaryingColumn
             case "Float" when b.Length == 4 && laid is null or "F32": value = BinaryPrimitives.ReadSingleLittleEndian(b); return true;
             case "String" when !item.Translated:
             {
-                var encoding = GameConstants.Get(GameInfo.Release).Encodings.NonTranslated;
+                var encoding = TextEncodings.NonTranslated;
                 // A text with its length before it (the layout's WString, the place holding the length too), or as the
                 // field's own form has it
-                if (laid == "WString") { if (b.Length < 2) return false; value = BinaryStringUtility.ProcessWholeToZString(b[2..], encoding); return true; }
+                if (laid == "WString") { if (b.Length < 2 || RawPlugin.KeepsZero(b, 2)) return false; value = BinaryStringUtility.ProcessWholeToZString(b[2..], encoding); return true; }
                 if (laid != null) return false;
                 string form = item.TextForm ?? "NullTerminate";
                 if (form is not ("NullTerminate" or "PrependLength" or "PrependLengthUShort" or "PrependLengthUInt8" or "Plain")) return false;
                 int need = form switch { "PrependLength" => 4, "PrependLengthUShort" => 2, "PrependLengthUInt8" => 1, _ => 0 };
-                if (b.Length < need) return false;
+                if (b.Length < need || RawPlugin.KeepsZero(b, need)) return false;
                 value = RawPlugin.Decode(b, form, encoding);
                 return true;
             }

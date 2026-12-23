@@ -30,10 +30,10 @@ REFR	PlacedObject	PlacedObjectProjectedDecal	UnknownInt	UInt32	XPDD	Unknown*	188
 REFR	PlacedObject	PlacedObjectProjectedDecal	UnknownFloat	Float	XPDD	Unknown*	188684	188668	188684	188668	576	463603				float; range 0..1.5	0.4 x35339 | 0.6 x32503 | 0.2 x19020 | 0.8 x16762 | 1 x7871 | 0.25 x1309 | 0.804 x1301 | 0.3 x1292
 REFR	PlacedObject	PlacedObjectLighting	Unknown1	UInt32	XLIG	Unknown*	100532	100531	100532	100531	3	183438				UInt32; range 0..4.10929E+09; floatlike 0/100531; formid hits 1/100531 (REFR 1); OR 0xFFEFBFFF maxbits 21	2880154539 x100528 | 4109287140 x2 | 788799 x1
 REFR	PlacedObject	PlacedObjectLighting	Unknown2Unused	ByteArray[3]	XLIG	Unknown*+ByteArray	100532	100531	100532	100531	3	180363				bytes; len 3x100532	ABABAB x100528 | BEEEF4 x2 | 004D4E x1
-INFO	DialogResponses	DialogResponse	TextHash	ByteArray	NAM9	ByteArray	113318	113318	130222	130222	5000	33894				bytes; len 8x130222	501D54CB7B7FD501 x11 | C0C276E1F180D801 x8 | 60C854B6BC90D701 x6 | 30A5AC40B538D501 x5 | B00A1C8A4732D801 x3 | 9013F566C37CD201 x3 | 7057B78FC37CD201 x3 | F0ED3195C37CD201 x3
+INFO	DialogResponses	DialogResponse	NAM9	ByteArray	NAM9	ByteArray	113318	113318	130222	130222	5000	33894				bytes; len 8x130222	501D54CB7B7FD501 x11 | C0C276E1F180D801 x8 | 60C854B6BC90D701 x6 | 30A5AC40B538D501 x5 | B00A1C8A4732D801 x3 | 9013F566C37CD201 x3 | 7057B78FC37CD201 x3 | F0ED3195C37CD201 x3
 RFGP	ReferenceGroup	ReferenceGroup	MNAM	List	MNAM	unknown=true+signature-name	80584	80584	80584	80584	1	96597				list	count 3 x80584
 REFR	PlacedObject	PlacedObjectLightColor	Unknown	Int64	XLCD	Unknown*	63217	63184	63276	63210	188	122785				Int64; range -8.99999E+18..7.20576E+16; OR 0xFFFFFF01FFFFFFFF maxbits 0	-6076575255718002688 x58909 | -6076575248220681788 x497 | -6076575248220680788 x271 | -6076575248220681288 x246 | -6076575248220679788 x177 | -6076575251423035392 x166 | -6076575252515648084 x153 | -6076575248220681538 x147
-REFR	PlacedObject	LightRoundness	UsesRoundnessUnused	ByteArray[3]		ByteArray	61974	61967	61974	61967	3	96620				bytes; len 3x61974	ABABAB x61965 | 00803F x1 | 0F3000 x1
+REFR	PlacedObject	LightRoundness	Unknown	ByteArray[3]		ByteArray	61974	61967	61974	61967	3	96620				bytes; len 3x61974	ABABAB x61965 | 00803F x1 | 0F3000 x1
 NAVM	NavigationMesh	NavmeshVertex	Unknown	Int32		Unknown*	56576	56001	9955594	7061676	1	39053				Int32; range 0..1; floatlike 0/7061676; formid hits 7061676/7061676 (STAT 7061676); OR 0x1 maxbits 1	1 x7061676
 INFO	DialogResponses	DialogResponse	TROTs	RefList		signature-name	113373	57930	130284	68055	101	5582				list	count 1 x57191 | count 2 x2796 | count 3 x2600 | count 4 x1764 | count 5 x709 | count 7 x515 | count 6 x398 | count 11 x240
 REFR	PlacedObject	PlacedObject	XPCK	FormLink	XPCK	unknown=true+signature-name	3291860	23873	3291860	23873	1893	168121				formlink	316BCF:Starfield.esm x356 | 2FB21B:Starfield.esm x245 | 2FB26F:Starfield.esm x245 | 2FB281:Starfield.esm x245 | 35E9BE:Starfield.esm x218 | 3E0B57:Starfield.esm x214 | 3E0C35:Starfield.esm x210 | 2FB248:Starfield.esm x207
@@ -450,7 +450,7 @@ KEYM	Key	Model	TextureFileHashes	ByteArray	MODT	ByteArray	0	0	0	0	0	0	never set
 LCRT	LocationReferenceType	LocationReferenceType	FNAM	ByteArray	FNAM	unknown=true+signature-name+ByteArray	3053	0	3053	0	0	0	never set			bytes; len 4x3053	
 LGDI	LegendaryItem	LegendaryItem	INAM	RefList	INAM	unknown=true+signature-name	0	0	0	0	0	0	never set				
 LIGH	Light	Model	TextureFileHashes	ByteArray	MODT	ByteArray	0	0	0	0	0	0	never set				
-LIGH	Light	LightRoundness	UsesRoundnessUnused	ByteArray[3]		ByteArray	1575	0	1575	0	0	0	never set			bytes; len 3x1575	
+LIGH	Light	LightRoundness	Unknown	ByteArray[3]		ByteArray	1575	0	1575	0	0	0	never set			bytes; len 3x1575	
 LSCR	LoadScreen	Condition	Unused1	ByteArray[3]	CTDA	Unknown*+ByteArray	90	0	215	0	0	0	never set			bytes; len 3x215	
 LSCR	LoadScreen	Condition	Unused2	UInt16	CTDA	Unknown*	90	0	215	0	0	0	never set			UInt16; range 0..0	
 LVLB	LeveledBaseForm	Model	TextureFileHashes	ByteArray	MODT	ByteArray	0	0	0	0	0	0	never set				

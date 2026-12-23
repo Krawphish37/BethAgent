@@ -27,7 +27,7 @@ public static class WorldBytes
     /// <summary>The fields the readers give, as the schema names them (<see cref="Paths"/>).</summary>
     public const int Traversal = 0, NavWorldParent = 1, NavCellParent = 2, NavCellParentWorld = 3, NavEdge = 4, NavDoor = 5,
         Patterns = 6, Patterns2 = 7, MiMesh = 8, MiMerged = 9, MiPreferred = 10, MiDoor = 11, MiTravCell = 12, MiTravTrav = 13,
-        MiTravFrom = 14, MiTravTo = 15, MiWorld = 16, MiCell = 17, MiDynamicDoor = 18;
+        MiTravFrom = 14, MiTravTo = 15, MiWorld = 16, MiCell = 17;
 
     /// <summary>Each field's schema path (with its kind of object where the schema writes one).</summary>
     public static readonly string[] Paths =
@@ -37,8 +37,8 @@ public static class WorldBytes
         "NavmeshGeometry.Parent{CellNavmeshParent}.ParentWorld", "NavmeshGeometry.EdgeLinks[*].Mesh", "NavmeshGeometry.DoorTriangles[*].Door",
         "SurfacePatterns[*]", "SurfacePatterns2[*]",
         "MapInfos[*].NavigationMesh", "MapInfos[*].MergedTo[*]", "MapInfos[*].PreferredMerges[*]", "MapInfos[*].LinkedDoors[*].Door",
-        "MapInfos[*].Traversals[*].CellOrObject", "MapInfos[*].Traversals[*].Traversal", "MapInfos[*].Traversals[*].FromNavmesh", "MapInfos[*].Traversals[*].ToNavmesh",
-        "MapInfos[*].PathingCell.ParentWorld", "MapInfos[*].PathingCell.ParentCell", "MapInfos[*].DynamicLinkedDoors[*].Door",
+        "MapInfos[*].Unknown2[*].Unknown2", "MapInfos[*].Unknown2[*].Unknown3", "MapInfos[*].Unknown2[*].Unknown8", "MapInfos[*].Unknown2[*].Unknown9",
+        "MapInfos[*].PathingCell.ParentWorld", "MapInfos[*].PathingCell.ParentCell",
     };
 
     /// <summary>
@@ -69,6 +69,15 @@ public static class WorldBytes
         }
         return System.Text.RegularExpressions.Regex.Replace(path, @"\{[^}]*\}", "");
     }
+
+    /// <summary>Whether this game's layouts give the reader of a bulky subrecord (XTV2, NVNM, FNAM, NVMI): each is built
+    /// from the game's own layout of it, and a game without one (Skyrim's and Fallout 4's NVMI) has none (GAPS S252).</summary>
+    public static bool CanRead(SchemaModel m, string bulky) => bulky switch
+    {
+        "XTV2" => TraversalLayout.Of(m) != null,
+        "NVNM" or "FNAM" or "NVMI" => Bulky.Of(m, bulky, 0) != null,
+        _ => false,
+    };
 
     public const uint Xtv2 = 0x32565458, Nvnm = 0x4D4E564E, Fnam = 0x4D414E46, Nvmi = 0x494D564E;
     public const uint SigCell = 0x4C4C4543, SigRefr = 0x52464552, SigNavm = 0x4D56414E, SigSftr = 0x52544653, SigNavi = 0x4956414E;
@@ -151,7 +160,8 @@ public static class WorldBytes
                     formIdAt = at;
                     continue;
                 }
-                int size = SizeOf(kind);
+                // (bytes of a given length: the 8 at an item's end, GAPS S245)
+                int size = kind == "Bytes" && int.TryParse((string?)e.Attribute("length"), out int length) ? length : SizeOf(kind);
                 if (size < 0) return null;
                 if ((string?)e.Attribute("name") is { } name) named[name] = (at, size);
                 at += size;

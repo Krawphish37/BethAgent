@@ -60,6 +60,8 @@ public sealed class FieldDiff
     /// <summary>The first record's value as text (links labelled). Null when it has none there.</summary>
     public string? A { get; init; }
     public string? B { get; init; }
+    /// <summary>The values' own JSON, copies: a node taken out of a record's JSON as it is keeps the whole record's in memory, and a
+    /// compare of 6,044 records kept them all (7 GB for Skyrim's Update.esm, more than the service gives a command; GAPS S279).</summary>
     public JsonNode? AJson { get; init; }
     public JsonNode? BJson { get; init; }
     public string? Note { get; init; }
@@ -101,6 +103,10 @@ public sealed record ListMatch(string Path, string How);
 /// <summary>The result of comparing two records.</summary>
 public sealed class RecordDiff
 {
+    /// <summary>The name a move goes by among the fields: the record is in another topic, cell, worldspace or quest than the
+    /// other version of it (<see cref="CompareSession.AddMove"/>, GAPS S279). No Mutagen field has this name.</summary>
+    public const string GroupParent = "GroupParent";
+
     public required string TypeA { get; init; }
     public required string TypeB { get; init; }
     public string? SignatureA { get; init; }
@@ -129,12 +135,14 @@ public sealed class RecordDiff
     /// record's fields, under a heading that says it is the same value. The record header's own numbers aren't.</summary>
     public IEnumerable<FieldDiff> Rewritten => All.Where(d => d.Class is DiffClass.Layout or DiffClass.WrittenAnotherWay);
     /// <summary>The record's own fields that hold only a difference that is the same value written another way, each once.</summary>
+    /// <summary>Texts the two records store in different encodings (TextForms), named with <see cref="RewrittenFields"/>.</summary>
+    public List<string> TextForms { get; } = new();
     public List<string> RewrittenFields
     {
         get
         {
             var values = TopFields.ToHashSet(StringComparer.Ordinal);
-            return Rewritten.Select(d => d.Top).Where(t => !values.Contains(t)).Distinct(StringComparer.Ordinal).ToList();
+            return Rewritten.Select(d => d.Top).Where(t => !values.Contains(t)).Distinct(StringComparer.Ordinal).Concat(TextForms).ToList();
         }
     }
     /// <summary>True when every difference that counts is one SF1Edit's "identical to master" leaves aside (GAPS S49).</summary>
@@ -145,6 +153,8 @@ public sealed class RecordDiff
     public bool Same => !DifferentTypes && !All.Any(d => d.Class == DiffClass.Value);
     /// <summary>The record's own fields that differ, each once, in order.</summary>
     public List<string> TopFields => Values.Select(d => d.Top).Distinct(StringComparer.Ordinal).ToList();
+    /// <summary>The same for people: a move in words ("moved to another topic") instead of the name it goes by.</summary>
+    public List<string> ShownFields => TopFields.Select(f => f == GroupParent ? Values.First(d => d.Top == f).Readable : f).ToList();
     public string? HowMatched(string listPath) => Lists.FirstOrDefault(l => l.Path == listPath)?.How;
 
     public JsonObject ToJson()

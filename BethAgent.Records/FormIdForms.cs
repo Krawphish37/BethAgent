@@ -3,11 +3,11 @@
 //  - the full index: the plugin's place after its Full masters (03000866), as the Creation Kit writes a small .esm;
 //  - the Small (light) plugin form: FE + the plugin's place after its Small masters + 3 hex digits (FE001866);
 //  - the Medium plugin form: FD + its place after its Medium masters + 4 hex digits (FD010866).
-// xEdit and Mutagen write the form the plugin's header gives (FE for Small, FD for Medium). A file edited by both kinds
+// xEdit writes the form the plugin's header gives (FE for Small, FD for Medium). A file edited by both kinds
 // of tool can hold both forms, even in one record (12 darkstarpatch_* files; Mutagen's C158/C163).
 // check's "FormID forms" rules count the forms; the raw view says which one a record header uses and what it means.
 // The header's FormID is read from the file (4 bytes at 12); where a record's links to its own records sit, and in which
-// form, Mutagen says since fixes.16 (GetStoredFormIds, C203; GAPS Part 2 row 35). The rule itself is Mutagen's since
+// form, the byte link walk says (GAPS S243). The rule itself is Mutagen's since
 // fixes.20 (C58 W8): which numbering a stored value is in (its FormID), whether it is the plugin's own record and at its
 // own place or past the list (SeparatedMasterPackage.Classify), the own index of each numbering (OwnIndex), through the
 // plugin's FormIdResolver. Only the wording is BethAgent's.
@@ -24,7 +24,7 @@ namespace BethAgent.Records;
 public enum StoredForm : byte { FullIndex = 0, Small = 1, Medium = 2 }
 
 /// <summary>One stored FormID of a link to the plugin's own record: the subrecord it sits in, where, its bytes and its
-/// form (Mutagen's <see cref="StoredFormIdForm"/>; one past the list is told by its top byte, as for the headers).</summary>
+/// form (offset -1: somewhere in it, the walk of a bulky subrecord doesn't say where) (Mutagen's <see cref="StoredFormIdForm"/>; one past the list is told by its top byte, as for the headers).</summary>
 public readonly record struct OwnLinkPlace(string Subrecord, int Offset, uint Raw, StoredForm Form);
 
 public static class FormIdForms
@@ -48,6 +48,10 @@ public static class FormIdForms
         atOwnNumber = own && form != StoredFormIdForm.PastTheList;
         return own;
     }
+
+    /// <summary>Whether a stored FormID's first byte is a place in the plugin's master list or its own, not one past it
+    /// (Mutagen's IsPastTheList, which keeps a number such as 1.0 from reading as a FormID).</summary>
+    public static Func<uint, bool> InList(FormIdResolver ids) => raw => ids.Package.Classify(raw, out _) != StoredFormIdForm.PastTheList;
 
     /// <summary>The form the plugin's header gives its own records: FE for Small, FD for Medium, the full index for Full.</summary>
     public static StoredForm Implied(MasterStyle self) => !PluginHeader.SeparatedMasters ? StoredForm.FullIndex
@@ -129,17 +133,22 @@ public static class FormIdForms
     }
 
     /// <summary>
-    /// Where a record's FormIDs that name the plugin's own records are stored, and in which form: Mutagen's
-    /// GetStoredFormIds (C203, fixes.16), which writes the record into a scratch buffer as it would write it back (the
-    /// stored forms kept) and notes where each link and FormKey goes, from the record definitions. The header's FormID
-    /// isn't one of them. A FormID Mutagen writes but couldn't find in the bytes is <paramref name="notFound"/>. The
-    /// places come in the record's order (by its subrecords in <paramref name="raw"/>, then the offset).
+    /// Where a record's links to the plugin's own records are stored, and in which form: BethAgent's byte link walk
+    /// (<see cref="LinkByteWalker"/>, held against Mutagen's value positions by bethrecord-tests link-positions) gives each
+    /// link's place and its four bytes. The header's FormID isn't one of them. The places come in the record's order.
+    /// Of the <paramref name="wanted"/> links Mutagen's own read of the record holds, those the walk places nowhere are
+    /// <paramref name="notFound"/>.
     /// </summary>
-    public static List<OwnLinkPlace> OwnLinks(LoadedRecord rec, RawRecord raw, out int notFound)
+    // 0 and FFFFFFFF are no link (Mutagen reads a dialogue response's Emotion FFFFFFFF as None): neither is counted
+    public static List<OwnLinkPlace> OwnLinks(LinkByteWalker walker, string type, RawRecord raw, bool localized, FormIdResolver ids, long wanted, out long notFound, Func<uint, string?>? sigOf = null)
     {
-        notFound = 0;
-        // Mutagen no longer says in which form a FormID was stored (the byte-keeping part that did, GetStoredFormIds,
-        // is out of the clean base): no places are reported. In every game but Starfield there is one form anyway.
-        return new List<OwnLinkPlace>();
+        var places = new List<OwnLinkPlace>();
+        // (a navmesh's links and the other bulky subrecords' come with no offset, -1, each of them once: the four bytes tell
+        // the form all the same. Until S261 they were passed over, and check said their places weren't found)
+        int unplaced = 0;
+        foreach (var f in walker.Walk(LinkByteWalker.FieldsOf(walker.Schema, type), raw, localized, sigOf, InList(ids)).Where(f => f.Raw is not (0 or 0xFFFFFFFF)).DistinctBy(f => (f.Subrecord, f.Offset >= 0 ? f.Offset : --unplaced)).OrderBy(f => f.Subrecord).ThenBy(f => f.Offset))
+            if (IsOwn(f.Raw, ids, out _, out _)) places.Add(new OwnLinkPlace(raw.Subrecords[f.Subrecord].Signature, f.Offset, f.Raw, FormOf(f.Raw)));
+        notFound = Math.Max(0, wanted - places.Count);
+        return places;
     }
 }

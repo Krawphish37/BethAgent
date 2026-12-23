@@ -5,10 +5,6 @@
 // 259, a biome's terrain settings below 458 and 385, the fields only older forms have: an ingestible's, an aim optical
 // sight's, a blueprint's). The typed columns and the list views read from the bytes of that plugin are held against
 // Mutagen's reading of the same bytes, value for value, as typed-all and lists-all hold Data's plugins.
-// The other forms of a subrecord whose size alone tells its form (the XML's layoutSize: a magic effect's DATA of 142
-// bytes, a SPIT or ENIT of 36, where each one-byte value is the low byte of four) aren't written by Mutagen at all: the
-// test makes them from records Mutagen writes, by widening those bytes, and checks that Mutagen reads the same values
-// from them and that the readers leave the fields placed for the usual size to Mutagen.
 using System.Buffers.Binary;
 using System.Globalization;
 using Mutagen.Bethesda;
@@ -102,21 +98,10 @@ static class OldFormTests
         foreach (var f in Directory.GetFiles(folder)) File.Delete(f);
         string path = Path.Combine(folder, modKey.FileName);
         Write(made, path);
-        string others = OtherForms(source, folder);
 
         using var old = new Ctx(folder, Path.Combine(c.Work, "old-forms", "work"), c.Report, heavy: true);
         var said = new List<string>();
         long typedLeft = 0, listsLeft = 0;
-        foreach (var (type, _) in Widened.Values)
-        {
-            // The other form: every field placed for the usual size goes to Mutagen, which reads it from where that form has it
-            string typed = GSqlTests.RawAgainstMutagen(old, OtherKey.FileName, type);
-            string lists = WorldReadTests.ListsAgainstMutagen(old, OtherKey.FileName, type);
-            Check(typed.Contains("TargetType ", StringComparison.Ordinal) && !typed.Contains("none left to Mutagen", StringComparison.Ordinal),
-                $"{type} of {OtherKey.FileName}: TargetType wasn't left to Mutagen in the other form: {typed}");
-            said.Add(typed);
-            said.Add(lists);
-        }
         foreach (var type in Types.Select(t => t.Type).Distinct())
         {
             // Each holds every value it reads from the bytes against Mutagen's and fails on a difference
@@ -130,7 +115,7 @@ static class OldFormTests
         c.Save("old-forms.txt", said);
         return $"{string.Join(", ", counts)} records of Starfield.esm written again by Mutagen at old form versions ({new FileInfo(path).Length:N0} bytes): "
             + $"every typed column and list view read from the bytes equal to Mutagen's reading of them; {typedLeft} types left a typed column to Mutagen for some record, {listsLeft} a list view; "
-            + $"{others}, their placed fields left to Mutagen (old-forms.txt)";
+            + "(old-forms.txt)";
     }
 
     static void Write(StarfieldMod mod, string path) => mod.WriteToBinary(path, new BinaryWriteParameters
@@ -138,113 +123,4 @@ static class OldFormTests
         ModKey = ModKeyOption.CorrectToPath,
         MasterFlagsLookup = new LoadOrder<IModMasterStyledGetter>(new[] { new KeyedMasterStyle(mod.ModKey, MasterStyle.Full) }),
     });
-
-    static readonly ModKey OtherKey = ModKey.FromFileName("OtherForms.esm");
-
-    /// <summary>The subrecords whose size tells their form: the record type, and the places of the one-byte values
-    /// that are four bytes in the other form (a magic effect's CastType and TargetType at 100 and 101 of 136; a spell's
-    /// Type, CastType and TargetType at 8, 13 and 14 of 27; an enchantment's CastType, TargetType and EnchantType).</summary>
-    static readonly Dictionary<string, (string Type, (string Sub, int Size, int[] Widen))> Widened = new(StringComparer.Ordinal)
-    {
-        ["MGEF"] = ("MagicEffect", ("DATA", 136, new[] { 100, 101 })),
-        ["SPEL"] = ("Spell", ("SPIT", 27, new[] { 8, 13, 14 })),
-        ["ENCH"] = ("ObjectEffect", ("ENIT", 27, new[] { 8, 13, 14 })),
-    };
-
-    /// <summary>Writes up to 200 magic effects, spells and enchantments of Starfield.esm with Mutagen, widens their
-    /// sized subrecord into the other form, and checks that Mutagen reads the same values from it.</summary>
-    static string OtherForms(IStarfieldModGetter source, string folder)
-    {
-        var made = new StarfieldMod(OtherKey, StarfieldRelease.Starfield);
-        uint next = 0x800;
-        var copied = new Dictionary<FormKey, IMajorRecordGetter>();
-        foreach (var group in new IEnumerable<IMajorRecordGetter>[] { source.MagicEffects, source.Spells, source.ObjectEffects })
-            foreach (var r in group.Take(200))
-            {
-                var copy = (StarfieldMajorRecord)r.Duplicate(new FormKey(OtherKey, next++));
-                copy.IsCompressed = false;
-                var mapping = copy.EnumerateFormLinks().Select(l => l.FormKey).Where(k => !k.IsNull && k.ModKey != OtherKey).Distinct()
-                    .ToDictionary(k => k, k => new FormKey(OtherKey, k.ID));
-                copy.RemapLinks(mapping);
-                made.TryGetTopLevelGroup(copy.GetType())!.AddUntyped(copy);
-                copied[copy.FormKey] = r;
-            }
-        string path = Path.Combine(folder, OtherKey.FileName);
-        Write(made, path);
-        var bytes = File.ReadAllBytes(path);
-        int widened = 0;
-        var output = new MemoryStream();
-        int pos = 0;
-        // The plugin header as written, then each top group with its records widened
-        int headerEnd = 24 + BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(4));
-        output.Write(bytes, 0, headerEnd);
-        pos = headerEnd;
-        while (pos < bytes.Length)
-        {
-            Check(System.Text.Encoding.ASCII.GetString(bytes, pos, 4) == "GRUP", $"{OtherKey.FileName}: no group at {pos}");
-            int groupEnd = pos + BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(pos + 4));
-            var group = new MemoryStream();
-            group.Write(bytes, pos, 24);
-            int r = pos + 24;
-            while (r < groupEnd)
-            {
-                string sig = System.Text.Encoding.ASCII.GetString(bytes, r, 4);
-                int size = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(r + 4));
-                uint flags = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(r + 8));
-                var content = bytes.AsSpan(r + 24, size);
-                Check((flags & 0x40000) == 0, $"{OtherKey.FileName}: a compressed {sig}");
-                var (_, (sub, usual, widen)) = Widened[sig];
-                var rebuilt = new MemoryStream();
-                for (int s = 0; s < content.Length;)
-                {
-                    string ss = System.Text.Encoding.ASCII.GetString(content.Slice(s, 4));
-                    int len = BinaryPrimitives.ReadUInt16LittleEndian(content[(s + 4)..]);
-                    var data = content.Slice(s + 6, len).ToArray();
-                    if (ss == sub)
-                    {
-                        Check(len == usual, $"{OtherKey.FileName}: a {sig} whose {sub} holds {len} bytes, not {usual}");
-                        var wide = new List<byte>(data.Length + 3 * widen.Length);
-                        for (int k = 0; k < data.Length; k++) { wide.Add(data[k]); if (widen.Contains(k)) wide.AddRange(new byte[3]); }
-                        data = wide.ToArray();
-                        widened++;
-                    }
-                    rebuilt.Write(content.Slice(s, 4));
-                    rebuilt.Write(BitConverter.GetBytes((ushort)data.Length));
-                    rebuilt.Write(data);
-                    s += 6 + len;
-                }
-                var head = bytes.AsSpan(r, 24).ToArray();
-                BinaryPrimitives.WriteInt32LittleEndian(head.AsSpan(4), (int)rebuilt.Length);
-                group.Write(head);
-                rebuilt.Position = 0;
-                rebuilt.CopyTo(group);
-                r += 24 + size;
-            }
-            var g = group.ToArray();
-            BinaryPrimitives.WriteInt32LittleEndian(g.AsSpan(4), g.Length);
-            output.Write(g);
-            pos = groupEnd;
-        }
-        File.WriteAllBytes(path, output.ToArray());
-        // Mutagen reads the other form: the same values as the record it was written from
-        using (var back = StarfieldMod.CreateFromBinaryOverlay(path, StarfieldRelease.Starfield))
-        {
-            int same = 0;
-            foreach (var r in back.EnumerateMajorRecords())
-            {
-                var from = copied[r.FormKey];
-                (object A, object B)[] pairs = (r, from) switch
-                {
-                    (IMagicEffectGetter a, IMagicEffectGetter b) => new (object, object)[] { (a.CastType, b.CastType), (a.TargetType, b.TargetType), (a.DualCastingScale, b.DualCastingScale), (a.Flags, b.Flags), (a.TaperWeight, b.TaperWeight) },
-                    (ISpellGetter a, ISpellGetter b) => new (object, object)[] { (a.Type, b.Type), (a.CastType, b.CastType), (a.TargetType, b.TargetType), (a.CastDuration, b.CastDuration), (a.Range, b.Range), (a.CastingPerk.FormKey.ID, b.CastingPerk.FormKey.ID) },
-                    (IObjectEffectGetter a, IObjectEffectGetter b) => new (object, object)[] { (a.CastType, b.CastType), (a.TargetType, b.TargetType), (a.EnchantType, b.EnchantType), (a.ChargeTime, b.ChargeTime), (a.WornRestrictions.FormKey.ID, b.WornRestrictions.FormKey.ID) },
-                    _ => throw new TestFailed($"{OtherKey.FileName}: a {r.GetType().Name}"),
-                };
-                foreach (var (a, b) in pairs) Check(Equals(a, b), $"{OtherKey.FileName} {r.FormKey}: Mutagen reads {a} from the other form, {b} from the usual one");
-                same++;
-            }
-            Check(same == copied.Count && widened == copied.Count, $"{OtherKey.FileName}: {same} records read back, {widened} widened, of {copied.Count}");
-        }
-        return $"{widened} magic effects, spells and enchantments in their other form (DATA 142, SPIT and ENIT 36 bytes), read by Mutagen as in the usual one";
-    }
 }

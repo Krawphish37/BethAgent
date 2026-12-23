@@ -19,13 +19,15 @@ public sealed partial class CompareSession
     /// <summary>
     /// Whether an override holds the same record as the version before it, told from the bytes alone: true when the
     /// decompressed subrecords and the record flags (the compressed bit aside) are equal and the two plugins number
-    /// FormIDs the same way; false when the bytes differ; null when the plugins number FormIDs differently, so equal
-    /// bytes wouldn't prove anything.
+    /// FormIDs the same way; false when the bytes differ; null when the plugins number FormIDs differently, or the record
+    /// sits in another cell or topic, so equal bytes wouldn't prove anything.
     /// </summary>
     public static bool? SameBytes(RecordEngine mineEngine, RecordRef mine, RecordEngine baseEngine, RecordRef @base)
     {
         var pm = mineEngine.Index.Plugins[mine.Plugin]; var pb = baseEngine.Index.Plugins[@base.Plugin];
         if (!SameFormIdSpace(pm, pb)) return null;
+        // The same bytes in another cell or topic aren't the same record: the bytes alone don't tell (GAPS S279)
+        if (Moved(baseEngine.Index.Describe(@base), mineEngine.Index.Describe(mine))) return null;
         RawRecord a, b;
         try { a = mineEngine.Raw(mine); b = baseEngine.Raw(@base); }
         catch (RecordException e) { throw new CompareException(e.Message); }

@@ -420,6 +420,16 @@ internal sealed partial class ItemLocator
                 bool same = parts.Length == 3 && parts.Zip(have).All(x => short.TryParse(x.First, NumberStyles.Integer, CultureInfo.InvariantCulture, out short v) && v == x.Second);
                 return (same, null, string.Join(", ", have.Select(v => v.ToString(CultureInfo.InvariantCulture))));
             }
+            case "P2Int16" when b.Length == 4 && el.ValueKind == JsonValueKind.String:
+            {
+                // Two int16; Mutagen's JSON writes them "x, y", stored x then y (y then x where the XML swaps them)
+                var parts = el.GetString()!.Split(',', StringSplitOptions.TrimEntries);
+                short first = BinaryPrimitives.ReadInt16LittleEndian(b), second = BinaryPrimitives.ReadInt16LittleEndian(b[2..]);
+                bool swapped = note != null && note.Contains(BethAgent.SchemaGen.LoquiXml.SwapCoordsNote, StringComparison.Ordinal);
+                var have = swapped ? new[] { second, first } : new[] { first, second };
+                bool same = parts.Length == 2 && parts.Zip(have).All(x => short.TryParse(x.First, NumberStyles.Integer, CultureInfo.InvariantCulture, out short v) && v == x.Second);
+                return (same, null, string.Join(", ", have.Select(v => v.ToString(CultureInfo.InvariantCulture))));
+            }
             case "RecordType" when b.Length == 4 && el.ValueKind == JsonValueKind.String:
             {
                 string chars = Encoding.Latin1.GetString(b);
@@ -474,10 +484,12 @@ internal sealed partial class ItemLocator
             {
                 var body = b.Length > 0 && b[^1] == 0 ? b[..^1] : b;
                 string s = el.GetString()!;
-                bool same = body.SequenceEqual(Encoding.UTF8.GetBytes(s)) || body.SequenceEqual(Encoding.Latin1.GetBytes(s));
+                bool same = Same(body, s);
                 // A 4-byte text of an object-mod property: Mutagen stops it at the first zero
-                if (!same) { int z = body.IndexOf((byte)0); if (z >= 0) same = body[..z].SequenceEqual(Encoding.Latin1.GetBytes(s)); }
-                return (same, null, "\"" + Encoding.Latin1.GetString(body).TrimEnd('\0') + "\"");
+                if (!same) { int z = body.IndexOf((byte)0); if (z >= 0) same = Same(body[..z], s); }
+                return (same, null, "\"" + TextEncodings.NonTranslated.GetString(body).TrimEnd('\0') + "\"");
+
+                static bool Same(ReadOnlySpan<byte> bytes, string text) { foreach (var form in TextEncodings.Forms(text, translated: false)) if (bytes.SequenceEqual(form)) return true; return false; }
             }
         }
         return (null, null, null);
@@ -525,6 +537,9 @@ internal sealed partial class ItemLocator
         public FieldDef? Item;
         public ObjDef? ItemObject;
         public GroupKind Kind;
+        /// <summary>A step that reads a run of its subrecords (Skyrim's AvailableMorphs.Parse: MPAI, MPAV, …): it takes
+        /// every one of <see cref="Sigs"/> that follows.</summary>
+        public bool Run;
         public string? Own, Counter, ItemSig;
         public string? Ref;
         public string? Map;
@@ -557,6 +572,7 @@ internal sealed partial class ItemLocator
         public readonly Dictionary<List<Group>, Dictionary<string, int[]>> Accepting = new(ReferenceEqualityComparer.Instance);
         /// <summary>For an object's groups: the signatures several of its fields each take whole.</summary>
         public readonly Dictionary<List<Group>, HashSet<string>> Repeated = new(ReferenceEqualityComparer.Instance);
+        public readonly Dictionary<List<Group>, HashSet<string>> Apart = new(ReferenceEqualityComparer.Instance);
     }
 
     readonly Tables _t;
@@ -589,13 +605,13 @@ internal sealed partial class ItemLocator
         if (_t.Groups.TryGetValue((obj, map), out var have)) return have;
         var list = new List<Group>();
         var byName = new Dictionary<string, Group>(StringComparer.Ordinal);
-        foreach (var (f, _) in _m.AllFields(obj))
+        foreach (var (f, level) in _m.AllFields(obj))
         {
             if (f.Kind == "Break") continue;
             if (!byName.TryGetValue(f.Name, out var g))
             {
                 if (f.Path != f.Name) continue;
-                g = new Group { Name = f.Name, Main = f, Map = f.SigMap ?? map };
+                g = new Group { Name = f.Name, Main = f, Map = f.SigMap ?? _m.InheritedMap(obj, level, map) };
                 byName[f.Name] = g; list.Add(g);
                 continue;
             }
@@ -651,10 +667,18 @@ internal sealed partial class ItemLocator
             g.Kind = GroupKind.Other; g.Sigs.Clear(); g.Sigs.UnionWith(f.CustomSubrecordList.Where(s => !taken.Contains(s)));
             return;
         }
-        if (f.Custom && !conditions && f.Kind != "CustomLogic" && !StepList(f) && !PlacedFill(f) && (f.Subrecord == null || customSigs.Contains(f.Subrecord))) { g.Kind = GroupKind.InCustom; g.Sigs.Clear(); return; }
+        if (f.Custom && !conditions && f.Kind != "CustomLogic" && f.CustomSize == null && !StepList(f) && !PlacedFill(f) && (f.Subrecord == null || customSigs.Contains(f.Subrecord))) { g.Kind = GroupKind.InCustom; g.Sigs.Clear(); return; }
         // A parsing step of its own subrecords (a terminal menu item's TargetParse: UNAM, TNAM, BNAM): Mutagen's generated
         // reader hands them to it, so they are the object's (an item doesn't end at them)
         if (f.Kind == "CustomLogic" && f.Subrecord == null && f.CustomSubrecordList.Count > 0) { g.Kind = GroupKind.Other; g.Sigs.Clear(); g.Sigs.UnionWith(f.CustomSubrecordList); return; }
+        // A step with a subrecord of its own whose reader goes on to read others (Skyrim's AvailableMorphs.Parse: each MPAI
+        // and the MPAV after it, GAPS S252): all of them are the object's
+        if (f.Kind == "CustomLogic" && own != null && f.CustomSubrecordList.Count > 1)
+        {
+            g.Kind = GroupKind.Other; g.Run = true; g.Sigs.Clear();
+            g.Sigs.UnionWith(f.CustomSubrecordList.Select(s => SchemaModel.MapSig(g.Map, s) ?? s));
+            return;
+        }
         g.Marker = f.Marker; g.EndMarker = f.EndMarker;
         if (g.Marker != null) g.Sigs.Add(g.Marker);
         if (g.EndMarker != null) g.Sigs.Add(g.EndMarker);
@@ -778,6 +802,12 @@ internal sealed partial class ItemLocator
                 }
             }
         _visitingTriggers.Remove((obj, map));
+        // (not one of them that Mutagen's own list for the object leaves out: a Fallout 4 model's flags, GAPS S277)
+        if (od is { Struct: false } && _m.Variants(obj).Count == 0 && ObjectStarts.Of(obj) is { } begin)
+        {
+            var own = begin.Select(b => SchemaModel.MapSig(map, b) ?? b).ToHashSet(StringComparer.Ordinal);
+            if (set.Overlaps(own)) set.IntersectWith(own);
+        }
         return _t.Triggers[(obj, map)] = set;
     }
 
@@ -895,6 +925,19 @@ internal sealed partial class ItemLocator
         return _t.Repeated[groups] = set;
     }
 
+    /// <summary>The signatures several of an object's fields name, a list among them, and share no subrecord of: none of
+    /// them stands at an offset or is read by hand, so each takes a subrecord of its own (a planet's MasterWorldspaces, a
+    /// list, and its BodyType, one byte, both CNAM: GAPS S261). A data block with a list in it has places, the first at 0.
+    /// (Without a list the schema doesn't tell: the 45 fields of a Fallout 4 effect shader's DNAM have no offset either,
+    /// for the first is there in old forms only.)</summary>
+    HashSet<string> ApartSigs(List<Group> groups)
+    {
+        if (_t.Apart.TryGetValue(groups, out var have)) return have;
+        return _t.Apart[groups] = groups.Where(g => g.Own != null).GroupBy(g => g.Own!)
+            .Where(own => own.Count() > 1 && own.Any(g => g.Main.Kind is "List" or "Array") && own.All(g => !g.Main.Custom && g.Main.Kind != "CustomLogic" && g.Main.Offset == null && !g.Main.OffsetRel && g.Main.LayoutOffset == null))
+            .Select(own => own.Key).ToHashSet(StringComparer.Ordinal);
+    }
+
     bool Accepts(Group g, string s) => (g.Marker != null && s == g.Marker) || AcceptsBody(g, s);
 
     bool AcceptsBody(Group g, string s) => g.Kind switch
@@ -911,7 +954,8 @@ internal sealed partial class ItemLocator
         GroupKind.PerkEffects => s == "PRKE",
         GroupKind.GenderedOne => s == g.Own,
         GroupKind.GenderedMarkers => s == g.MaleMarker || s == g.FemaleMarker,
-        GroupKind.GenderedSplit => g.Sigs.Contains(s),
+        // (each half begins as its object does: GAPS S277)
+        GroupKind.GenderedSplit => Triggers(g.Male!.RefObject!, g.Male.SigMap ?? g.Map).Contains(s) || Triggers(g.Female!.RefObject!, g.Female.SigMap ?? g.Map).Contains(s),
         GroupKind.Other => g.Sigs.Contains(s),
         _ => false,
     };
@@ -1028,7 +1072,11 @@ internal sealed partial class ItemLocator
                 return Math.Max(p, i + 1);
             }
             default:
-                return i + 1;
+            {
+                int p = i + 1;
+                if (g.Run) while (p < to && g.Sigs.Contains(Sig(p))) p++;
+                return p;
+            }
         }
     }
 
@@ -1067,6 +1115,23 @@ internal sealed partial class ItemLocator
     }
 
     /// <summary>Where one item of an object that is several subrecords ends, starting at <paramref name="p"/>.</summary>
+    /// <summary>The kind of <paramref name="refObj"/> an item is when each kind starts with subrecords of its own and
+    /// <paramref name="sig"/> is one kind's: Mutagen's generated reader switches on that subrecord (a script's SCRO or SCRV,
+    /// a landscape layer's BTXT or ATXT). A kind's own: not those of the kinds derived from it (GAPS S252). Null otherwise.</summary>
+    string? KindByFirstSubrecord(string refObj, string? map, string sig)
+    {
+        var targets = _m.Targets(refObj);
+        if (targets.Count < 2) return null;
+        HashSet<string> Own(string k)
+        {
+            var set = new HashSet<string>(Triggers(k, map), StringComparer.Ordinal);
+            foreach (var v in _m.Variants(k)) set.ExceptWith(Triggers(v, map));
+            return set;
+        }
+        return targets.Where(t => Own(t.Name).Contains(sig)).Take(2).ToList() is [var one]
+            && targets.All(t => t.Name == one.Name || !Own(t.Name).Overlaps(Own(one.Name))) ? one.Name : null;
+    }
+
     int ParseItem(string obj, string? map, int p, int to)
     {
         var sigs = ObjSigs(obj, map);
@@ -1083,14 +1148,18 @@ internal sealed partial class ItemLocator
         }
         // Without an end marker: the item's fields in order; it ends at a subrecord it can't hold or a field it already had
         var groups = new List<Group>();
-        foreach (var o in new[] { obj }.Concat(_m.Variants(obj))) groups.AddRange(Groups(o, map).Where(g => !groups.Any(x => x.Name == g.Name)));
+        // An item whose first subrecord says its kind: that kind's fields (AlphaLayer's Header is an ATXT, BaseLayer's a BTXT)
+        if (p < to && _m.Objects.TryGetValue(obj, out var bo) && bo.SelectedBy == null && KindByFirstSubrecord(obj, map, Sig(p)) is { } kind) groups.AddRange(Groups(kind, map));
+        else foreach (var o in new[] { obj }.Concat(_m.Variants(obj))) groups.AddRange(Groups(o, map).Where(g => !groups.Any(x => x.Name == g.Name)));
         var scratch = new Dictionary<int, List<(int, int)>>();
         int cur = -1, i = p;
         var done = new HashSet<string>(StringComparer.Ordinal);
         // shortCircuitToLastRequired: the fields come in any order until the last one that is never null was read
         // (a field another field's reader fills, the XML's NoGeneration: a subgraph's Perspective, which Role's reader fills
-        // from SRAF, is no step of the generated reader)
-        var lastRequired = _m.Objects.TryGetValue(obj, out var od) && od.ShortCircuit != null ? groups.LastOrDefault(x => !x.Main.Nullable && x.Main.FilledBy == null) : null;
+        // from SRAF, is no step of the generated reader; where the XML doesn't say that it is filled so, as rebuild.2's
+        // doesn't, no subrecord is its own: GAPS S261, two subgraphs' keywords ran together)
+        var lastRequired = _m.Objects.TryGetValue(obj, out var od) && od.ShortCircuit != null
+            ? groups.LastOrDefault(x => !x.Main.Nullable && x.Main.FilledBy == null && sigs.Any(s => Accepts(x, s))) : null;
         bool pastLast = false;
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
         while (i < to)

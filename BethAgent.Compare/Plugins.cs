@@ -71,6 +71,8 @@ public sealed class PluginsAnswer : CompareAnswer
     public int NotOfPlugin { get; set; }
     public int RecordsA { get; set; }
     public int RecordsB { get; set; }
+    /// <summary>Two versions of one plugin: what their headers say otherwise (flags, masters, author ...). Empty: nothing (GAPS S278).</summary>
+    public List<string> Headers { get; } = new();
     public List<RepeatedEditorId> Repeated { get; } = new();
     public int RepeatedRecords { get; set; }
 
@@ -82,6 +84,7 @@ public sealed class PluginsAnswer : CompareAnswer
     {
         json["a"] = A; json["b"] = B; json["mode"] = Mode; json["match"] = Match == MatchBy.FormKey ? "formkey" : "editorid";
         if (Patch != null) { json["patch"] = Patch; json["mastered"] = Mastered; }
+        else json["headers"] = new JsonArray(Headers.Select(h => (JsonNode)h).ToArray());
         json["counts"] = new JsonObject
         {
             ["recordsA"] = RecordsA, ["recordsB"] = RecordsB, ["added"] = Added, ["removed"] = Removed, ["changed"] = Changed, ["unchanged"] = Unchanged,
@@ -111,6 +114,8 @@ public sealed class PluginsAnswer : CompareAnswer
         body.Head.Add($"Added: {N(Added)}. Removed: {N(Removed)}. Changed: {N(Changed)}. Unchanged: {N(Unchanged)}" + (MovedOnly > 0 ? $" ({N(MovedOnly)} of them under another FormKey)" : "") +
             (SameValue.Count > 0 ? $" ({N(SameValue.Count)} of them the same values with a field written another way, listed below)" : "") +
             (Rows.Any(r => r.Class == PairClass.NotRead) ? $". Couldn't be read: {N(Rows.Count(r => r.Class == PairClass.NotRead))}" : "") + ".");
+        if (Mode != "patch")
+            body.Head.Add(Headers.Count == 0 ? "The plugin headers say the same (flags, masters, version, author, description)." : "The plugin headers differ: " + string.Join("; ", Headers) + ".");
         if (Repeated.Count > 0)
         {
             body.Head.Add($"WARNING: {Plural(Repeated.Count, "EditorID")} {(Repeated.Count == 1 ? "is" : "are")} repeated in a file ({N(RepeatedRecords)} records share an EditorID with another record of the same type). They can't be paired by EditorID, so they are paired by FormKey:");
@@ -124,7 +129,7 @@ public sealed class PluginsAnswer : CompareAnswer
             body.Head.Add("Changed records by type and field:");
             body.Head.Add("| Records | Type | Fields |");
             body.Head.Add("| ---: | :--- | :--- |");
-            var tally = changed.GroupBy(r => (r.Signature, Fields: string.Join(", ", r.Diff!.TopFields.OrderBy(f => f, StringComparer.Ordinal)))).OrderByDescending(g => g.Count()).ToList();
+            var tally = changed.GroupBy(r => (r.Signature, Fields: string.Join(", ", r.Diff!.ShownFields.OrderBy(f => f, StringComparer.Ordinal)))).OrderByDescending(g => g.Count()).ToList();
             foreach (var g in tally.Take(o.Detail ? int.MaxValue : 15)) body.Head.Add($"| {N(g.Count())} | {g.Key.Signature} | {g.Key.Fields} |");
             if (!o.Detail && tally.Count > 15) body.Head.Add($"| … | | {N(tally.Count - 15)} more combinations |");
         }
@@ -207,6 +212,20 @@ public sealed partial class Comparer
             };
             var recsA = RecordsOf(sa); var recsB = RecordsOf(sb);
             answer.RecordsA = recsA.Count; answer.RecordsB = recsB.Count;
+            if (sameName && sa.Plugin.Header is { } ha && sb.Plugin.Header is { } hb)
+            {
+                void Say(string what, object? x, object? y) { if (!Equals(x, y)) answer.Headers.Add($"{what} {x ?? "none"} in a, {y ?? "none"} in b"); }
+                Say("flags", $"0x{ha.Flags:X} ({ha.Style})", $"0x{hb.Flags:X} ({hb.Style})");
+                if (!ha.Masters.SequenceEqual(hb.Masters, StringComparer.OrdinalIgnoreCase))
+                {
+                    var gone = ha.Masters.Except(hb.Masters, StringComparer.OrdinalIgnoreCase).ToList(); var added = hb.Masters.Except(ha.Masters, StringComparer.OrdinalIgnoreCase).ToList();
+                    answer.Headers.Add("masters" + (gone.Count > 0 ? $" only in a: {string.Join(", ", gone)}" : "") + (gone.Count > 0 && added.Count > 0 ? ";" : "") + (added.Count > 0 ? $" only in b: {string.Join(", ", added)}" : "")
+                        + (gone.Count + added.Count == 0 ? " in another order" : ""));
+                }
+                Say("version", ha.Version, hb.Version); Say("form version", ha.FormVersion, hb.FormVersion);
+                Say("author", ha.Author, hb.Author);
+                if (!string.Equals(ha.Description, hb.Description, StringComparison.Ordinal)) answer.Headers.Add("the description differs");
+            }
             var label = Session.Labeller(sa, sb);
 
             // Pairs. By FormKey first; a FormKey a file holds twice pairs its copies in order.
@@ -261,7 +280,7 @@ public sealed partial class Comparer
 
             var options = Options(label, canonA, canonB);
             bool bytesTell = TrustEqualBytes && sameName && CompareSession.SameFormIdSpace(sa, sb);
-            int read = 0;
+            int read = 0, partial = 0;
             foreach (var (ra, rb) in pairs)
             {
                 if (ra == null || rb == null)
@@ -278,14 +297,17 @@ public sealed partial class Comparer
                     continue;
                 }
                 bool moved = ra.Key != rb.Key;
-                if (bytesTell && !moved && ra.Info.Size == rb.Info.Size && CompareSession.RawBytes(sa.Engine, ra.Ref).AsSpan().SequenceEqual(CompareSession.RawBytes(sb.Engine, rb.Ref)))
+                // (a record with the same bytes in another topic, cell or worldspace did change: GAPS S279)
+                if (bytesTell && !moved && ra.Info.Size == rb.Info.Size && !CompareSession.Moved(ra.Info, rb.Info, canonA, canonB) && CompareSession.RawBytes(sa.Engine, ra.Ref).AsSpan().SequenceEqual(CompareSession.RawBytes(sb.Engine, rb.Ref)))
                 {
                     answer.Unchanged++; answer.EqualBytes++;
                     continue;
                 }
                 try
                 {
-                    var diff = Diff(Session.View(sa.Engine, ra.Ref), Session.View(sb.Engine, rb.Ref), options);
+                    var va = Session.View(sa.Engine, ra.Ref); var vb = Session.View(sb.Engine, rb.Ref);
+                    if (CompareSession.IsPartial(va) || CompareSession.IsPartial(vb)) partial++;
+                    var diff = Diff(va, vb, options);
                     read++;
                     if (diff.Same)
                     {
@@ -305,6 +327,7 @@ public sealed partial class Comparer
                     answer.Rows.Add(new PairRow { Class = PairClass.NotRead, Signature = rb.Info.Signature, A = ra.Info.Label, B = rb.Info.Label, IsOverride = !rb.Own, Problem = e.Message });
                 }
             }
+            if (partial > 0) answer.Notes.Add($"{partial:N0} pair(s) hold a partial form, compared as the files have them: a field one leaves out isn't removed in the game, which takes it from the version before it.");
             answer.Read.Add($"{recsA.Count:N0} and {recsB.Count:N0} record headers");
             answer.Read.Add($"{read:N0} pair{(read == 1 ? "" : "s")} of records to compare" + (answer.EqualBytes > 0 ? $" ({answer.EqualBytes:N0} more told equal from the file's bytes)" : ""));
             return answer;

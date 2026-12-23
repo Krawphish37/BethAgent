@@ -30,23 +30,28 @@ Every answer below is real, cut with "…" where long. The examples are written 
 | `schema.Fields`, `schema.RecordTypes`, `schema.Enums`, … | The schema `beth_describe` reads | See "The schema tables" |
 
 - **Column names are Mutagen's field names.** A field inside an object joins the names with `_`: `ObjectBounds_First`, `Model_File`, `Transforms_InventoryIcon`. `beth_describe WEAP` lists a type's fields; never guess.
-- **A link column holds a FormKey** (`0476C4:Starfield.esm`), or NULL for a null link. FormKeys, EditorIDs and plugin names compare without regard to letter case.
+- **A link column holds a FormKey** (`0476C4:Starfield.esm`), or NULL for a null link. (In `Json` a null link is `"Null"`; one that every record should have and this one lacks, a deleted NPC's `Race`, is an empty text.) FormKeys, EditorIDs and plugin names compare without regard to letter case.
 - **`IsOverride`** is 1 when the plugin changes a record of one of its masters, 0 for its own record.
 - **`Json`** is the whole record as Mutagen's JSON. Read a field that has no column with `Json ->> '$.Path'`.
 - **Enums are names, flags are a JSON list of names** (`["AutoCalcStats"]`); the flags' list view has one row per name.
-- **Each flags column also comes as its number,** `<Field>Raw`, right after it (`EntryTypes`, `EntryTypesRaw`): every bit that is set, named or not, as an integer of the enum's width (bit 31 is 2147483648). Test a bit by its number: `(EntryTypesRaw & 0x80000000) <> 0`, the same in every type. The record header's flags have theirs already (`MajorRecordFlagsRaw`, `Forms.Flags`); `Conditions` has `FlagsRaw`.
+- **Each flags column also comes as its number,** `<Field>Raw`, right after it (`MarkerFlags`, `MarkerFlagsRaw`): every bit that is set, named or not, as an integer of the enum's width (bit 31 is 2147483648). Test a bit by its number: `(MarkerFlagsRaw & 0x100000) <> 0`, the same in every type. The record header's flags have theirs already (`MajorRecordFlagsRaw`, `Forms.Flags`); `Conditions` has `FlagsRaw`.
 ```text
-> query Starfield.esm "SELECT count(*) AS Markers, sum((EntryTypesRaw & 0x80000000) <> 0) AS EntryBit31, sum((ExitTypesRaw & 0x80000000) <> 0) AS ExitBit31 FROM Furniture_MarkerParameters;"
-| Markers | EntryBit31 | ExitBit31 |
+> query "SELECT count(*) AS Furniture, sum((MarkerFlagsRaw & 0x100000) <> 0) AS Bit20 FROM Furniture;" --plugins Starfield.esm
+| Furniture | Bit20 |
+|---|---|
+| 899 | 174 |
+```
+- **A few flags fields are a plain number with no names,** because Mutagen has none for them: a Starfield dialogue response's `Flags_Flags`, a model's `Model_LightLayer`, a placed object's `LightLayerData`. They have no `Raw` column and no list view, and `LIKE '%Random%'` finds nothing. `describe` gives each bit's number and name in its xEdit column (`beth_describe` with `Say Once` finds the field too). Test the bit: the random lines are `(Flags_Flags & 0x2) <> 0`.
+```text
+> query "SELECT count(*) AS Lines, sum((Flags_Flags & 0x2) <> 0) AS Random, sum((Flags_Flags & 0x4) <> 0) AS SayOnce FROM DialogResponses;" --plugins Starfield.esm
+| Lines | Random | SayOnce |
 |---|---|---|
-| 976 | 976 | 976 |
-[source] Starfield.esm 1.36 GB, key d1c0e07a, strings 4b75842f
-[cost] 6.47 s; read Furniture (899) from Starfield.esm in 2.67 s
+| 126347 | 44756 | 845 |
 ```
 - **`Forms.Parent`** is the record a record sits under: a placed reference's cell, a topic's quest.
 - **`Forms.DataSize`** is a record's subrecords in bytes as read (inflated when compressed; `Size` is as stored): the biggest records of a type are `SELECT EditorID, FormKey, DataSize FROM Forms WHERE Type = 'Cell' ORDER BY DataSize DESC LIMIT 5`.
 - **`Forms.Flags`** is the record header's flags as the file stores them (bytes 8-11), so a bit is counted by type without reading a record: `SELECT Sig, count(*) FROM Forms WHERE Flags & 0x40000000 GROUP BY Sig`. `FlagNames` names them by Mutagen's enum for the record's type (`NonPlayable`), plus `Deleted` and `Compressed`; a bit Mutagen has no name for is its number (`0x40000000`).
-- **`Conditions`** reads what a statement narrows it to (`WHERE Type = 'Perk'`, `FormKey`, `EditorID`), or, narrowed to nothing, every type of the scope that can hold a condition (its cost said first). Functions by count: `SELECT Function, FunctionName, count(*) FROM Conditions GROUP BY 1, 2 ORDER BY 3 DESC`. Across many plugins at once (`@official`, `@all`) the census is `profile --conditions`.
+- **`Conditions`** reads what a statement narrows it to (`WHERE Type = 'Perk'`, `FormKey`, `EditorID`), or, narrowed to nothing, every type of the scope that can hold a condition, but one too big to be read among the others (`Cell` or `NavigationMesh` of a big plugin): that is read when the query names it, and a note says which were left out. Functions by count: `SELECT Function, FunctionName, count(*) FROM Conditions GROUP BY 1, 2 ORDER BY 3 DESC`. Across many plugins at once (`@official`, `@all`) the census is `profile --conditions`.
 - **`Plugins`** is the plugins' headers: which are light or medium, which have the most records or masters, which need a given master (`json_each(Masters)`). It reads no record.
 - **A list view of a huge type (`PlacedObject_Traversals`, `Cell_Traversals`, `NavigationMeshInfoMap_MapInfos_Traversals`) reads only the records that hold the list's subrecord**, found in the plugin's bytes, when the query names no column of the type's own view: joins of two such lists across many plugins run in minutes, not "Not run". A note says how many records held it.
 - **`Records` and `Links` hold only the types a query has named so far.** A type is read when a query names its own view. To count every record, use `Forms`. A note says so when a query names `Records` or `Links`. A query narrowed by `ToKey`, `FromKey` or `FromType` reads first the types it needs (for `ToKey`, the types whose records link to it, from the link index and the schema), and says which.
@@ -58,6 +63,8 @@ Every answer below is real, cut with "…" where long. The examples are written 
 | `plugins` | Each plugin named in `plugins`, as it is. A `Plugin` column tells them apart | The default when plugins are named |
 | `winners` | For each record, the version the game uses: the last loaded plugin that holds it | The default when no plugin is named |
 | `versions` | Every copy in every loaded plugin. Every typed view also has `LoadOrder` and `IsWinner` | On request |
+
+**Partial forms** (Starfield and Fallout 4: cells, quests, topics, locations, worldspaces; Skyrim: cells). A record with the header flag 0x4000 holds only what its plugin changes, and the game keeps the version before it for the rest. In the winners scope such a winner is shown as the game has it, laid over the version before it in the load order, and a note says which plugin's partial form lies over which plugin's version. The `plugins` and `versions` scopes show it as written. `Forms` is the record headers, so its flag stays: `SELECT FormKey, EditorID, Plugin FROM Forms WHERE Flags & 0x4000 AND Type = 'Quest'` lists them. One that can't be laid over anything (nothing under it, a deleted version, one of another type) is shown as written, and the note says why. That the version before it is the one before it in the load order, not in its own masters, is how xEdit shows it; it isn't proven in a running game.
 
 `plugins` takes names in Data separated by commas, names with `*` (`sfta*.esm`), a set: `@official` (the game's own plugins and Bethesda's Creations, 33 here), `@loaded` (every plugin the load order enables), `@all` (every plugin in Data), `@winners` (the winners scope); or the full path of one plugin file elsewhere. A set's plugin that can't be read is left out, with a note, and `[source]` starts with how the set was named: `@official (33 plugins)`. `find --in`, `refs --in`, `saved run --plugins` (and `plugin=`), `scripts`, `indexes --in` and `profile --in` take the same forms. A file outside Data is read with its masters from Data, and `[source]` shows its path.
 ```text
@@ -203,7 +210,7 @@ A temporary table forgets that FormKeys compare without regard to case. Where a 
 | atbb_watchtower.esm | Light | 46 | 8 |
 [more] 5 of 370 rows shown. Next: cursor "f887c6-5".
 
-> query "SELECT p.Plugin FROM Plugins p, json_each(p.Masters) m WHERE m.value = 'darkstar.esm' ORDER BY 1;" --rows 5
+> query "SELECT p.Plugin FROM Plugins p, json_each(p.Masters) m WHERE m.value = 'darkstar.esm' COLLATE NOCASE ORDER BY 1;" --rows 5
 | Plugin |
 |---|
 | DarkStarTGO_Fixes.esm |
@@ -237,7 +244,7 @@ Every record type can be queried, placed objects, cells and dialogue included. A
 | kgcDoom_STAT_CandleGen_A03Lit_NoAnim | 385 |
 [more] 3 of 2,197 rows shown. Next: cursor "0f0384-3".
 ```
-The game's own is not. A read estimated over 10 s or 2 GB, or of a million records or more, is announced and not started:
+The game's own is heavy: a read estimated over 10 s or 2 GB, or of a million records or more. It runs all the same, and its `[cost]` line says what it took. Where the user turned `askBeforeHeavy` on, it is announced and not started:
 ```text
 > query "SELECT count(*) FROM Cell WHERE Flags IS NOT NULL;" --plugins Starfield.esm
 Not run. Cell in Starfield.esm is 30,717 records (473.4 MB): about 27 s and about 1.5 GB to read (only the column the query names: Flags, out of each record's JSON; rate measured on Starfield.esm's Cell, 2026-11-15). Call again with allow_heavy=true (command line: --allow-heavy) to run it now. …
@@ -326,24 +333,25 @@ A stored query is a ready-made question in one `.sql` file, with a name, what it
 |---|---|
 | `flst` | The FormLists of a plugin, or one list item by item |
 | `vmad` | The scripts on records, with each property and its value |
-| `appr` | The attach points of records |
-| `kw` | The keywords on records |
+| `appr` | The attach points of records, a Starfield ship part's too |
+| `kw` | The keywords on records, also those a Starfield record keeps in a component |
 | `templates` | Object templates and the modifications each puts on |
 | `cobj` | Recipes: what they make, on which workbench, from what, under which conditions |
 | `omod`, `omod-properties` | Object modifications: attach point, what they hold, the mesh; what they change, property by property |
 | `arma` | Armor to armor addon to male and female mesh and body slots. In Fallout 3 and New Vegas an armor holds its own meshes: there it gives each armor's meshes and slots, and the addons its list names |
 | `new`, `overrides`, `counts`, `find` | The records a plugin adds; the ones it changes and who wins each; records by type; records by a part of the EditorID |
-| `items` | Weapons and armor a player can use: group, damage or protection, value, weight |
+| `items` | Weapons and armor a player can use: group, damage or protection (New Vegas: the damage threshold too), value, weight |
 | `weapon-ammo` | Weapons with ammunition, magazine, projectile, damage |
 | `leveled-adds`, `leveled-list` | What a plugin adds to leveled lists; what one list gives |
-| `item-sources` | Where an item can come from: leveled lists, recipes, containers, NPCs, outfits |
+| `item-sources` | Where an item can come from: leveled lists, recipes, containers, NPCs, outfits, what the dead drop, plants |
+| `recipes` (New Vegas) | A plugin's recipes: what each makes, from what, and the skill it asks for (the other games have `cobj`) |
 | `recipes-by-workbench`, `recipes-needing` | Recipes counted by workbench; the recipes that need a given part. New Vegas has no workbench keyword: there a recipe's category is the bench (`workbench=Reload`), and the part is `item=` |
 | `multi-edits` | The records several loaded plugins change, by type |
 | `broken-links` | Links to records that no plugin in Data has |
-| `scripts-used` | Every script the plugin's records attach. In Fallout 3, New Vegas and Oblivion a record names a script record instead: there it lists each script with the records that name it |
+| `scripts-used` | Every script the plugin's records attach. In Fallout 3, New Vegas and Oblivion a record names a script record instead: there it lists each script with the records that name it, magic effects among them |
 | `spells`, `enchantments` | Spells (abilities, powers, diseases, poisons; "actor effects" in Fallout 3 and New Vegas) and enchantments (object effects), each with its effects: which magic effect, how strong, how wide, how long. In Starfield an effect can take its strength from a global value: `MagnitudeFrom` names it. `effect=` keeps those that have a given magic effect |
 | `perks` | Not in Oblivion's pack. Perks with what each does, entry by entry (in Starfield rank by rank, with each rank's text; skills are perks there): the ability or quest stage it gives, or the entry point it changes and by how much. `entrypoint=` keeps those that use a given entry point |
-| `placed` | Where a plugin places an object or an NPC |
+| `placed` | Where a plugin places an object, an NPC, a creature, a hazard or a trap |
 | `links-to`, `keyword-users` | What in a plugin points at a record; the records that carry a keyword |
 | `zero-bounds` | Weapons and armor with object bounds of zero |
 | `unused` | The records a plugin adds that nothing in it points at (name a mod and its patches together). Listed is not proof: another plugin, a script or the game itself may still use one |
@@ -399,5 +407,5 @@ user.heavy-guns (plugins Starfield.esm; plugin=Starfield.esm; min=100): The weap
 - **An optional parameter that isn't given is NULL:** `(:record IS NULL OR EditorID = :record)`.
 - **Scopes:** `plugins`, `plugins with masters` (one plugin, its masters read with it), `winners`, `versions`.
 - **A query over `Records`, `Links` or `Conditions` needs a `-- reads:` line** that says which types to read first (`-- reads: Weapon, Armor`, `-- reads: every type`).
-- **`save` checks first** and writes nothing when the check fails. Yours live in `queries\` of the BethAgent home.
-- The whole format, with every header line, is in `queries\README.md` of the repo.
+- **`save` checks first** and writes nothing when the check fails. Yours live in `games\<game>\queries\` of the BethAgent home.
+- The shipped queries are examples of every header line: `packs\<game>\queries\*.sql` in BethAgent's folder.

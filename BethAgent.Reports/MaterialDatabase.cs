@@ -157,9 +157,9 @@ public sealed class MaterialDatabase
         var watch = Stopwatch.StartNew();
         long allocated = GC.GetAllocatedBytesForCurrentThread();
         try { db.ReadList(stream); }
-        catch (Exception e) when (e is InvalidDataException or EndOfStreamException or IOException)
+        catch (Exception e) when (ArchiveStore.ReadFault(e)) // (Mutagen's archive stream has exceptions of its own, GAPS S282)
         {
-            db.Error = e is EndOfStreamException ? "it ends before its material list does: the file is cut short" : e.Message.TrimEnd('.');
+            db.Error = e is EndOfStreamException || e.InnerException is EndOfStreamException ? "it ends before its material list does: the file is cut short" : e.Message.TrimEnd('.');
             db._ids = Array.Empty<ulong>();
         }
         db.Seconds = watch.Elapsed.TotalSeconds;
@@ -194,19 +194,21 @@ public sealed class MaterialDatabase
 
     /// <summary>Reads the whole database once (<see cref="MaterialContents"/>); later calls find it in memory. True
     /// when it was read now. <paramref name="open"/> gives a stream at the database's first byte, and its size.</summary>
-    public bool LoadContents(Func<(Stream Stream, long Size)> open)
+    /// <param name="again">True to try once more a database that couldn't be read before.</param>
+    public bool LoadContents(Func<(Stream Stream, long Size)> open, bool again = false)
     {
         lock (_contentsGate)
         {
-            if (_contents != null || _contentsError != null) return false;
+            if (_contents != null || _contentsError != null && !again) return false;
+            _contentsError = null;
             try
             {
                 var (s, size) = open();
                 using (s) _contents = MaterialContents.Read(s, size);
             }
-            catch (Exception e) when (e is InvalidDataException or EndOfStreamException or IOException or UnauthorizedAccessException)
+            catch (Exception e) when (ArchiveStore.ReadFault(e))
             {
-                _contentsError = e is EndOfStreamException ? "it ends before its last object does: the file is cut short" : e.Message.TrimEnd('.');
+                _contentsError = e is EndOfStreamException || e.InnerException is EndOfStreamException ? "it ends before its last object does: the file is cut short" : e.Message.TrimEnd('.');
             }
             return true;
         }

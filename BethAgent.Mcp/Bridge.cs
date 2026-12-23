@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using BethAgent.Service;
@@ -10,6 +12,8 @@ namespace BethAgent.Mcp;
 public static class Bridge
 {
     public static string Home = "";
+    /// <summary>What named the home: --home or BETHAGENT_HOME; empty when it is the folder this program is in.</summary>
+    public static string HomeFrom = "";
     static readonly string Agent = $"mcp-{Environment.ProcessId}";
     static readonly SemaphoreSlim StartGate = new(1, 1);
 
@@ -20,7 +24,7 @@ public static class Bridge
     const string LostMark = "was lost. Ask again.";
 
     static bool LostToRestart(CallToolResult r) =>
-        r.IsError == true && r.Content.OfType<TextContentBlock>().Any(t => t.Text.Contains(StoppedMark) || t.Text.Contains(LostMark) || t.Text.StartsWith("No job "));
+        r.IsError == true && r.Content.OfType<TextContentBlock>().Any(t => t.Text.Contains(StoppedMark) || t.Text.Contains(LostMark) || t.Text.Contains("Error: No job "));
 
     // ---------------------------------------------------------------- The 12 tools: the service's structured form
     /// <summary>An answer comes back in pages of this many characters (about 6,000 tokens) unless the call's max_chars says more.</summary>
@@ -29,24 +33,61 @@ public static class Bridge
     const int PageSlack = 8000;
     static readonly System.Text.RegularExpressions.Regex ServiceCursor = new(@"^j[0-9a-f]+-\d+@\d+$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
+    /// <summary>A call as it was asked: its tool and named arguments.</summary>
+    sealed record Asked(string Tool, Dictionary<string, object?> Pars, int? MaxChars, bool AllowHeavy)
+    {
+        /// <summary>The arguments as JSON, for a line that shows the call again.</summary>
+        public Dictionary<string, JsonElement> Json(bool json)
+        {
+            var args = Pars.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => JsonSerializer.SerializeToElement(kv.Value));
+            if (json) args["format"] = JsonSerializer.SerializeToElement("json");
+            return args;
+        }
+    }
+
+    /// <summary>The calls that didn't have their answer at once, by job number: beth_job's cursor goes on with the same call.</summary>
+    static readonly ConcurrentDictionary<string, Asked> Handed = new();
+
+    static string? Clean(string? cursor) => string.IsNullOrWhiteSpace(cursor) ? null : cursor.Trim().Trim('"');
+
+    /// <summary>beth_run's words without a --cursor among them. There is one cursor for the caller (GAPS S279): the
+    /// argument, or this one when the argument wasn't given.</summary>
+    static string[] TakeCursor(string[] words, ref string? cursor)
+    {
+        int at = Array.FindIndex(words, w => w.Equals("--cursor", StringComparison.OrdinalIgnoreCase));
+        if (at < 0 || at + 1 >= words.Length) return words;
+        cursor ??= Clean(words[at + 1]);
+        return words.Where((_, i) => i != at && i != at + 1).ToArray();
+    }
+
     /// <summary>
     /// One call of a new tool: its name and named arguments go to the service as they are, and the structured answer
     /// is rendered as the output contract's text (or, for format json, as one JSON object). There is one cursor for
     /// the caller: whether a [more] line's cursor is the service's (a page of a long answer it keeps) or the tool's
-    /// own (the next rows), it is passed back the same way, and this method tells them apart.
+    /// own (the next rows), it is passed back the same way, and this method tells them apart. For beth_run a verb's own
+    /// cursor goes to the verb as its --cursor.
     /// </summary>
     public static async Task<CallToolResult> Tool(string tool, Dictionary<string, object?> pars, string? cursor, string? format, int? maxChars, bool allowHeavy,
         IProgress<ProgressNotificationValue>? progress, CancellationToken ct)
     {
         if (!TryFormat(format, out bool json, out var bad)) return bad!;
         int page = Math.Max(maxChars ?? 0, PageChars) + PageSlack;
+        var asked = new Asked(tool, new Dictionary<string, object?>(pars), maxChars, allowHeavy);
+        cursor = Clean(cursor);
+        if (tool == "beth_run" && pars.TryGetValue("args", out var line) && line is string[] words)
+        {
+            words = TakeCursor(words, ref cursor);
+            // --json among its words asks for the same as format json: one JSON object
+            json |= words.Any(w => w.Equals("--json", StringComparison.OrdinalIgnoreCase));
+            asked.Pars["args"] = words;
+            pars["args"] = cursor == null || ServiceCursor.IsMatch(cursor) ? words : words.Append("--cursor").Append(cursor).ToArray();
+        }
         // game: which game pack's worker answers (BethAgent). It is the request's, not the tool's own argument.
         string? game = pars.Remove("game", out var named) ? named as string : null;
-        var p = pars.ToDictionary(kv => kv.Key, kv => System.Text.Json.JsonSerializer.SerializeToElement(kv.Value));
-        if (json) p["format"] = System.Text.Json.JsonSerializer.SerializeToElement("json");
-        cursor = string.IsNullOrWhiteSpace(cursor) ? null : cursor.Trim().Trim('"');
+        var p = pars.ToDictionary(kv => kv.Key, kv => JsonSerializer.SerializeToElement(kv.Value));
+        if (json) p["format"] = JsonSerializer.SerializeToElement("json");
         bool servicePage = cursor != null && ServiceCursor.IsMatch(cursor);
-        if (cursor != null && !servicePage) p["cursor"] = System.Text.Json.JsonSerializer.SerializeToElement(cursor);
+        if (cursor != null && !servicePage && tool != "beth_run") p["cursor"] = JsonSerializer.SerializeToElement(cursor);
         for (int attempt = 0; ; attempt++)
         {
             string key = Wire.NewKey();
@@ -61,7 +102,12 @@ public static class Bridge
                 catch (Exception e) when (e is TimeoutException or IOException or UnauthorizedAccessException) { }
                 throw;
             }
-            var result = await FollowParts(first, json, page, progress, ct);
+            if (!first.Done && first.Job != null)
+            {
+                if (Handed.Count >= 500) Handed.Clear(); // a session's calls, never many
+                Handed[first.Job] = asked;
+            }
+            var result = await FollowParts(first, json, page, asked, progress, ct);
             // A service restart loses a job; commands only read, so the call is sent again once
             if (attempt > 0 || servicePage || !LostToRestart(result)) return result;
             progress?.Report(new ProgressNotificationValue { Progress = 0, Message = "the service restarted; asking again" });
@@ -72,23 +118,31 @@ public static class Bridge
     {
         json = string.Equals(format, "json", StringComparison.OrdinalIgnoreCase);
         bad = json || string.IsNullOrWhiteSpace(format) || string.Equals(format, "text", StringComparison.OrdinalIgnoreCase) ? null
-            : Error($"Error: there is no format '{format}'. Fix: use text (the default) or json.");
+            : Error($"Error: there is no format '{format}'. Fix: use text (the default) or json.", false);
         return bad == null;
     }
 
-    /// <summary>beth_job for the new tools: collect a job's answer in the same parts, or cancel it.</summary>
-    public static async Task<CallToolResult> Job(string job, int waitSeconds, bool cancel, string? format, IProgress<ProgressNotificationValue>? progress, CancellationToken ct)
+    /// <summary>beth_job for the new tools: collect a job's answer in the same parts, page by page with its cursor, or cancel it.</summary>
+    public static async Task<CallToolResult> Job(string job, int waitSeconds, bool cancel, string? format, string? cursor, IProgress<ProgressNotificationValue>? progress, CancellationToken ct)
     {
         if (!TryFormat(format, out bool json, out var bad)) return bad!;
         job = job.Trim().Trim('"');
+        cursor = Clean(cursor);
+        Handed.TryGetValue(job, out var asked);
+        // The tool's own cursor, for its next rows: the call this job came from is asked again with it
+        if (!cancel && cursor != null && !ServiceCursor.IsMatch(cursor))
+            return asked != null ? await Tool(asked.Tool, new Dictionary<string, object?>(asked.Pars), cursor, format, asked.MaxChars, asked.AllowHeavy, progress, ct)
+                : Error($"Error: the cursor \"{cursor}\" belongs to the call job {job} came from, which this session didn't make. Fix: repeat that call with cursor set.", json);
         if (cancel)
         {
             var c = await Call(new Request { Op = "cancel", Job = job }, ct);
-            if (c.Error != null) return Error($"Error: {c.Error.TrimEnd('.')}. Fix: check the job number; answers are kept for an hour, and not across a service restart.");
-            return Text(c.Out.Trim().Length > 0 ? c.Out : $"Job {job} was cancelled.\n");
+            if (c.Error != null) return Error($"Error: {c.Error.TrimEnd('.')}. Fix: check the job number (beth_status lists the commands that run and wait); answers are kept for an hour, and not across a service restart.", json);
+            return Text(c.Out.Trim().Length > 0 ? c.Out : $"Job {job} was canceled.\n", json);
         }
-        var first = await Call(new Request { Op = "job", Job = job, WaitMs = 4000, Structured = true, PageChars = PageChars + PageSlack }, ct);
-        return await FollowParts(first, json, PageChars + PageSlack, progress, ct, Math.Clamp(waitSeconds, 0, 45) * 1000);
+        int budget = Math.Clamp(waitSeconds, 0, 45) * 1000;
+        var first = await Call(cursor != null ? new Request { Op = "run", Cursor = cursor, PageChars = PageChars + PageSlack, Agent = Agent }
+            : new Request { Op = "job", Job = job, WaitMs = Math.Min(budget, 4000), Structured = true, PageChars = PageChars + PageSlack }, ct);
+        return await FollowParts(first, json, PageChars + PageSlack, asked, progress, ct, budget);
     }
 
     /// <summary>
@@ -99,8 +153,8 @@ public static class Bridge
     {
         if (!TryFormat(format, out bool json, out var bad)) return bad!;
         string key = Wire.NewKey();
-        var p = new Dictionary<string, System.Text.Json.JsonElement>();
-        if (json) p["format"] = System.Text.Json.JsonSerializer.SerializeToElement("json");
+        var p = new Dictionary<string, JsonElement>();
+        if (json) p["format"] = JsonSerializer.SerializeToElement("json");
         var r = await Call(new Request { Op = "run", Tool = "beth_status", Params = p, Structured = true, Agent = Agent, WaitMs = 8000, Key = key }, ct);
         if (r.Done && r.Error == null) return Shape(r, json);
         if (!r.Done)
@@ -109,30 +163,42 @@ public static class Bridge
             catch (Exception e) when (e is TimeoutException or IOException or UnauthorizedAccessException) { }
         }
         var s = await Call(new Request { Op = "status", Structured = true }, ct);
-        if (s.Error != null) return Error(s.Error);
-        return Text(s.Out + "[notes] No worker was free within 8 s, so the indexes, the scratch folder's size and the open plugins aren't shown. Ask again.\n");
+        if (s.Error != null) return Error(ErrorLine(s.Error), json);
+        s.Notes = ["No worker was free within 8 s, so the indexes, the scratch folder's size and the open plugins aren't shown. Ask again."];
+        return Shape(s, json);
     }
 
-    static async Task<CallToolResult> FollowParts(Reply r, bool json, int page, IProgress<ProgressNotificationValue>? progress, CancellationToken ct, int budgetMs = CallBudgetMs)
+    /// <param name="asked">The call the reply answers, where this session made it.</param>
+    static async Task<CallToolResult> FollowParts(Reply r, bool json, int page, Asked? asked, IProgress<ProgressNotificationValue>? progress, CancellationToken ct, int budgetMs = CallBudgetMs)
     {
         var clock = Stopwatch.StartNew();
         int tick = 0;
         while (!r.Done)
         {
-            if (r.Error != null) return Error(ErrorLine(r.Error));
+            if (r.Error != null) return Error(ErrorLine(r.Error), json);
             progress?.Report(new ProgressNotificationValue { Progress = ++tick, Message = $"{r.State ?? "running"} ({clock.Elapsed.TotalSeconds:0} s)" });
             if (ct.IsCancellationRequested)
             {
                 try { await Call(new Request { Op = "cancel", Job = r.Job }, CancellationToken.None); } catch (Exception) { }
-                return Error($"Cancelled (job {r.Job}).");
+                return Error($"Canceled (job {r.Job}).", json);
             }
             if (clock.ElapsedMilliseconds >= budgetMs)
-                return Text($"Still working on it (job {r.Job}: {r.State ?? "running"}, {r.Ms / 1000} s so far). The service keeps going: call beth_job with job \"{r.Job}\" to collect the answer, or with cancel=true to stop it.\n");
+            {
+                r.Answer = $"Still working on it (job {r.Job}: {r.State ?? "running"}, {r.Ms / 1000} s so far). The service keeps going: call beth_job with job \"{r.Job}\" to collect the answer, or with cancel=true to stop it.\n";
+                return Shape(r, json);
+            }
             try { r = await Call(new Request { Op = "job", Job = r.Job, WaitMs = 4000, Structured = true, PageChars = page }, ct); }
             catch (OperationCanceledException) { continue; } // the loop sends the cancel
         }
         // The service couldn't run the request at all (no such job, busy, a cursor it no longer keeps): one line, with what to do
-        if (r.Error != null) return Error(ErrorLine(r.Error));
+        if (r.Error != null) return Error(ErrorLine(r.Error), json);
+        // An error that names an option this tool doesn't have, though its verb does: the beth_run call that takes it (GAPS S279)
+        if (asked != null && r.Failure is { } failed && ToolCheck.WayThroughRun(asked.Tool, asked.Json(json), failed.Message) is { } way)
+        {
+            string line = $"{failed.Message.TrimEnd('.', ' ')}. {way}.";
+            r.Answer = (r.Answer ?? r.Out).Replace(failed.Message, line, StringComparison.Ordinal);
+            r.Failure = Wire.ParseFailure(line);
+        }
         return Shape(r, json);
     }
 
@@ -150,12 +216,28 @@ public static class Bridge
         return new CallToolResult { Content = [new TextContentBlock { Text = text }], IsError = failed };
     }
 
-    static CallToolResult Text(string text) => new() { Content = [new TextContentBlock { Text = text }] };
-    static CallToolResult Error(string text) => new() { Content = [new TextContentBlock { Text = text }], IsError = true };
+    // What the agent server says itself has the form the call asked for, as every other answer: text, or one JSON object (GAPS S279)
+    static CallToolResult Text(string text, bool json) => new() { Content = [new TextContentBlock { Text = json ? Wire.RenderJson(new Reply { Done = true, Answer = text }) : text }] };
+    internal static CallToolResult Error(string line, bool json) => new() { Content = [new TextContentBlock { Text = json ? Wire.RenderJson(Wire.Failed(line)) : line }], IsError = true };
+
+    /// <summary>
+    /// The answer to every call while the home folder isn't there, else null (GAPS S282). The service couldn't be started in
+    /// it, which was told after the wait for a running one, in Windows' words and with "ask again" as the fix. Looked at for
+    /// each call: a folder that is put back is used at once.
+    /// </summary>
+    internal static string? NoHome()
+    {
+        if (Directory.Exists(Home)) return null;
+        string another = HomeFrom == "--home" ? ", or give the right one after --home in this server's entry in the agent's settings and start a new session"
+            : HomeFrom.Length > 0 ? $", or put the right one in {HomeFrom} (or take the variable out: BethAgent then uses its own folder) and start a new session" : "";
+        return $"Error: BethAgent's home folder isn't there: {Home}{(HomeFrom.Length > 0 ? $" ({HomeFrom} names it)" : "")}, so nothing was asked. Fix: put that folder back{another}.";
+    }
 
     /// <summary>One request to the service, starting it first when it isn't running.</summary>
     static async Task<Reply> Call(Request req, CancellationToken ct)
     {
+        // The service may have been started with another environment than this program's: it says so where that matters
+        if (req.Op == "run") req.Env ??= Wire.CallerEnv();
         // A service that is stopping (it lets running commands finish, up to 15 s) or starting doesn't answer for a while:
         // keep trying for up to 90 s while its process is alive, and start one when none is.
         var deadline = DateTime.Now.AddSeconds(90);

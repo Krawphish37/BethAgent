@@ -38,6 +38,7 @@ public sealed partial class CompareSession
         {
             var original = Effective(Engine, first);
             var d = Differ.Diff(original.Type, original.Json, mine.Type, mine.Json, options);
+            AddMove(d, original.Info, mine.Info, options);
             if (!(d.Same || d.SameLikeXEdit))
                 return new XEditVerdict(false, rules, $"identical to {basePlugin}, not to {owner}'s own version: SF1Edit calls that identical to a previous override (ITPO), not an ITM");
             foreach (var r in d.XEditRules) if (!rules.Contains(r)) rules.Add(r);
@@ -60,7 +61,7 @@ public sealed partial class CompareSession
         foreach (var h in versions.Holders)
         {
             var p = Index.Plugins[h.Plugin];
-            if (!p.Order.Enabled || p.Name.Equals(side.Name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!p.InPlay || p.Name.Equals(side.Name, StringComparison.OrdinalIgnoreCase)) continue;
             RecordView theirs;
             try
             {
@@ -69,6 +70,7 @@ public sealed partial class CompareSession
             }
             catch (CompareException) { continue; }
             var d = Differ.Diff(theirs.Type, theirs.Json, mine.Type, mine.Json, options);
+            AddMove(d, theirs.Info, mine.Info, options);
             if (!d.Same && !d.SameLikeXEdit) return p.Name;
         }
         return null;

@@ -30,6 +30,9 @@ public sealed class WwiseEvents
     public double ReadSeconds { get; private set; }
 
     static readonly ConcurrentDictionary<string, Lazy<WwiseEvents>> ByFolder = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>When the list was read without a file that couldn't be opened (another program held it): it isn't kept in the
+    /// scratch folder, and is read again a minute later (GAPS S282). Null: every file was opened.</summary>
+    DateTime? _heldUtc;
 
     /// <summary>The Data folder whose events the views that have no engine at hand ask (a card's text, a query's
     /// functions): the one of the record engine made last. Null: no names.</summary>
@@ -38,8 +41,27 @@ public sealed class WwiseEvents
     public static string? CacheFolder { get; set; }
 
     /// <summary>The events of the Data folder's archives and loose files, read at the first ask.</summary>
-    public static WwiseEvents For(string dataFolder) =>
-        ByFolder.GetOrAdd(Path.GetFullPath(dataFolder), f => new Lazy<WwiseEvents>(() => Load(f), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+    public static WwiseEvents For(string dataFolder)
+    {
+        string folder = Path.GetFullPath(dataFolder);
+        while (true)
+        {
+            var made = ByFolder.GetOrAdd(folder, f => new Lazy<WwiseEvents>(() => Load(f), LazyThreadSafetyMode.ExecutionAndPublication));
+            var events = made.Value;
+            if (events._heldUtc is not { } held || DateTime.UtcNow - held < TimeSpan.FromMinutes(1)) return events;
+            ByFolder.TryRemove(new KeyValuePair<string, Lazy<WwiseEvents>>(folder, made));
+        }
+    }
+
+    /// <summary>What reading an archive, or a file in it, can throw: the same as ArchiveStore.ReadFault of BethAgent.Reports, which
+    /// this library doesn't see. Mutagen puts most of it in an exception of its own, which is no IOException (GAPS S282).</summary>
+    static bool ReadFault(Exception e) =>
+        e is IOException or InvalidDataException or UnauthorizedAccessException or NotImplementedException or NotSupportedException or ArgumentException or OverflowException or IndexOutOfRangeException or ObjectDisposedException
+            or Mutagen.Bethesda.Archives.Exceptions.ArchiveException
+        || e.GetType().Namespace?.StartsWith("ICSharpCode.SharpZipLib", StringComparison.Ordinal) == true;
+
+    /// <summary>True when a file couldn't be opened, not when what is in it is damaged: that stays so until the file changes.</summary>
+    static bool Held(Exception e) => (e is Mutagen.Bethesda.Archives.Exceptions.ArchiveException ? e.InnerException : e) is UnauthorizedAccessException or IOException and not EndOfStreamException;
 
     /// <summary>The events of <see cref="DefaultFolder"/>; null when there is none.</summary>
     public static WwiseEvents? Default => DefaultFolder is { } f && Directory.Exists(f) ? For(f) : null;
@@ -61,10 +83,11 @@ public sealed class WwiseEvents
         if (FromCache(folder, key) is { } kept) return kept;
 
         var events = new WwiseEvents();
+        bool held = false;
         // Loose files first: the game reads a loose file in an archive's place
         foreach (string path in loose)
             try { if (events.Add(File.ReadAllBytes(path)) > 0) events.Sources.Add(Path.GetFileName(path)); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+            catch (Exception e) when (e is JsonException || ReadFault(e)) { held |= Held(e); }
         // Then the archives, the game's patch archive before its base ones (a later description of the same bank)
         foreach (string path in archives.OrderByDescending(p => Path.GetFileName(p).Contains("Patch", StringComparison.OrdinalIgnoreCase)))
         {
@@ -77,14 +100,15 @@ public sealed class WwiseEvents
                     string p = f.Path.Replace('/', '\\');
                     if (!p.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || !p.StartsWith("sound\\soundbanks\\", StringComparison.OrdinalIgnoreCase)) continue;
                     try { added += events.Add(f.GetBytes()); }
-                    catch (Exception e) when (e is JsonException or InvalidDataException) { }
+                    catch (Exception e) when (e is JsonException || ReadFault(e)) { held |= Held(e); }
                 }
                 if (added > 0) events.Sources.Add(Path.GetFileName(path));
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or ArgumentException) { }
+            catch (Exception e) when (ReadFault(e)) { held |= Held(e); }
         }
         events.ReadSeconds = clock.Elapsed.TotalSeconds;
-        ToCache(folder, key, events);
+        if (held) events._heldUtc = DateTime.UtcNow;
+        else ToCache(folder, key, events);
         return events;
     }
 

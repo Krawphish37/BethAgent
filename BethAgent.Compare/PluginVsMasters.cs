@@ -75,6 +75,8 @@ public sealed class PluginVsMastersAnswer : CompareAnswer
     public string? Filter { get; init; }
     /// <summary>ITMs as SF1Edit counts them (GAPS S49).</summary>
     public bool LikeXEdit { get; init; }
+    /// <summary>Masters of the plugin that aren't there, in a game whose plugins are read without them.</summary>
+    public IReadOnlyList<string> MissingMasters { get; set; } = Array.Empty<string>();
     /// <summary>The language translated texts were compared in.</summary>
     public string Language { get; init; } = "English";
     /// <summary>Every override, in the plugin's FormKey order.</summary>
@@ -102,6 +104,7 @@ public sealed class PluginVsMastersAnswer : CompareAnswer
     protected override void Fill(JsonObject json)
     {
         json["plugin"] = Plugin; json["masters"] = new JsonArray(Masters.Select(m => (JsonNode)m).ToArray());
+        if (MissingMasters.Count > 0) json["missingMasters"] = new JsonArray(MissingMasters.Select(m => (JsonNode)m).ToArray());
         if (Filter != null) json["filter"] = Filter;
         if (LikeXEdit) json["likeXEdit"] = true;
         json["counts"] = new JsonObject
@@ -147,24 +150,27 @@ public sealed class PluginVsMastersAnswer : CompareAnswer
             foreach (var f in byField.Take(show)) body.Head.Add($"| {f.Signature} | {f.Readable} | {N(f.Records)} |");
             if (show < byField.Count) body.Head.Add($"| … | {N(byField.Count - show)} more fields (detail lists them) | |");
         }
-        if (itm > 0) body.Rows.Add($"Overrides that change nothing (ITM), {N(itm)}:" + (Itms.Any(r => r.HeaderDiffers != null) ? " " + HeaderNumbers.ItmExplanation : ""));
+        // A heading and the first record under it are one row, so the pages count records (GAPS S279)
+        string? heading = null;
+        void Row(string text) { body.Rows.Add(heading == null ? text : heading + "\n" + text); heading = null; }
+        if (itm > 0) heading = $"Overrides that change nothing (ITM), {N(itm)}:" + (Itms.Any(r => r.HeaderDiffers != null) ? " " + HeaderNumbers.ItmExplanation : "");
         foreach (var r in Itms)
-            body.Rows.Add($"  {r.Label} {r.Signature}: " + HeaderNumbers.ItmText(r.Base!, r.Diff!.RewrittenFields, r.HeaderDiffers, r.Merged, r.ByBytes, r.XEditRules));
+            Row($"  {r.Label} {r.Signature}: " + HeaderNumbers.ItmText(r.Base!, r.Diff!.RewrittenFields, r.HeaderDiffers, r.Merged, r.ByBytes, r.XEditRules));
         int notListed = NotListed.Count();
-        if (notListed > 0) body.Rows.Add($"Overrides that change nothing against the version before them but that SF1Edit doesn't list as ITMs, {N(notListed)}:");
-        foreach (var r in NotListed) body.Rows.Add($"  {r.Label} {r.Signature}: {r.NotListed}{(r.XEditRules is { Count: > 0 } x ? $" (like_xedit: {string.Join("; ", x)})" : "")}");
-        if (nothing > 0) body.Rows.Add($"Overrides of nothing (no master holds such a record), {N(nothing)}:");
-        foreach (var r in OfNothing) body.Rows.Add($"  {r.Label} {r.Signature}");
-        if (other > 0) body.Rows.Add($"Overrides of a different type than their base, {N(other)}:");
-        foreach (var r in AnotherType) body.Rows.Add($"  {r.Label}: a {r.Diff!.SignatureB} {r.Diff.TypeB} here, a {r.Diff.SignatureA} {r.Diff.TypeA} in {r.Base}");
-        if (unread > 0) body.Rows.Add($"Couldn't be read, {N(unread)}:");
-        foreach (var r in NotRead) body.Rows.Add($"  {r.Label} {r.Signature}: {r.Problem}");
-        if (changed > 0) body.Rows.Add($"Overrides that change something, {N(changed)} (base → {Plugin}):");
+        if (notListed > 0) heading = $"Overrides that change nothing against the version before them but that SF1Edit doesn't list as ITMs, {N(notListed)}:";
+        foreach (var r in NotListed) Row($"  {r.Label} {r.Signature}: {r.NotListed}{(r.XEditRules is { Count: > 0 } x ? $" (like_xedit: {string.Join("; ", x)})" : "")}");
+        if (nothing > 0) heading = $"Overrides of nothing (no master {(MissingMasters.Count > 0 ? "that is there " : "")}holds such a record), {N(nothing)}:";
+        foreach (var r in OfNothing) Row($"  {r.Label} {r.Signature}{(MissingMasters.FirstOrDefault(m => r.FormKey.EndsWith(":" + m, StringComparison.OrdinalIgnoreCase)) is { } gone ? $" ({gone} isn't there to look in)" : "")}");
+        if (other > 0) heading = $"Overrides of a different type than their base, {N(other)}:";
+        foreach (var r in AnotherType) Row($"  {r.Label}: a {r.Diff!.SignatureB} {r.Diff.TypeB} here, a {r.Diff.SignatureA} {r.Diff.TypeA} in {r.Base}");
+        if (unread > 0) heading = $"Couldn't be read, {N(unread)}:";
+        foreach (var r in NotRead) Row($"  {r.Label} {r.Signature}: {r.Problem}");
+        if (changed > 0) heading = $"Overrides that change something, {N(changed)} (base → {Plugin}):";
         foreach (var r in Changed)
         {
             string against = r.Merged == null ? r.Base! : $"{r.Base} ({r.Merged})";
-            if (!o.Detail) { body.Rows.Add($"  {r.Label} {r.Signature}, against {against}: {FieldNames(r.Diff!)}"); continue; }
-            body.Rows.Add($"  {r.Label} {r.Signature}, against {against}:\n" + string.Join('\n', FieldLines(r.Diff!, o, "      ")));
+            if (!o.Detail) { Row($"  {r.Label} {r.Signature}, against {against}: {FieldNames(r.Diff!)}"); continue; }
+            Row($"  {r.Label} {r.Signature}, against {against}:\n" + string.Join('\n', FieldLines(r.Diff!, o, "      ")));
         }
     }
 }
@@ -239,6 +245,11 @@ public sealed partial class Comparer
                     if (row.Class == OverrideClass.Itm) row.HeaderDiffers = HeaderNumbers.Differences(side.Engine, r, before.Value.Engine, before.Value.Ref);
                 }
                 catch (CompareException x) { row.Class = OverrideClass.NotRead; row.Problem = bytesSaid + x.Message; }
+            }
+            if (side.Plugin.Problems is { MissingMasters.Count: > 0 } gone)
+            {
+                answer.MissingMasters = gone.MissingMasters.ToList();
+                answer.Notes.Add($"{side.Shown}: {gone.MissingText}, and what it holds isn't known. An override that changes nothing against the masters that are there may take back a change of that master's, and a record of that master's stands among the overrides of nothing.");
             }
             AddMasterSources(answer, side, usedMasters);
             answer.Read.Add($"{answer.Overrides.Count:N0} override{(answer.Overrides.Count == 1 ? "" : "s")} of {side.Name}, each with the version before it in its masters");

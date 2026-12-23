@@ -173,8 +173,9 @@ public sealed partial class QueryEngine
                 }
                 long rows = RowsOf(typed);
                 string where = have.Count == 1 ? have[0].Plugin : $"{have.Count:N0} plugins";
-                string of = _winners ? $"{rows:N0} winning {typed.Name} rows of {where}" : $"{rows:N0} {typed.Name} rows of {where}";
-                if (typed.Types.Count == 1 && !typed.IsUnion || rows > 0)
+                // (read for this question alone, by FormKey or by a column's value, or as lists only: the header index says how many there are)
+                string of = rows < 0 ? $"the {have.Sum(h => h.Count):N0} {typed.Name} records of {where}{(_winners ? " (every version of them)" : "")}" : _winners ? $"{rows:N0} winning {typed.Name} rows of {where}" : $"{rows:N0} {typed.Name} rows of {where}";
+                if (typed.Types.Count == 1 && !typed.IsUnion || rows != 0)
                     reasons.Add(view.IsList || _allViewsUsed.Any(v => v.IsList && v.Root.Equals(view.Root, StringComparison.OrdinalIgnoreCase))
                         ? $"the filter matched nothing among the list entries of {of}" : $"the filter matched nothing among {of}");
                 else reasons.Add($"{where} has {have.Sum(h => h.Count):N0} {sigText} records, but none of the type {typed.Name}");
@@ -225,10 +226,11 @@ public sealed partial class QueryEngine
             foreach (var f in _files)
             {
                 string sig = _e._schema.SignatureOf(typed.Types[0])!;
+                if (!_done[f].ContainsKey(sig) && !_projections.ContainsKey((f, typed.Types[0]))) return -1;
                 using var cmd = _con.CreateCommand();
                 cmd.CommandText = !_done[f].ContainsKey(sig) && _projections.TryGetValue((f, typed.Types[0]), out var proj)
-                    ? $"SELECT count(*) FROM {f.Alias}.{SqlText.Name(proj.Table)}{(f.IsSet && _winners ? " WHERE IsWinner = 1" : "")}"
-                    : $"SELECT count(*) FROM {f.Alias}.Rec WHERE Type IN ({types}){(f.IsSet && _winners ? " AND IsWinner = 1" : "")}";
+                    ? $"SELECT count(*) FROM {f.Alias}.{SqlText.Name(proj.Table)} x{(RowsOfScope(f, "x", sig) is { } its ? " WHERE " + its : "")}"
+                    : $"SELECT count(*) FROM {f.Alias}.Rec x WHERE Type IN ({types}){(RowsOfScope(f, "x", sig) is { } those ? " AND " + those : "")}";
                 rows += Convert.ToInt64(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
             }
             return rows;

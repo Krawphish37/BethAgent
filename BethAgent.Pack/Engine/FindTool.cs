@@ -30,7 +30,9 @@ namespace BethAgent.Engine
         /// <summary>The start of a "Held by" cell when no version wins: no loaded plugin holds the record, or the loaded
         /// ones are refused by Mutagen (C204), or built on a master that can't be read, and left out.</summary>
         internal static string NoWinner(HeaderIndex main, RecordVersions v)
-            => v.Holders.Any(h => main.Plugins[h.Plugin] is { Order.Enabled: true, LeftOut: not null }) ? "no loaded plugin Mutagen reads holds it: " : "no loaded plugin holds it: ";
+            => v.Holders.Select(h => main.Plugins[h.Plugin]).Where(p => p is { Order.Enabled: true, InPlay: false }).ToList() is not { Count: > 0 } off ? "no loaded plugin holds it: "
+                // (one the game loads and Mutagen refuses is another case than one the game can't load, GAPS S282)
+                : off.All(p => p.CantLoad) ? "no plugin the game can load holds it: " : "no loaded plugin Mutagen reads holds it: ";
 
         public const string Help = """
             find <query ...> [--type <type>] [--in <plugin,...>] [--limit N] [--cursor C]
@@ -56,7 +58,7 @@ namespace BethAgent.Engine
                        book text, dialogue, quest objectives ... of each plugin's records (each plugin's own version).
                        [^\x00-\x7F] finds text outside plain ASCII, (?i) ignores letter case. A row gives the record,
                        the field, the text around the first match, and where it is: stored in the plugin, or a strings file.
-              --from   stored   text stored in plugins with no strings files, read as Mutagen reads it (code page 1252)
+              --from   stored   text stored in plugins with no strings files, read as UTF-8 when it is that, else code page 1252
                        strings  the strings files of localized plugins, in the language asked
                        both     (default) both
               --language  the strings files' language (default English). Stored text reads the same in every language.
@@ -136,7 +138,14 @@ namespace BethAgent.Engine
                 if (ask.Text != null) RunText(ask, answer);
                 else if (ask.World) answer.Fail("world goes with a text pattern", "ask find --text \"<regex>\" --world to search placed references' texts (map markers' names); a search by EditorID or name already finds cells and worldspaces", 2);
                 else if (ask.Plain) answer.Fail("plain goes with a text pattern", "ask find --text \"<regex>\" --plain to search plain text fields (EditorIDs, scripts' strings, a quest's summary)", 2);
-                else Run(ask, answer);
+                else if (!EngineRecords.TryLanguage(ask.Language, out var nameLanguage)) answer.Fail($"'{ask.Language}' isn't a language BethAgent knows", $"use one of the languages {GameInfo.Name} ships: {BethAgent.Query.TextLanguages.ShippedText}", 2);
+                else
+                {
+                    Run(ask, answer);
+                    // The index holds the English names: an option taken and not used, and a name said to be nowhere (GAPS S279)
+                    if (!string.IsNullOrWhiteSpace(ask.Language) && nameLanguage != Mutagen.Bethesda.Strings.Language.English)
+                        answer.Note($"Names are looked for in English only. To search {nameLanguage} texts: text \"<words>\" with language {ask.Language} (find --text \"<words>\" --language {ask.Language}).");
+                }
             }
             catch (FileNotFoundException e) { answer.Fail(e.Message.Split('\n')[0], "set the Data folder with SetData, or the BETHAGENT_DATA environment variable"); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
@@ -445,6 +454,10 @@ namespace BethAgent.Engine
                 // Some of the words are EditorIDs: their records stay listed whatever the name search finds
                 var idWords = byWords ? rows.Where(r => r.Hit != null).Select(r => r.Asked).Distinct(StringComparer.OrdinalIgnoreCase).ToList() : new List<string>();
                 var missed = rows.Where(r => r.Hit == null).Select(r => r.Asked).ToList();
+                // A plugin whose names can't be read has none that fits: said, not counted among those looked at in silence (GAPS S282)
+                var mute = scope.Plugins.Select(sp => (sp.P.Name, Why: RecordNames.Trouble(sp.P, Mutagen.Bethesda.Strings.Language.English, eng.DataFolder, open: added == 0))).Where(x => x.Why != null).ToList();
+                foreach (var (name, why) in mute.Take(5)) answer.Note($"The in-game names of {name} weren't searched: {why}.");
+                if (mute.Count > 5) answer.Note($"The same for {mute.Count - 5:N0} more plugins: {string.Join(", ", mute.Skip(5).Take(8).Select(x => x.Name))}{(mute.Count > 13 ? ", …" : "")}.");
                 string looked = $"{names.Count:N0} in-game names of {scope.Plugins.Count:N0} plugin(s) looked at";
                 if (!byPattern && idWords.Count > 0)
                 {
@@ -729,7 +742,17 @@ namespace BethAgent.Engine
                     // Whether the game shows this version: a record held by several plugins names the winner when it isn't this one
                     if (!sp.ByPath && HeaderIndex.TryParseFormKey(info.FormKey, out var owner, out var id) && main.Plugin(owner) != null && main.Versions(owner, id) is { Holders.Count: > 1 } v
                         && v.Winner >= 0 && v.Holders[v.Winner].Plugin != sp.P.Id)
-                        inCell += $" (the game uses {main.Plugins[v.Holders[v.Winner].Plugin].Name}'s version)";
+                    {
+                        string over = main.Plugins[v.Holders[v.Winner].Plugin].Name;
+                        bool? kept = null;
+                        try
+                        {
+                            kept = EngineRecords.For(eng, main, language).KeptInGame(new RecordRef(sp.P.Id, h.Entry), h.Field, out var laid);
+                            if (laid is { Why: not null }) answer.Note($"{ProblemNotes.Label(info)}: the game has {PartialForms.Say(main, laid)}.");
+                        }
+                        catch (RecordException) { }
+                        inCell += kept == true ? $" (the game keeps it under {over}'s partial form)" : $" (the game uses {over}'s version)";
+                    }
                     answer.Line($"| {Cell(ProblemNotes.Label(info))} | {Cell(types.Label(info.Signature))} | {Cell(h.Field)} | {Cell(Around(h.Text, pattern))} | {Cell(inCell)} |");
                 }
                 int next = offset + page.Count;
@@ -738,9 +761,9 @@ namespace BethAgent.Engine
 
             // ---- Notes: which language, what wasn't read
             if ((from & RecordTexts.From.Strings) != 0)
-                answer.Note($"Strings files searched: {langName} (.strings, .dlstrings, .ilstrings). Stored text reads the same in every language: Mutagen reads it as code page 1252.{(language == Mutagen.Bethesda.Strings.Language.English ? " Add language to search another language's strings files." : "")}");
+                answer.Note($"Strings files searched: {langName} (.strings, .dlstrings, .ilstrings). Stored text reads the same in every language: as UTF-8 when its bytes are that, else as code page 1252.{(language == Mutagen.Bethesda.Strings.Language.English ? " Add language to search another language's strings files." : "")}");
             else
-                answer.Note("Only stored text was searched: Mutagen reads it as code page 1252, the same in every language. Add from: both (--from both) to search the strings files of localized plugins too.");
+                answer.Note("Only stored text was searched: read as UTF-8 when its bytes are that, else as code page 1252, the same in every language. Add from: both (--from both) to search the strings files of localized plugins too.");
             if (noStrings > 0)
                 answer.Note($"{noStrings:N0} localized plugin(s) have no {langName} strings files, so their texts weren't searched: {string.Join(", ", noStringsNames)}{(noStrings > noStringsNames.Count ? ", …" : "")}.");
             if (notNamed > 0)
@@ -749,6 +772,8 @@ namespace BethAgent.Engine
                 answer.Note($"{shared:N0} matching string ID(s) are in two strings files of one plugin: each file's text is listed.");
             if (notInflated > 0)
                 answer.Note($"{notInflated:N0} compressed record(s) couldn't be inflated: their text wasn't read.");
+            foreach (var (plugin, why) in RecordTexts.StringsNotRead.Where(s => scope.Plugins.Any(p => p.P.Name.Equals(s.Key, StringComparison.OrdinalIgnoreCase))).OrderBy(s => s.Key, StringComparer.OrdinalIgnoreCase))
+                answer.Note($"{plugin}'s string files couldn't be read, so its translated texts weren't searched: {why.Split('\n')[0].TrimEnd('.')}.");
             if (worldLeft > 0)
                 answer.Note($"World data wasn't searched: {worldLeft:N0} records (placed references, navmeshes, terrain). Cells' and worldspaces' own texts were. Add world (--world) to search placed references' texts too (map markers' names; 0.1 to 1.7 s more over the whole load order), or name a world type with type (REFR).");
             if (worldRead > 0)
@@ -1041,7 +1066,7 @@ namespace BethAgent.Engine
                     if (!ByteNames.TryGetValue(key, out read))
                     {
                         read = RecordNames.All(sp.P, mask, schema, dataFolder: data);
-                        ByteNames[key] = read;
+                        if (RecordNames.Trouble(sp.P, Mutagen.Bethesda.Strings.Language.English, data, open: false) == null) ByteNames[key] = read;   // (else asked again the next time)
                         n.ReadMs += read.Ms;
                     }
                     // A plugin whose link file is made now needs its whole list no longer
@@ -1275,7 +1300,7 @@ namespace BethAgent.Engine
                 bool sameThing = win.Signature == here.Signature && string.Equals(win.EditorId, here.EditorId, StringComparison.OrdinalIgnoreCase);
                 if (!second && (sameThing || byId && (sigs == null || sigs.Contains(win.Signature)))) shown = win;
             }
-            row.Record = ProblemNotes.Label(shown) + (second ? " [a second record with this FormKey in the same plugin]" : "");
+            row.Record = (ReferenceEquals(shown, here) ? ProblemNotes.LabelInGame(sp.Ix, new RecordRef(sp.P.Id, h.Entry)) : ProblemNotes.LabelInGame(main, versions!.Winner >= 0 ? versions.Holders[versions.Winner] : versions.Holders[0])) + (second ? " [a second record with this FormKey in the same plugin]" : "");
             row.Type = schema.Label(shown.Signature);
             // The in-game name of the version that is shown, read from that record's own bytes (no link index needed)
             IndexedPlugin nameHolder; int nameEntry;
@@ -1284,7 +1309,8 @@ namespace BethAgent.Engine
                 var from = self ? new RecordRef(sp.P.Id, h.Entry) : versions!.Winner >= 0 ? versions.Holders[versions.Winner] : versions.Holders[0];
                 nameHolder = self ? sp.P : main.Plugins[from.Plugin];
                 nameEntry = from.Entry;
-                row.Name = RecordNames.Of(nameHolder, nameEntry, EngineRecords.Schema, dataFolder: eng.DataFolder) ?? "";
+                // (the winner may be a partial form that leaves its name to the version under it)
+                row.Name = (self ? RecordNames.Of(nameHolder, nameEntry, EngineRecords.Schema, dataFolder: eng.DataFolder) : PartialForms.NameOf(main, EngineRecords.Schema, from, dataFolder: eng.DataFolder)) ?? "";
             }
 
             var names = new List<string>();
@@ -1307,6 +1333,7 @@ namespace BethAgent.Engine
                     string name = p.Name;
                     if (!second && v.Signature != shown.Signature) name += $" [as {v.Signature}]";
                     if (!second && !string.Equals(v.EditorId, shown.EditorId, StringComparison.Ordinal)) name += $" (as {v.EditorId ?? "[no EditorID]"})";
+                    if ((v.Flags & 0x20) != 0) name += " (deletes it)";
                     if (!p.Order.Enabled) name += " (not loaded)";
                     else if (p.LeftOutShort != null) name += $" ({p.LeftOutShort}, left out)";
                     names.Add(name);

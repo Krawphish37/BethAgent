@@ -88,8 +88,8 @@ Champollion isn't fetched by a plain build: for the `scripts` report put `Champo
   | `beth_refs` | What points at a record, and what it points at |
   | `beth_compare` | A record across the load order; two records; a plugin against its masters; two versions of a mod; a patch against a reference patch |
   | `beth_loadorder` | The load order, one plugin, the problems found, what changed since last time |
-  | `beth_check` | Is a plugin built right: 19 checks, ITMs, missing assets and textures, a read-and-write round trip |
-  | `beth_saved` | 32 ready-made queries (recipes, keywords, attach points, leveled lists, …), and your own |
+  | `beth_check` | Is a plugin built right: up to 19 checks (each game has the ones that fit it), ITMs, missing assets and textures, a read-and-write round trip |
+  | `beth_saved` | Up to 32 ready-made queries (each game has the ones that fit it: recipes, keywords, attach points, leveled lists, …), and your own |
   | `beth_run` | The reports (leveled lists, dialogue, where items come from, archives, scripts) |
   | `beth_job`, `beth_status` | Collect a long answer; the service's health, and which games are there |
 
@@ -110,7 +110,11 @@ Champollion isn't fetched by a plain build: for the `scripts` report put `Champo
   ```
 - **Heavy work runs, and says what it cost.** Anything estimated over 10 seconds or 2 GB of memory is heavy: it runs alone, starts only when Windows has the memory and the disk has room for its working files, and says what is missing when they aren't there. It doesn't answer with its cost first and wait to be asked again; `"askBeforeHeavy": true` in `bethagent.json` turns that asking on (the answer `Not run. …`, repeated with `allow_heavy`). Where an index would make a kind of question fast (today the world link index: what points at a record from placed objects, cells and navmeshes), the answer also offers `allow_heavy: "save_index"` (for refs, `world: "save_index"`; command line `--allow-heavy=save-index`, `--world=save-index`): run it now, then make the index in the background and keep it, with its size, the time to make it and how fast the same question then gets. Where no index would help, the answer says so. A job that needs more memory than Windows has available is refused at once; it never makes the PC page.
 - **The tools talk to the BethAgent service,** which starts by itself on the first call. It serves every game and many agents at once: several worker programs run commands side by side, a crashed worker is replaced and its command run again, and nothing hangs.
-- **The command line works too:** `beth.cmd [--game <name>] <verb> ...`, with the same verbs and arguments as the tools (`find`, `record`, `describe`, `query`, `refs`, `compare`, `loadorder`, `check`, `saved`), and the reports and other verbs `beth_run` reaches: `leveled`, `dialogue`, `sources`, `archive` (also `grep` inside archived files and `encoding` of text files), `assets`, `materials`, `scripts`, `changes`, `profile` (a field, the conditions or the subrecords across many plugins) and `indexes` (what BethAgent keeps on disk). `beth.cmd help` lists them; `beth.cmd <verb> --help` shows a verb's options.
+- **The command line works too:** `& "<folder>\bin\BethAgent.exe" [--game <name>] <verb> ...` in PowerShell (without the `&` in Git Bash and at a cmd prompt), with the same verbs and arguments as the tools (`find`, `record`, `describe`, `query`, `refs`, `compare`, `loadorder`, `check`, `saved`), and the reports and other verbs `beth_run` reaches: `leveled`, `dialogue`, `sources`, `archive` (also `grep` inside archived files and `encoding` of text files), `assets`, `materials`, `scripts`, `changes`, `profile` (a field, the conditions or the subrecords across many plugins) and `indexes` (what BethAgent keeps on disk). `beth.cmd help` lists them; `beth.cmd <verb> --help` shows a verb's options.
+- **`beth.cmd` is the same program, shorter to type** in BethAgent's folder (`.\beth.cmd` in PowerShell). Windows' command shell runs it, though, and changes some questions before BethAgent sees them: a word between two `%` that Windows has a variable for is replaced (`%time%` becomes the time), and in an argument without spaces `^` is dropped and `|` and `&` start another command. So in scripts, and for agents, start `bin\BethAgent.exe` itself, and put SQL in a file (`--file query.sql`): that is right in every shell. What is typed as an argument, a shell may change, whatever program it starts:
+  - **Windows PowerShell 5.1** (the one Windows comes with) drops the double quotes inside an argument, and the answer can't tell you: write `\"` for each. PowerShell 7.3 and later passes them as they are, so there write none.
+  - **Git Bash** turns an argument that starts with `/` into a Windows path (`/data/x` becomes `C:/Program Files/Git/data/x`): put `MSYS_NO_PATHCONV=1` before the command.
+  - **A cmd.exe prompt** replaces `%time%`: write `LIKE '%' || 'time' || '%'`.
 
 ## Connect your agent
 `Setup.cmd` does this for Claude Code and for the Claude desktop app, prints the lines for other agents, and saves them as a complete file, `bethagent.mcp.json`, in BethAgent's folder. By hand, with `<folder>` being BethAgent's folder (the one you unpacked, or `out\` of a build):
@@ -139,7 +143,12 @@ The app's **Chat tab** keeps its own list: Settings, Developer, **Edit Config**,
 ```
 (In JSON, write each `\` of the path twice.)
 
-**Agents without MCP** can run `beth.cmd <verb> ...` in BethAgent's folder (`beth.cmd find 000CF2`, `beth.cmd --game Skyrim find IronSword`, `beth.cmd version`).
+**Agents without MCP** can run the command line, from any folder (in PowerShell; quote FormIDs):
+```powershell
+& "<folder>\bin\BethAgent.exe" find "000CF2"
+& "<folder>\bin\BethAgent.exe" --game Skyrim find IronSword
+& "<folder>\bin\BethAgent.exe" version
+```
 
 **Give your agent the guide:** `AGENTS.md`, and `agent-docs\skills\bethagent\SKILL.md` (which tool answers which question, and how to read an answer). For Claude Code, copy the `agent-docs\skills\bethagent` folder into your project's `.claude\skills\` folder.
 
@@ -150,7 +159,7 @@ BethAgent has been tried with Claude (Claude Code, and the Code tab of the deskt
 ## One way to run: the service
 The service is started by the MCP tools, or by hand:
 ```powershell
-beth.cmd Service start      # also: stop | restart | status | config
+.\beth.cmd Service start    # also: stop | restart | status | config
 ```
 It starts a worker for a game when that game is first asked about. While it runs, every `beth.cmd` command goes to it. With no service, a command still works: it reads what it needs by itself and is slower, because nothing is held open between commands.
 
@@ -186,7 +195,7 @@ Everything is in BethAgent's folder (the "home"): the folder you unpacked, or `o
 |---|---|
 | `bin\`, `packs\<game>\` | The program (`BethAgent.exe`), .NET and the libraries every game shares; and each game's own part: its record code, its schema, its stored queries. `tools\champollion\` holds Champollion |
 | `games\<game>\indexes\` | The service's two indexes: `header\` (every record's FormID, EditorID, type, who holds it) and `links\` (what points at what, in-game names); and `world\`, the world link index (what points at a record from placed objects, cells, navmeshes and terrain), only when you ask for it with `beth.cmd indexes build world [--in <plugins>]`: then kept whatever `keepStartupIndexes` says, made again for a plugin you named when it changes, deleted with `beth.cmd indexes drop world` (about 275 MB for 119 plugins with world data, 77 MB for Starfield.esm alone). Made from your plugin files, never record data; each plugin's part is named by its content, so a changed plugin's part is never read. **Kept between service starts** and brought up to date plugin by plugin; every plugin is checked by a full hash at start. A plugin no longer in Data loses its part at the next start, so one that comes back is indexed again, unless `keepRemovedPluginIndexMB` keeps those parts up to a size. For 370 plugins about 0.8 GB (header 481 MB, links 310 MB). `beth.cmd indexes` shows each one's size and age; `beth.cmd indexes drop all` deletes them (the service makes them again); `keepStartupIndexes: false` in `bethagent.json` empties them at every start instead |
-| `scratch\<game>\` | Working files: the tables SQL reads, round-trip copies. **Emptied at every service start.** Safe to delete when the service isn't running. The tables grow with what is asked (all ordinary record types of Starfield.esm: 1.1 GB). |
+| `scratch\<game>\` | Working files (of a command run without the service: `games\<game>\scratch\`): the tables SQL reads, round-trip copies. **Emptied at every service start.** Safe to delete when the service isn't running. The tables grow with what is asked (all ordinary record types of Starfield.esm: 1.1 GB), up to a limit for all games together (`scratchMaxGB`): over it the ones used longest ago are deleted. |
 | `games\<game>\kept\` | Two small things that outlive a service start: decompiled Papyrus scripts (`kept\scripts\`), and the log of what changed in your Data folder (`kept\history\`). Safe to delete: scripts are decompiled again, and the history starts again. |
 | `games\<game>\state\`, `state\` | Small files: the game's Data folder path if you set one with `SetData`, the running service's marker, and which one-time notes were shown |
 | `bethagent.json` | Your settings, for every game |
@@ -194,7 +203,7 @@ Everything is in BethAgent's folder (the "home"): the folder you unpacked, or `o
 | `Service\` | The service's log (`logs\`) and long answers the MCP server saved to files (`results\`, deleted after a week). |
 
 ## Updating
-- **A download:** stop the service (`beth.cmd Service stop`) and close your agent sessions, then unpack the new zip over BethAgent's folder. Your settings, stored queries and indexes stay.
+- **A download:** stop the service (`beth.cmd Service stop`) and close your agent sessions, then unpack the new zip over BethAgent's folder. Your settings and stored queries stay. The indexes are made again by the new version, once, at the next start (about 20 s for 370 plugins), and the old ones are deleted. `beth.cmd saved check` then says whether a stored query of yours names a field that has another name now.
 - **A build:** `git pull`, stop the service, and run `build.ps1` again.
 
 Then start a new agent session (the agent server is loaded when a session starts). `beth.cmd version` shows the version, and for each game the Mutagen it is read with.
@@ -221,6 +230,7 @@ The memory settings and `workerGarbageCollector` are worked out from your PC whe
 | `pluginCheckSeconds` | How often the idle service (no command for 30 s) checks the plugins in Data, so a plugin you add, remove or change is in its indexes before your next command; about 30 ms when nothing changed. A command checks the plugins it reads anyway, so nothing is read stale | 10 to 86400 (a day); outside counts as the nearest end. Shorter shows a change sooner and dates it closer in `changes` | 600: every 10 minutes |
 | `historyLook` | Whether the service looks by itself for what changed in Data, for `changes`'s history (kept in `kept\history`: each plugin copy's FormKeys and record types, no record contents) | true: at its start and at each check above, so `changes` dates each change near when it happened. false: only `changes` looks, and dates a change by that call | true |
 | `keepStartupIndexes` | Whether the header index and the link index are kept in `indexes\` between service starts | true: kept and brought up to date plugin by plugin, so a start has them ready in about 2.5 s instead of about 20 s (370 plugins, about 0.8 GB). false: emptied at every start and made again | true. `beth.cmd indexes` shows what is kept and its size |
+| `scratchMaxGB` | How much disk the working files of all games may take together: the tables a query reads records into, kept so that the next question over them is answered at once, and round-trip copies. Over it, the ones used longest ago are deleted after a command that wrote some; a question may take more while it runs, when the drive has the room, and its `[cost]` says so from 2 GB on | 0, or 1 and up (GB) | 0: a quarter of the drive's free space, at least 4 and at most 32 GB. On a drive with little room they are held to less, so that 10 GB of it stay free, though never to less than 1 GB |
 | `askBeforeHeavy` | Whether heavy work (estimated over 10 s, or at `heavyMinMB` of memory or more) answers with its cost first and runs only when asked again with `allow_heavy` | false: it runs (alone, and only when Windows has the memory and the disk the room; else it says what is missing). true: `Not run. …` with the cost first | false |
 | `keepRemovedPluginIndexMB` | How much of the kept index parts of plugins no longer in Data to keep: a plugin you took out, or the copy a changed plugin replaced (only with `keepStartupIndexes` true) | 0: deleted when BethAgent notices (at the latest at the next start), so a plugin you put back is indexed again (a mod's part takes a fraction of a second to about 1 s, Starfield.esm's about 15 s). A number: kept up to that many MB; over it, the parts of the plugin out of Data longest go first, its segment and link file together, so switching between mod lists doesn't index the same plugins again | 0: deleted. **If you switch between mod lists often and starts get slow, please say so in an issue.** `beth.cmd indexes` lists what is kept for plugins not in Data |
 | `pluginsTxt` | The load order (`plugins.txt`) BethAgent reads | A path (e.g. a second Windows account's: `C:\\Users\\Other\\AppData\\Local\\Starfield\\Plugins.txt`), or empty. One path is used for every game, so give each game its own: `{ "Starfield": "C:/…/Plugins.txt", "Skyrim": "D:/…/plugins.txt" }` (a game not named uses its own) | Empty: each game's own, in `%LOCALAPPDATA%` of your Windows user (`Starfield\Plugins.txt`, `Skyrim Special Edition\Plugins.txt`) |
@@ -239,7 +249,9 @@ The memory settings and `workerGarbageCollector` are worked out from your PC whe
 | `BETHAGENT_PLUGINS_TXT_<GAME>` | Overrides `pluginsTxt` for one game (`BETHAGENT_PLUGINS_TXT_SKYRIM`); wins over `BETHAGENT_PLUGINS_TXT` | Not set |
 | `BETHAGENT_CHAMPOLLION` | Overrides `champollion` | Not set: `champollion` |
 | `BETHAGENT_AGENT` | The name a command line's commands carry in the service's status (who asked) | `cli` |
-| `BETHAGENT_WORKERS`, `BETHAGENT_SERVICE_MAX_MB`, `BETHAGENT_WORKER_MAX_MB`, `BETHAGENT_WORKER_RECYCLE_MB`, `BETHAGENT_MEMORY_FLOOR_MB`, `BETHAGENT_JOB_MINUTES`, `BETHAGENT_WORKER_JOBS`, `BETHAGENT_QUEUE_LIMIT`, `BETHAGENT_HEAVY_MIN_MB`, `BETHAGENT_HEAVY_SPARE_MB`, `BETHAGENT_ASK_BEFORE_HEAVY`, `BETHAGENT_HEAVY_JOB_MINUTES` | Override `workers`, `serviceMaxMB`, `workerMaxMB`, `workerRecycleMB`, `memoryFloorMB`, `jobTimeoutMinutes`, `workerRecycleCommands`, `queueLimit`, `heavyMinMB`, `heavySpareMB`, `askBeforeHeavy` (1 or true), `heavyJobTimeoutMinutes` (a number above 0) | Not set: the file |
+| `BETHAGENT_WORKERS`, `BETHAGENT_SERVICE_MAX_MB`, `BETHAGENT_WORKER_MAX_MB`, `BETHAGENT_WORKER_RECYCLE_MB`, `BETHAGENT_MEMORY_FLOOR_MB`, `BETHAGENT_JOB_MINUTES`, `BETHAGENT_SCRATCH_MAX_GB`, `BETHAGENT_WORKER_JOBS`, `BETHAGENT_QUEUE_LIMIT`, `BETHAGENT_HEAVY_MIN_MB`, `BETHAGENT_HEAVY_SPARE_MB`, `BETHAGENT_ASK_BEFORE_HEAVY`, `BETHAGENT_HEAVY_JOB_MINUTES` | Override `workers`, `serviceMaxMB`, `workerMaxMB`, `workerRecycleMB`, `memoryFloorMB`, `jobTimeoutMinutes`, `workerRecycleCommands`, `queueLimit`, `heavyMinMB`, `heavySpareMB`, `askBeforeHeavy` (1 or true), `heavyJobTimeoutMinutes` (a number above 0) | Not set: the file |
+
+A running service keeps the values it was started with until `Service restart`; an answer says so when the Data folder or load order set for the call is another one.
 
 `workerGarbageCollector`, `pluginCheckSeconds`, `historyLook`, `keepStartupIndexes` and `keepRemovedPluginIndexMB` have no environment variable: they are set in the file only.
 
@@ -248,20 +260,20 @@ BethAgent reads plugins with [Mutagen](https://github.com/Mutagen-Modding/Mutage
 
 | Package | Version | Source |
 |---|---|---|
-| Mutagen.Bethesda.Kernel, .Core, and one library per game (.Starfield, .Skyrim, .Fallout4, .Fallout3, .Oblivion) | `0.55.0-plain.8` | branch `clean-base` of [Krawphish37/Mutagen](https://github.com/Krawphish37/Mutagen/branches) |
+| Mutagen.Bethesda.Kernel, .Core, and one library per game (.Starfield, .Skyrim, .Fallout4, .Fallout3, .Oblivion) | `0.55.0-rebuild.7` | branch `clean-rebuild` of [Krawphish37/Mutagen](https://github.com/Krawphish37/Mutagen/branches) |
 | Mutagen.Bethesda.Serialization, .Newtonsoft, .SourceGenerator | `1.38.6-plain.2` | branch `bethagent-games` of [Krawphish37/Mutagen.Bethesda.Serialization](https://github.com/Krawphish37/Mutagen.Bethesda.Serialization/branches) |
 
 New Vegas is read with Fallout 3's library. Their full source is public, as GPL-3.0 asks. Each package names the commit it was built from. To get them:
 ```powershell
-git clone -b clean-base https://github.com/Krawphish37/Mutagen
+git clone -b clean-rebuild https://github.com/Krawphish37/Mutagen
 git clone -b bethagent-games https://github.com/Krawphish37/Mutagen.Bethesda.Serialization
 ```
 (GitHub often times out showing pages of the Mutagen repository, which is very large; cloning always works.)
 
 ## Status
-Version `1.0.7`. Checked on one PC (Steam installs):
+Version `1.1.0`. Checked on one PC (Steam installs):
 - **Every game answers:** the six games answer through the agent tools, the command line and one service at once.
-- **Read from the bytes where it can:** most fields a query names are read straight from the records' bytes, which is what makes a question fast. Every such field was compared with Mutagen's reading of the same record on each game's main file (Starfield on one expansion file): 9.7 million values, none different. The parts that moved to the bytes since (1.0.3, 1.0.4) were compared the same way before their release.
+- **Read from the bytes where it can:** most fields a query names are read straight from the records' bytes, which is what makes a question fast. Before a release every such field is compared with Mutagen's reading of the same record, on a sample of every record type of each game's main file and on the whole of an expansion or DLC (`build/columns-check.sh`): about 390 million values for 1.1, none different. Skyrim.esm and Fallout4.esm were compared whole for 1.1 too: 1.7 billion values, none different.
 - **Starfield:** the same records and values as SFSearch reads on one expansion file (65,496 records), under official Mutagen's field names where SFSearch's differ.
 - **The other five games:** read once across a mod collection each (see "The games"), and the faults that showed were fixed.
 - **Light plugins (Fallout 4, Skyrim):** a light plugin owns the last three digits of an ID. A file may write a light master's record or link with more digits (`0044EA` for `0004EA`); BethAgent reads those as the three-digit record in winners, `find`, `refs` and `Links`, and says "written as" where the file differs. A record's own fields show an ID as the file writes it; SQL `formkey(column)` gives the ID the game reads. Records a plugin adds under a master's IDs (injected records) are listed apart from faults.

@@ -1,7 +1,9 @@
 // The GRUP headers of plugins (GAPS S40): each group's label (a record type, a record's FormID, a block number or a
 // grid), its group type, stamp, version, the Unknown at bytes 20-23 (Mutagen's group Unknown) and its size, read from
 // the file's bytes. Records are stepped over, never read. For a set of plugins: each group type's counts, the values its
-// Unknown takes and the plugins that set it; for one plugin (or a type, or one group): every group, one row each.
+// Unknown takes and the plugins that set it; for one plugin (or a type, or one group): every group, one row each, with
+// the types of the records right inside it in file order, and which of them that could have a group of their own (a
+// quest's dialogue, a cell's references) have none (GAPS S276).
 using System.Buffers.Binary;
 using System.Globalization;
 using System.IO.MemoryMappedFiles;
@@ -41,6 +43,14 @@ public sealed class GroupRow
     public int Groups { get; set; }
     /// <summary>The label in words: the record type, the record, the block or the grid.</summary>
     public string LabelText { get; set; } = "";
+    /// <summary>The types of the records right inside it, in file order, those of a type in a row together.</summary>
+    public List<(string Sig, int N)> Inside { get; } = new();
+    /// <summary>The records right inside it, of the types that can have one, with no group of their own after them, by
+    /// their FormIDs as stored; and how many of those types there are.</summary>
+    public List<(string Sig, uint FormId)> Alone { get; } = new();
+    public Dictionary<string, int> CanHave { get; } = new(StringComparer.Ordinal);
+    /// <summary>The names of the first of <see cref="Alone"/>.</summary>
+    public List<string> AloneNames { get; set; } = new();
 }
 
 /// <summary>A group type's counts over the plugins read.</summary>
@@ -61,6 +71,11 @@ public sealed class GroupsReport(ReportSession session)
     /// <summary>Group types whose label is a record's FormID (the world, cell, topic or quest the group belongs to).</summary>
     public static bool LabelIsRecord(int t) => t is 1 or 6 or 7 or 8 or 9 or 10;
 
+    /// <summary>The record types a group of their own can follow: a world, a cell, a topic, and a quest where the game has
+    /// such a group (Fallout 4, Starfield).</summary>
+    public static readonly HashSet<string> CanHaveGroup = Enum.GetNames(typeof(GameNs.GroupTypeEnum)).Any(n => n.Contains("Quest", StringComparison.Ordinal))
+        ? new(StringComparer.Ordinal) { "WRLD", "CELL", "DIAL", "QUST" } : new(StringComparer.Ordinal) { "WRLD", "CELL", "DIAL" };
+
     const int Head = GameInfo.HeaderLength;
     const uint Grup = 0x50555247;
     /// <summary>A group header's last 4 bytes (Oblivion's header ends before them).</summary>
@@ -68,7 +83,7 @@ public sealed class GroupsReport(ReportSession session)
 
     public GroupsAnswer Groups(GroupsOptions o) => session.Run(scope =>
     {
-        var set = PluginSet.Parse(session.Index, o.In, "@loaded");
+        var set = PluginSet.Parse(session, o.In, "@loaded");
         if (set.WinnersOnly) throw new ReportException("@winners picks records, and a group isn't a record", "ask for @loaded (every loaded plugin) or name the plugins");
         long? only = null;
         if (o.Group is { Length: > 0 } g)
@@ -84,11 +99,12 @@ public sealed class GroupsReport(ReportSession session)
         if (type != null && type.Length != 4) throw new ReportException($"\"{o.Type}\" isn't a record type's signature", "give the 4 letters of the top group: CELL, WRLD, DIAL, QUST, WEAP");
         bool list = o.List || set.Plugins.Count == 1 || only != null;
         var answer = new GroupsAnswer { Set = set, Type = type, Only = only, Listed = list };
+        set.SayLeftOut(answer.Notes, type);
         foreach (var p in set.Plugins)
         {
             if (p.Segment == null && p.Problems.ReadError != null) { answer.Notes.Add($"{p.Name} can't be read ({p.Problems.ReadError}): left out."); continue; }
             ReportSession.AddSource(answer, p);
-            var rows = Walk(p);
+            var rows = Walk(p, inside: list);
             answer.PluginsRead++;
             if (type != null) rows = rows.Where(r => r.Top == type).ToList();
             if (only is { } at)
@@ -110,7 +126,11 @@ public sealed class GroupsReport(ReportSession session)
             }
             if (list)
             {
-                foreach (var r in rows) r.LabelText = Label(p, r);
+                foreach (var r in rows)
+                {
+                    r.LabelText = Label(p, r, set.Index);
+                    r.AloneNames = r.Alone.Take(GroupsAnswer.NamesKept).Select(a => RecordName(p, a.FormId, set.Index)).ToList();
+                }
                 answer.Rows.AddRange(rows);
             }
         }
@@ -121,7 +141,8 @@ public sealed class GroupsReport(ReportSession session)
     static string Plural(long n, string one) => ReportAnswer.Plural(n, one);
 
     /// <summary>Every GRUP header of a plugin, in file order, with the records and groups right inside each.</summary>
-    internal static unsafe List<GroupRow> Walk(IndexedPlugin p)
+    /// <param name="inside">Note what each group holds too (GroupRow.Inside, Alone).</param>
+    internal static unsafe List<GroupRow> Walk(IndexedPlugin p, bool inside = false)
     {
         var rows = new List<GroupRow>();
         long length = new FileInfo(p.Path).Length;
@@ -136,6 +157,9 @@ public sealed class GroupsReport(ReportSession session)
             byte* b = basePtr + view.PointerOffset;
             long pos = Head + *(uint*)(b + 4);
             var stack = new List<(long End, GroupRow Row)>();
+            (string Sig, uint FormId, GroupRow Row)? last = null;
+            // The record before has a group of its own when that comes next, labeled with it
+            void Ended(uint? group) { if (last is { } r && r.FormId != group) r.Row.Alone.Add((r.Sig, r.FormId)); last = null; }
             while (pos + Head <= length)
             {
                 while (stack.Count > 0 && pos >= stack[^1].End) stack.RemoveAt(stack.Count - 1);
@@ -147,6 +171,7 @@ public sealed class GroupsReport(ReportSession session)
                     if (size < Head || pos + size > limit) throw new ReportException($"{p.Name} has a group of size {size} at 0x{pos:X} that doesn't fit its place", "the file may be damaged; check reads it");
                     int gtype = *(int*)(h + 12);
                     uint label = *(uint*)(h + 8);
+                    Ended(LabelIsRecord(gtype) ? label : null);
                     var row = new GroupRow
                     {
                         Plugin = p.Name, Offset = pos, Depth = stack.Count, Label = label, GroupType = gtype,
@@ -160,16 +185,29 @@ public sealed class GroupsReport(ReportSession session)
                     continue;
                 }
                 if (pos + Head + size > limit) throw new ReportException($"{p.Name} has a record of size {size} at 0x{pos:X} that runs past its group", "the file may be damaged; check reads it");
-                if (stack.Count > 0) stack[^1].Row.Records++;
+                Ended(null);
+                if (stack.Count > 0)
+                {
+                    var at = stack[^1].Row;
+                    at.Records++;
+                    if (inside)
+                    {
+                        string type = Encoding.ASCII.GetString(h, 4);
+                        if (at.Inside.Count > 0 && at.Inside[^1].Sig == type) at.Inside[^1] = (type, at.Inside[^1].N + 1);
+                        else at.Inside.Add((type, 1));
+                        if (CanHaveGroup.Contains(type)) { at.CanHave[type] = at.CanHave.GetValueOrDefault(type) + 1; last = (type, *(uint*)(h + 12), at); }
+                    }
+                }
                 pos += Head + size;
             }
+            Ended(null);
         }
         finally { view.SafeMemoryMappedViewHandle.ReleasePointer(); }
         return rows;
     }
 
     /// <summary>A group's label in words.</summary>
-    string Label(IndexedPlugin p, GroupRow r)
+    string Label(IndexedPlugin p, GroupRow r, HeaderIndex index)
     {
         Span<byte> b = stackalloc byte[4];
         BinaryPrimitives.WriteUInt32LittleEndian(b, r.Label);
@@ -179,17 +217,22 @@ public sealed class GroupsReport(ReportSession session)
             case 2 or 3: return $"block {unchecked((int)r.Label)}";
             case 4 or 5: return $"grid {BinaryPrimitives.ReadInt16LittleEndian(b[2..])}, {BinaryPrimitives.ReadInt16LittleEndian(b)} (x, y)";
         }
-        if (!LabelIsRecord(r.GroupType)) return $"0x{r.Label:X8}";
-        if (r.Label == 0) return "00000000 (null)";
-        if (!p.FormIds.TryResolve(r.Label, out string owner, out uint local)) return $"{r.Label:X8} (a master is missing)";
+        return LabelIsRecord(r.GroupType) ? RecordName(p, r.Label, index) : $"0x{r.Label:X8}";
+    }
+
+    /// <summary>A record of the plugin by its FormID as stored: EditorID (FormKey) type.</summary>
+    static string RecordName(IndexedPlugin p, uint formId, HeaderIndex index)
+    {
+        if (formId == 0) return "00000000 (null)";
+        if (!p.FormIds.TryResolve(formId, out string owner, out uint local)) return $"{formId:X8} (a master is missing)";
         string key = $"{local:X6}:{owner}";
         string? edid = null;
-        var v = session.Index.Versions(owner, local);
+        var v = index.Versions(owner, local);
         if (v != null)
         {
             int mine = -1;
             for (int i = 0; i < v.Holders.Count; i++) if (v.Holders[i].Plugin == p.Id) { mine = i; break; }
-            var info = session.Index.Describe(v.Holders[mine >= 0 ? mine : 0]);
+            var info = index.Describe(v.Holders[mine >= 0 ? mine : 0]);
             edid = info.EditorId;
             return $"{edid ?? "[no EditorID]"} ({key}) {info.Signature}";
         }
@@ -209,6 +252,23 @@ public sealed class GroupsAnswer : ReportAnswer
     public List<GroupRow> Rows { get; } = new();
     /// <summary>Rows the structured form holds at most; the text pages through all of them.</summary>
     public const int JsonRows = 5000;
+    /// <summary>The records without a group of their own that are named, per group; and the runs of record types shown.</summary>
+    public const int NamesKept = 200, Named = 3, RunsShown = 8;
+
+    static string Holds(GroupRow r, bool detail)
+    {
+        int show = detail ? r.Inside.Count : RunsShown;
+        return string.Join(", ", r.Inside.Take(show).Select(x => x.N == 1 ? x.Sig : $"{x.Sig} ×{N(x.N)}")) + (r.Inside.Count > show ? $", … {N(r.Inside.Count - show)} more changes of type" : "");
+    }
+
+    static string WithoutGroup(GroupRow r, bool detail)
+    {
+        if (r.CanHave.Count == 0) return "";
+        string counts = string.Join(", ", r.CanHave.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => $"{N(r.Alone.Count(a => a.Sig == c.Key))} of {N(c.Value)} {c.Key}"));
+        if (r.Alone.Count == 0) return counts;
+        int names = Math.Min(detail ? NamesKept : Named, r.AloneNames.Count);
+        return $"{counts}: {string.Join(", ", r.AloneNames.Take(names))}{(r.Alone.Count > names ? $", … {N(r.Alone.Count - names)} more" : "")}";
+    }
 
     static string Pct(long part, long whole) => whole == 0 ? "0%" : (100.0 * part / whole).ToString(part == whole || part == 0 ? "0" : "0.#", CultureInfo.InvariantCulture) + "%";
 
@@ -234,12 +294,12 @@ public sealed class GroupsAnswer : ReportAnswer
             return;
         }
         body.Head.Add("");
-        body.Head.Add("| Position | Depth | Group type | Label | Stamp | Version | Unknown | Size | Records | Groups |");
-        body.Head.Add("|---|---|---|---|---|---|---|---|---|---|");
+        body.Head.Add("| Position | Depth | Group type | Label | Stamp | Version | Unknown | Size | Records | Groups | Records in file order | With no group of their own |");
+        body.Head.Add("|---|---|---|---|---|---|---|---|---|---|---|---|");
         body.RowNoun = "groups";
         bool many = Set.Plugins.Count > 1;
         foreach (var r in Rows)
-            body.Rows.Add($"| {(many ? r.Plugin + " " : "")}0x{r.Offset:X} | {r.Depth} | {r.GroupType} {GroupsReport.TypeName(r.GroupType)} | {Cell(r.LabelText)} | {r.Stamp} | {r.Version} | {r.Unknown}{(r.Unknown != 0 ? $" (0x{r.Unknown:X8})" : "")} | {N(r.Size)} | {N(r.Records)} | {N(r.Groups)} |");
+            body.Rows.Add($"| {(many ? r.Plugin + " " : "")}0x{r.Offset:X} | {r.Depth} | {r.GroupType} {GroupsReport.TypeName(r.GroupType)} | {Cell(r.LabelText)} | {r.Stamp} | {r.Version} | {r.Unknown}{(r.Unknown != 0 ? $" (0x{r.Unknown:X8})" : "")} | {N(r.Size)} | {N(r.Records)} | {N(r.Groups)} | {Holds(r, options.Detail)} | {Cell(WithoutGroup(r, options.Detail))} |");
         if (Rows.Count == 0) body.Empty = Type != null ? $"No plugin read has a {Type} top group." : "The plugins read have no groups.";
     }
 
@@ -265,6 +325,9 @@ public sealed class GroupsAnswer : ReportAnswer
                 ["plugin"] = r.Plugin, ["offset"] = r.Offset, ["depth"] = r.Depth, ["groupType"] = r.GroupType, ["name"] = GroupsReport.TypeName(r.GroupType),
                 ["label"] = r.Label, ["labelText"] = r.LabelText, ["top"] = r.Top, ["stamp"] = r.Stamp, ["version"] = r.Version, ["unknown"] = r.Unknown,
                 ["size"] = r.Size, ["records"] = r.Records, ["groups"] = r.Groups,
+                ["inside"] = new JsonArray(r.Inside.Take(NamesKept).Select(x => (JsonNode)new JsonArray(x.Sig, x.N)).ToArray()), ["insideRuns"] = r.Inside.Count,
+                ["canHaveGroup"] = new JsonObject(r.CanHave.Select(c => KeyValuePair.Create(c.Key, (JsonNode?)c.Value))), ["withoutGroup"] = r.Alone.Count,
+                ["withoutGroupNames"] = new JsonArray(r.AloneNames.Select(a => (JsonNode)a).ToArray()),
             }).ToArray());
             if (Rows.Count > JsonRows) json["groupsCut"] = $"the first {JsonRows:N0} of {Rows.Count:N0} groups; narrow with type or group, or page through the text form";
         }

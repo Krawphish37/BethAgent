@@ -258,7 +258,9 @@ sealed partial class RawList
                     if (c.Kind != "FormLink") return null;
                     readers[i] = RawColumn.Entry(c, cr.Def, 0, 4, null)!;
                 }
-                else if (RawColumn.Entry(c, cr.Def, 0, val.Size, et, val.Drop) is { } rc && KindFits(val.Kind, c.Kind)) readers[i] = rc;
+                // (a float Mutagen scales, its XML's multiplier or divisor: a marker's RotationZ in degrees, GAPS S242, isn't its
+                // stored bytes: RawWalkLists reads it scaled)
+                else if (!Scaled(cr.Def) && RawColumn.Entry(c, cr.Def, 0, val.Size, et, val.Drop) is { } rc && KindFits(val.Kind, c.Kind)) readers[i] = rc;
                 else return null;
                 if (readers[i] == null) return null;
                 at[i] = k;
@@ -333,7 +335,7 @@ sealed partial class RawList
             }
             if (offset < 0 || offset + fsize > size) return null;
             Type? et = FlagsRaw.IsEnumKind(c.Kind) ? clr(c.RelPath.Length == 0 ? Array.Empty<string>() : c.RelPath.Split('.')) : null;
-            if (RawColumn.Entry(c, def, offset, fsize, et) is not { } rc) return null;
+            if (Scaled(def) || RawColumn.Entry(c, def, offset, fsize, et) is not { } rc) return null;
             cols[i] = rc;
         }
         if (l.Subrecord == null)
@@ -665,6 +667,10 @@ sealed partial class RawList
         return t != null;
     }
 
+    /// <summary>A number Mutagen keeps scaled or as a whole number (the XML's multiplier, divisor or integerType; a percent is read as one by its column): not its
+    /// stored bytes as they are.</summary>
+    static bool Scaled(FieldDef d) => d.Multiplier != null || d.Divisor != null || d.IntegerType != null && d.Kind != "Percent";
+
     /// <summary>A column read the plain way: one field of one kind of object, no kind guard, not translated. Inside a
     /// component's list (<paramref name="components"/>) the component's kind sits before the list, never after it.</summary>
     static bool Plain(ColumnSpec c, bool components = false) => c.RelPath != null && c.FromBase && c.VariantGuards.Count == 0 && c.NullGuard == null
@@ -906,7 +912,7 @@ sealed partial class RawList
                                             "Int8" => (object)(sbyte)b[at],
                                             _ => b[at],
                                         });
-                                    jw.WriteRawValue(DirectList.Minified(BethAgent.Records.RecordSerializer.ToUtf8((Loqui.ILoquiObject)made)));
+                                    jw.WriteRawValue(DirectList.Minified(BethAgent.Index.PluginSpelling.Fix(BethAgent.Records.RecordSerializer.ToUtf8((Loqui.ILoquiObject)made))));
                                     break;
                                 }
                                 case "UInt8": jw.WriteValue(b[0]); break;

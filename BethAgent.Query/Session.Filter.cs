@@ -93,8 +93,12 @@ public sealed partial class QueryEngine
                 if (i + 2 < toks.Count && toks[i + 1].Is("AS") && toks[i + 2].IsName) names.Add(toks[i + 2].Text);
             }
             bool found = false;
+            // "x IN (SELECT FormKey FROM Forms)" is looked up in the index row by row, with whatever x is: SQLite's line for it
+            // is neither a SCAN nor a SEARCH (GAPS S278)
+            string byMember = $" INDEX {byIndex.Split(' ')[2]} FOR IN-OPERATOR";
             foreach (string line in plan)
             {
+                if (line.Contains(byMember, StringComparison.Ordinal)) return false;
                 if (!(line.StartsWith("SCAN ", StringComparison.Ordinal) || line.StartsWith("SEARCH ", StringComparison.Ordinal))) continue;
                 string rest = line[(line.IndexOf(' ') + 1)..];
                 int sp = rest.IndexOf(' ');
@@ -140,9 +144,10 @@ public sealed partial class QueryEngine
             {
                 OnlyType = sharedSig != null ? view.Types[0] : null, ClassOf = sharedSig != null ? BethAgent.Records.RecordClasses.For(_e._schema, sharedSig) : null,
                 Full = false, ProjectColumns = fromJson.Count, Winners = winners, Raw = raw, Filter = filter, TextLanguage = _language,
-                Unsplit = fromJson.All(c => view.ByName[c].RelPath is { Length: > 0 } rel && !_e._schema.FieldHoldsRecords(view.Types[0], rel.Split('.')[0])),
+                Unsplit = columns.All(c => view.ByName[c].RelPath is { Length: > 0 } rel && !_e._schema.FieldHoldsRecords(view.Types[0], rel.Split('.')[0])),
                 ProjectSql = fromJson.Count == 0 ? null : JsonbMaker.ProjectSql(ViewBuilder.ProjectionExprs(view, fromJson, _language)),
                 Direct = direct.Any(d => d != null) ? direct : null,
+                DirectFallbackSql = new Lazy<string>(() => JsonbMaker.ProjectSql(ViewBuilder.ProjectionExprs(view, columns, _language))),
             };
         }
 

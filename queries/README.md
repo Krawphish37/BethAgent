@@ -8,7 +8,7 @@ In BethAgent they are the `beth_saved` tool (`action`: list, show, run, check, s
 beth.cmd saved list
 beth.cmd saved show cobj
 beth.cmd saved run cobj plugin=MyMod.esm
-beth.cmd saved save my-query --file my-query.sql     # into queries\ of the BethAgent home, after a check
+beth.cmd saved save my-query --file my-query.sql     # into games\<game>\queries\ of the BethAgent home, after a check
 ```
 The agent guide lists them with real answers (`agent-docs\skills\bethagent\references\sql.md`). The library's own runner takes the same words after `--saved`:
 ```powershell
@@ -29,7 +29,7 @@ $q = "BethAgent.Query.Runner\bin\Release\net10.0\bethquery.exe"
 | Source | Folder | Full name |
 |---|---|---|
 | `shipped` | `queries\` in the repo (copied beside the program) | `shipped.cobj` |
-| `user` | `<BethAgent home>\queries\` | `user.my-query` |
+| `user` | `<BethAgent home>\games\<game>\queries\` | `user.my-query` |
 
 **A name that is in two places is never guessed at.** `run kw` then stops and lists `shipped.kw` and `user.kw`; ask for one by its full name. The answer always says which one ran, and names the other.
 
@@ -49,15 +49,16 @@ $q = "BethAgent.Query.Runner\bin\Release\net10.0\bethquery.exe"
 | `items` | Weapons and armor a player can use: group, damage or protection, value, weight | the plugin |
 | `leveled-adds` | What a plugin adds to leveled lists | the plugin and its masters |
 | `leveled-list` | What one leveled list gives | the load order |
-| `item-sources` | Where an item can come from: leveled lists, recipes, containers, NPCs, outfits | the load order |
+| `item-sources` | Where an item can come from: leveled lists, recipes, containers, NPCs, outfits, what the dead drop, plants | the load order |
 | `multi-edits` | The records several loaded plugins change, by type | every copy in the load order |
 | `broken-links` | Links to records that no plugin in Data has | the plugin |
 | `scripts-used` | Every script the plugin's records attach, and attachments that hold nothing. Fallout 3, New Vegas and Oblivion have their own file: a record there names a script record | the plugin |
+| `recipes` | New Vegas: a plugin's recipes, what each makes, from what, and the skill it asks for (the other games: `cobj`) | the plugin |
 | `recipes-by-workbench` | Recipes counted by workbench, or the recipes of one. New Vegas has its own file: a recipe's category is its bench | the plugin |
 | `recipes-needing` | The recipes that need a given part (New Vegas: a given item) | the load order |
 | `find` | Records whose EditorID holds a text | the plugin's record headers |
 | `counts` | Records by type: own and overrides | the plugin's record headers |
-| `placed` | Where a plugin places an object or an NPC | the plugin |
+| `placed` | Where a plugin places an object, an NPC, a creature, a hazard or a trap. Fallout 3, New Vegas and Oblivion have their own file: a creature there is placed by a record of its own | the plugin |
 | `omod-properties` | What modifications change, property by property | the plugin |
 | `links-to` | What in a plugin points at a record | the plugin |
 | `zero-bounds` | Weapons and armor with object bounds of zero | the plugin |
@@ -120,10 +121,11 @@ SELECT EditorID, AttackDamage FROM Weapon WHERE AttackDamage >= :min ORDER BY 2 
 ```sql
 -- reads: every type with VirtualMachineAdapter
 -- reads: every type
+-- reads: every type, always        (also when type= names one: the query lists that type and searches every record)
 -- reads: Weapon, Armor
 ```
 - Only types the scope has records of are read.
-- **A type that is over the cost limit by itself is left out, and the answer says which** (the placed objects of Starfield.esm, for one). To read it, name it with `type=…` and allow heavy work.
+- **A type that is over the cost limit by itself is left out, and the answer says which** (the placed objects of Starfield.esm, for one). To read it, name it with `type=…` and allow heavy work. (With `always`, `type=` names what is listed, not what is searched: a big type stays out unless it is the one named, and the answer says that a record only it points at is listed.)
 
 **Several tables.** A file can hold several statements. Each SELECT gives a table. Statements that make temporary tables run before each SELECT.
 ```sql

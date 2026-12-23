@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using BethAgent.Index;
+using BethAgent.Records;
 
 namespace BethAgent.Engine
 {
@@ -28,9 +29,12 @@ namespace BethAgent.Engine
             {
                 string masters = string.Join(", ", pr.MissingMasters);
                 int total = p.Segment?.Count ?? 0;
-                return ($"{name} lists {(pr.MissingMasters.Count == 1 ? "a master that isn't" : "masters that aren't")} in Data: {masters}. "
-                        + $"{pr.Unresolved:N0} of its {total:N0} records have FormIDs that can't be read without {(pr.MissingMasters.Count == 1 ? "it" : "them")}, and nothing is mapped by guess",
-                    $"put {masters} in the Data folder (or name the right master in the plugin's header), then ask again");
+                return ((pr.UnreadMasters.Count == 0 ? $"{name} lists {(pr.MissingMasters.Count == 1 ? "a master that isn't" : "masters that aren't")} in Data: {masters}. " : $"{name}: {pr.MissingText}. ")
+                        // (none of its records' own FormIDs may be the missing master's: its size still decides what their links mean)
+                        + (pr.Unresolved > 0
+                            ? $"{pr.Unresolved:N0} of its {total:N0} records have FormIDs that can't be read without {(pr.MissingMasters.Count == 1 ? "it" : "them")}, and nothing is mapped by guess"
+                            : $"What the FormIDs in its {total:N0} records mean depends on the size of every master, and nothing is mapped by guess"),
+                    pr.UnreadMasters.Count > 0 ? $"see what is wrong with {string.Join(", ", pr.UnreadMasters)} (loadorder problems says it), then ask again" : $"put {masters} in the Data folder (or name the right master in the plugin's header), then ask again");
             }
             return null;
         }
@@ -65,7 +69,7 @@ namespace BethAgent.Engine
             else if (pr.Duplicates > 0) parts.Add($"{pr.Duplicates:N0} record(s) repeat a FormKey the plugin already holds (of two in one group, Mutagen reads the later one only).");
             if (pr.SameRecordTwice.Count > 0) parts.Add($"{pr.SameRecordTwice.Count:N0} override(s) are the same record of a light or Medium master as an earlier one of this plugin, written with another ID: the game reads both as one, and the later one is shown as this plugin's.");
             if (pr.MasterRefused != null) parts.Add($"its master {pr.MasterRefused} is refused by Mutagen, so it is left out of queries and of the winners too, as Mutagen's load order leaves it out.");
-            if (pr.MasterUnreadable != null) parts.Add($"its master {pr.MasterUnreadable} can't be loaded (a master of it isn't in Data), so it can't be loaded either: it is left out of queries and of the winners, as Mutagen's load order leaves it out.");
+            if (pr.MasterUnreadable != null) parts.Add($"its master {pr.MasterUnreadable} can't be loaded (a master of it isn't in Data), so it can't be loaded either: it is left out of queries and of the winners.");
             if (pr.MastersNotLoaded.Count > 0) parts.Add($"master(s) not loaded: {string.Join(", ", pr.MastersNotLoaded)}.");
             if (pr.MastersLoadedAfter.Count > 0) parts.Add($"master(s) load after it: {string.Join(", ", pr.MastersLoadedAfter)}.");
             if (pr.BothSizeFlags) parts.Add("its header has both the Light (Small) and the Medium flag; it is read as Light.");
@@ -202,5 +206,9 @@ namespace BethAgent.Engine
 
         /// <summary>EditorID (FormID:plugin), the way records are named to people.</summary>
         public static string Label(RecordInfo r) => $"{r.EditorId ?? "[no EditorID]"} ({r.FormKey})";
+
+        /// <summary>The same of the record the game has: a winning partial form that holds no EditorID has that of the version under it (GAPS S286).</summary>
+        public static string LabelInGame(HeaderIndex ix, RecordRef r) =>
+            ix.Describe(r) is var d && d.EditorId != null ? Label(d) : $"{PartialForms.EditorIdOf(ix, EngineRecords.Schema, r) ?? "[no EditorID]"} ({d.FormKey})";
     }
 }

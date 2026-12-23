@@ -1,4 +1,4 @@
-Object	Field	Unit	Remark
+Object	Field	Unit	Remark	xEdit
 # Units and remarks that no input gives. One row per object field: the Mutagen object, the field, the unit, a remark.
 # Only units the names themselves state are listed here (the Mutagen name or xEdit's name says "Seconds", "Meters" or "Deg").
 # The build fails when a row names a field this Mutagen version does not have.
@@ -10,3 +10,12 @@ Weapon	AttackDelaySeconds	seconds
 Weapon	BoltChargeSeconds	seconds	
 Weapon	BurstDelaySeconds	seconds	
 ObjectPaletteDefaults	SinkMeters	meters	
+# A plain number in official Mutagen whose bits have names in xEdit (GAPS S273): the last column says them, since no pair names
+# the field whole. The bits' numbers are 1.0.7's Mutagen's (0.55.0-plain.8: DialogResponses.Flag, Light.LightLayer); a name
+# written as one word is that Mutagen's, where no pair gives xEdit's. The build fails when Mutagen names the field's values again.
+DialogResponseFlags	Flags			Flags: 0x1 StartSceneOnEnd, 0x2 Random, 0x4 Say Once, 0x8 Requires Player Activation, 0x20 Random End, 0x40 End Running Scene, 0x80 Needs Review, 0x100 Player Address, 0x400 Can Move While Greeting, 0x800 No LIP File, 0x1000 Don't Gray Out, 0x2000 Audio Output Override, 0x4000 HasCapture
+Model	LightLayer			Light Layer: 0x1 Default Light Layer, 0x2 Helmet Light, 0x4 Ship Interior, 0x8 Ship Exterior
+FirstPersonModel	LightLayer			Light Layer: 0x1 Default Light Layer, 0x2 Helmet Light, 0x4 Ship Interior, 0x8 Ship Exterior
+Ammunition	LightLayer			Light Layer: 0x1 Default Light Layer, 0x2 Helmet Light, 0x4 Ship Interior, 0x8 Ship Exterior
+PlacedObject	LightLayerData			Light Layer: 0x1 Default Light Layer, 0x2 Helmet Light, 0x4 Ship Interior, 0x8 Ship Exterior
+ArmorAddon	ExtraLightLayers[*]			Light Layer: 0x1 Default Light Layer, 0x2 Helmet Light, 0x4 Ship Interior, 0x8 Ship Exterior

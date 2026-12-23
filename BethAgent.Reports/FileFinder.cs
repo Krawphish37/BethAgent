@@ -1,6 +1,7 @@
 // Where a plugin's files are: a loose file in Data first (the game uses that one), then the plugin's own archives,
 // its masters' archives, the archives of the other loaded plugins, and last the archives the game doesn't load (their
-// plugin isn't in the load order, or isn't in Data at all). An archive's file list is read only when the search gets
+// plugin isn't in the load order, or isn't in Data at all, and the game's ini doesn't list them). New Vegas' and Fallout 3's
+// Update.bsa is the game's own (GAPS S282, ArchiveOrder). An archive's file list is read only when the search gets
 // to it: most paths are found in the plugin's own archives or an early archive of a master.
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Archives;
@@ -18,7 +19,7 @@ public enum FileOrigin
     Own,
     /// <summary>An archive of one of its masters (the game's own archives are Starfield.esm's).</summary>
     Master,
-    /// <summary>An archive of a loaded plugin that isn't one of its masters.</summary>
+    /// <summary>An archive of a loaded plugin that isn't one of its masters, or one the game's ini lists.</summary>
     OtherLoaded,
     /// <summary>Only an archive the game doesn't load.</summary>
     NotLoaded,
@@ -30,6 +31,8 @@ public enum FileOrigin
 public readonly record struct FileHit(FileOrigin Origin, string? Where, string? FoundAs, ArchiveNames? Archive)
 {
     public bool Found => Origin is not (FileOrigin.None or FileOrigin.NotLoaded);
+    /// <summary>The archive ends before the file does: it is listed there, and its bytes aren't all there (GAPS S279).</summary>
+    public bool CutOff => FoundAs != null && Archive?.Cut?.Has(FoundAs) == true;
 }
 
 public sealed class FileFinder
@@ -54,13 +57,15 @@ public sealed class FileFinder
         foreach (var a in own.Archives) _order.Add((a.Path, FileOrigin.Own));
         var masterStems = new HashSet<string>(masters.Select(m => Path.GetFileNameWithoutExtension(m)), StringComparer.OrdinalIgnoreCase);
         var master = new List<string>(); var other = new List<string>(); var notLoaded = new List<string>();
+        var order = new ArchiveOrder(s);
         foreach (var path in _store.AllInData())
         {
             if (ownPaths.Contains(path)) continue;
             string name = Path.GetFileName(path);
-            string stem = GameInfo.ArchiveStem(name);
-            if (masterStems.Contains(stem)) master.Add(path);
-            else if (OwnerOf(s.Index, name) is { Order.Enabled: true }) other.Add(path);
+            var owner = OwnerOf(s.Index, name);
+            if (masterStems.Contains(owner != null ? Path.GetFileNameWithoutExtension(owner.Name) : ArchiveOrder.StemOf(name))) master.Add(path);
+            // (a plugin that Mutagen refuses is loaded by the game all the same, GAPS S282)
+            else if (owner != null && ArchiveOrder.Loads(owner) || order.InIni(name)) other.Add(path);
             else notLoaded.Add(path);
         }
         foreach (var m in master) _order.Add((m, FileOrigin.Master));
@@ -69,13 +74,14 @@ public sealed class FileFinder
         OwnCount = own.Archives.Count; MasterCount = master.Count; OtherCount = other.Count; NotLoadedCount = notLoaded.Count;
     }
 
-    /// <summary>The plugin of Data an archive belongs to by its name ("&lt;plugin name&gt; - &lt;part&gt;.ba2"), or null.</summary>
+    /// <summary>The plugin of Data an archive belongs to by its name ("&lt;plugin name&gt; - &lt;part&gt;.ba2"; New Vegas'
+    /// Update.bsa: the game's main plugin), or null.</summary>
     public static IndexedPlugin? OwnerOf(HeaderIndex index, string archiveName)
     {
-        string stem = GameInfo.ArchiveStem(archiveName);
-        if (stem.Length == 0) return null;
-        foreach (var ext in new[] { ".esm", ".esp", ".esl" })
-            if (index.Plugin(stem + ext) is { } p) return p;
+        if (ArchiveOrder.IsGameUpdate(archiveName)) return index.Plugin(GameInfo.MainPlugin);
+        foreach (var stem in GameInfo.ArchiveStems(archiveName))
+            foreach (var ext in new[] { ".esm", ".esp", ".esl" })
+                if (index.Plugin(stem + ext) is { } p) return p;
         return null;
     }
 
@@ -100,6 +106,28 @@ public sealed class FileFinder
     }
 
     public FileHit Find(string dataRelativePath) => Find(new[] { dataRelativePath });
+
+    readonly Dictionary<string, FileHit> _foundFolders = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Finds a folder that has a file in it, or in a folder under it, by the spellings it may have: loose in Data, or in
+    /// an archive, in the order files are looked for (a sound record may name a folder, GAPS S279).</summary>
+    public FileHit FindFolder(IReadOnlyList<string> candidates)
+    {
+        if (candidates.Count == 0) return default;
+        if (_foundFolders.TryGetValue(candidates[0], out var have)) return have;
+        FileHit hit = default;
+        string? loose = candidates.FirstOrDefault(c => _store.Loose.Any(f => f.Length > c.Length && f[c.Length] == '\\' && f.StartsWith(c, StringComparison.OrdinalIgnoreCase)));
+        if (loose != null) hit = new FileHit(FileOrigin.Loose, "loose", loose, null);
+        else
+            foreach (var (path, origin) in _order)
+            {
+                string? at = candidates.FirstOrDefault(c => _store.HoldsFolder(path, c));
+                if (at == null) continue;
+                hit = new FileHit(origin, Path.GetFileName(path), at, _store.Names(path));
+                break;
+            }
+        return _foundFolders[candidates[0]] = hit;
+    }
 
     /// <summary>Finds a file as <see cref="Find"/> does, the archives' names read a few at a time side by side
     /// (<see cref="FindAll"/>).</summary>
@@ -168,7 +196,7 @@ public sealed class FileFinder
         if (_mayHold.TryGetValue((archive, extension), out bool may)) return may;
         may = true;
         try { may = Archive.CreateReader(GameInfo.Release, archive).EnumerateFilePaths().Any(p => p.EndsWith(extension, StringComparison.OrdinalIgnoreCase)); }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or NotImplementedException or ArgumentException or OverflowException) { }
+        catch (Exception e) when (ArchiveStore.ReadFault(e)) { }
         return _mayHold[(archive, extension)] = may;
     }
 
@@ -191,9 +219,12 @@ public sealed class FileFinder
     }
 
     /// <summary>The bytes of a file that was found.</summary>
-    public byte[] Read(FileHit hit) =>
-        hit.Origin == FileOrigin.Loose ? File.ReadAllBytes(Path.Combine(_store.DataFolder, hit.FoundAs!))
-        : _store.Open(hit.Archive!.Path).Find(hit.FoundAs!)?.Bytes() ?? throw new IOException($"{hit.FoundAs} is no longer in {hit.Where}");
+    public byte[] Read(FileHit hit)
+    {
+        if (hit.Origin == FileOrigin.Loose) return File.ReadAllBytes(Path.Combine(_store.DataFolder, hit.FoundAs!));
+        var archive = _store.Open(hit.Archive!.Path);
+        return archive.Find(hit.FoundAs!)?.Bytes() ?? throw new IOException(archive.Error ?? $"{hit.FoundAs} is no longer in {hit.Where}");
+    }
 
     /// <summary>The line of an answer's source that says where files were looked for.</summary>
     public string SourceLine() =>

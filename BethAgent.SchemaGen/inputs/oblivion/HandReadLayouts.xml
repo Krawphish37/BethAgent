@@ -87,9 +87,19 @@
         <Case value="8">
           <U32 field="Flags" />
           <U8 field="Type" />
-          <Bytes length="3" why="filler after the type; Mutagen writes zeros" />
+          <Bytes length="3" field="Unknown" />
         </Case>
       </Switch>
+    </Sub>
+    <!-- PLDT (AIPackageLocation.cs, from 0.55.0-rebuild.3): the 4 bytes after the type are a kind of object when the type
+         is ObjectType (5), else a record -->
+    <Sub sig="PLDT" optional="true" field="Location">
+      <I32 field="Type" name="type" />
+      <Switch on="type">
+        <Case value="5"><I32 field="Object" /><Null field="LocationReference" /></Case>
+        <Default><FormID field="LocationReference" /><Const field="Object" value="0" /></Default>
+      </Switch>
+      <I32 field="Radius" />
     </Sub>
     <Sub sig="PTDT" optional="true" field="Target">
       <I32 field="ObjectType" name="objectType" />
@@ -152,7 +162,7 @@
     <Sub sig="PGRP">
       <Repeat count="end" field="PointToPointConnections">
         <P3F32 field="Point" />
-        <U8 why="NumConnections, the point's number of connections in PGRR: Mutagen's overlay reads it, its class reader (PathGridBinaryCreateTranslation.ReadPathGridPoint) cuts the connections by it but leaves NumConnections 0, and BethAgent's Mutagen route gives 0, so it isn't laid out" />
+        <U8 field="NumConnections" />
         <Bytes length="3" field="Unused" />
       </Repeat>
     </Sub>
@@ -272,6 +282,37 @@
         <Case value="7"><Object field="Sounds" reader="generated"><Generated sigs="RDMD,RDSD" /></Object></Case>
       </Switch>
     </Segments>
+  </Record>
+  <!-- MGEF DATA (MagicEffect.cs, MagicEffectData.FillBinaryUnusedCustom, from 0.55.0-rebuild.3): the third value is a
+       record when Use Weapon, Use Armor or Use Creature is set (flags 0x70000), else a number; the rest as the generated
+       reader reads it, with a Break before SubData. -->
+  <Record sig="MGEF" object="MagicEffect">
+    <Sub sig="DATA" optional="true" field="Data">
+      <U32 field="Flags" name="flags" />
+      <F32 field="BaseCost" />
+      <Switch on="flags" mask="0x70000">
+        <Case value="0"><I32 field="Unused" /><Null field="UnknownLink" /></Case>
+        <Default><FormID field="UnknownLink" /><Const field="Unused" value="0" /></Default>
+      </Switch>
+      <I32 field="MagicSchool" />
+      <I32 field="Resistance" />
+      <U16 field="CounterEffectCount" />
+      <U16 field="Unknown" />
+      <FormID field="Light" />
+      <F32 field="ProjectileSpeed" />
+      <FormID field="EffectShader" />
+      <IfMore>
+        <Object field="SubData">
+          <FormID field="EnchantEffect" />
+          <FormID field="CastingSound" />
+          <FormID field="BoltSound" />
+          <FormID field="HitSound" />
+          <FormID field="AreaSound" />
+          <F32 field="ConstantEffectEnchantmentFactor" />
+          <F32 field="ConstantEffectBarterFactor" />
+        </Object>
+      </IfMore>
+    </Sub>
   </Record>
   <!-- A region data block's header after its type (RegionData's FillBinaryHeaderLogicCustom) -->
   <Define name="RegionDataHeader">

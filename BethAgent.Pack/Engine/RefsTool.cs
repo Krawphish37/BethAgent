@@ -209,8 +209,11 @@ namespace BethAgent.Engine
                 && main.Plugin(fo) is { } op && main.Versions(op.Name, fid) == null)
             {
                 owner = op.Name; localId = fid; nothing = true;
-                targetLabel = $"[no such record] ({fid:X6}:{op.Name})";
-                answer.Note($"No plugin holds {fid:X6}:{op.Name}: a link to it points at nothing. Links to it are searched all the same.");
+                // The game's own forms (000014 is the player) are in no plugin file, and the links to them are good (GAPS S279)
+                bool builtIn = fid < 0x800 && op.Name.Equals(GameInfo.MainPlugin, StringComparison.OrdinalIgnoreCase);
+                targetLabel = $"{(fid == 0x14 && builtIn ? "[built into the game]" : builtIn ? "[in no plugin file, below 000800]" : "[no such record]")} ({fid:X6}:{op.Name})";
+                answer.Note(builtIn ? $"{fid:X6}:{op.Name}{(fid == 0x14 ? " (PlayerRef, the player's reference) is built into the game: no plugin file holds it, and the links to it are good." : " is below 000800, the range kept for the game itself: no plugin file holds it. Whether the game makes this one can't be told from the files; the links to those it makes are good.")}"
+                    : $"No plugin holds {fid:X6}:{op.Name}: a link to it points at nothing. Links to it are searched all the same.");
                 if (main.CutNote(op.Name, fid) is { } cutNote) answer.Note(cutNote);
             }
             else
@@ -218,7 +221,13 @@ namespace BethAgent.Engine
                 pick = RecordPick.Resolve(eng, ask.Record, ask.Plugin, answer, "refs");
                 if (pick == null) return;
                 owner = pick.Owner; localId = pick.LocalId;
-                targetLabel = ProblemNotes.Label(pick.Info);
+                // (marked, not judged: a link to a record its winner deletes, GAPS S279)
+                targetLabel = ProblemNotes.LabelInGame(pick.Ix, pick.Ref) + ((pick.Info.Flags & 0x20) != 0 ? $" [deleted by {pick.Plugin.Name}]" : "");
+#if GAME_OBLIVION
+                // An effect is named by its four letters, not by a FormID: such uses are no links (GAPS S279)
+                if (pick.Info.Signature == "MGEF" && direction != "out")
+                    answer.Note($"Oblivion's spells, enchantments, potions, ingredients and sigil stones, and the counter effects of other magic effects, name a magic effect by its four letters ({pick.Info.EditorId}), not by its FormID, so they aren't in this answer. To find them: saved run spells plugin=<plugin> effect={pick.Info.EditorId}, saved run enchantments the same way, or query \"SELECT DISTINCT FormKey, EditorID FROM Potion_Effects WHERE Data_MagicEffect = '{pick.Info.EditorId}'\" (Ingredient_Effects, SigilStone_Effects; MagicEffect_CounterEffects for counter effects).");
+#endif
                 if (!ProblemNotes.Add(answer, new[] { (pick.Ix, pick.Plugin, pick.ByPath ? (string?)pick.Plugin.Path : null) }, required: true)) return;
             }
             // The ID the game reads: a light or Medium plugin's record named with bits above its size is the record below them (S219)
@@ -247,7 +256,12 @@ namespace BethAgent.Engine
                 bool wasHeavy = engine.AllowHeavy;
                 engine.AllowHeavy = true; // walked only: no JSON, no card
                 LoadedRecord rec;
-                try { rec = engine.Load(pick.Ref); } finally { engine.AllowHeavy = wasHeavy; }
+                // The version the game uses, with no plugin named: a partial form as the game has it (GAPS S286)
+                var chain = !pick.ByPath && pick.IsWinner && string.IsNullOrWhiteSpace(ask.Plugin) ? engine.PartialWinner(pick.Ref) : null;
+                if (chain is { Why: null }) foreach (var u in chain.Under) Use(pick.Ix, pick.Ix.Plugins[u.Plugin]);
+                try { rec = engine.LoadAsGame(pick.Ref, chain); } finally { engine.AllowHeavy = wasHeavy; }
+                if (rec.Partial != null) answer.Note($"Its links as the game has it: {PartialForms.Say(pick.Ix, rec.Partial)}.");
+                if ((rec.NotLaid ?? (chain is { Why: not null } ? chain : null)) is { } not) answer.Note($"Its links are those of {PartialForms.Say(pick.Ix, not)}.");
                 var sink = RecordLinks.Collector(indexed: true);
                 RecordLinks.Walk(rec.Record, sink);
                 children = rec.Children;
@@ -277,7 +291,14 @@ namespace BethAgent.Engine
             {
                 bool Could(IndexedPlugin p) => p.Name.Equals(owner, StringComparison.OrdinalIgnoreCase) || (p.Header?.Masters.Any(m => m.Equals(owner, StringComparison.OrdinalIgnoreCase)) ?? false);
                 if (string.IsNullOrWhiteSpace(ask.In))
-                    foreach (var p in main.Plugins.Where(p => p.Segment != null && Could(p)).OrderBy(EngineIndex.Rank)) places.Add((main, p, false));
+                {
+                    // The plugin file named, outside Data, is the record's own: searched too, in place of one of its name in Data (GAPS S278)
+                    var outsideData = pick is { ByPath: true } ? pick.Plugin : null;
+                    foreach (var p in main.Plugins.Where(p => (p.Segment == null ? p.Header == null || Could(p) : Could(p)) && (outsideData == null || !p.Name.Equals(outsideData.Name, StringComparison.OrdinalIgnoreCase))).OrderBy(EngineIndex.Rank))
+                        if (p.Segment != null) places.Add((main, p, false));
+                        else leftOut.Add((main, p, null));   // it can't be read, and may hold such links: said (GAPS S278)
+                    if (outsideData != null) places.Add((pick!.Ix, outsideData, true));
+                }
                 else
                 {
                     // Names, patterns and sets (@official) through the one resolver every verb uses (GAPS S117)
@@ -464,7 +485,7 @@ namespace BethAgent.Engine
                         sets.Add(new ReadSet { Plugin = places[g.Key.Place].P, Entries = g.Select(h => h.Entry).ToList() });
                         setKey.Add(g.Key);
                     }
-                    using var sinks = new System.Threading.ThreadLocal<Mutagen.Bethesda.Serialization.FormLinkPlaceCollector>(() => RecordLinks.Collector());
+                    using var sinks = new System.Threading.ThreadLocal<LinkSink>(() => RecordLinks.Collector());
                     // World records are read as the world link index reads them (J32): the bulky subrecords (cells'
                     // traversals, navmesh geometry, surface tree grids, the navmesh info map's entries) by their bytes, the
                     // rest through Mutagen and the walk. The same links as the walk of the whole record (tests\BethAgent.RefsCheck, world)
@@ -582,12 +603,18 @@ namespace BethAgent.Engine
                         finally { codeClock.Stop(); }
                         read++;
                     }
-                    // A record that can't be read here keeps its row as it is: the field's path still says where the link is
-                    catch (Exception e) when (e is not OutOfMemoryException and not StackOverflowException) { continue; }
+                    // A record that can't be read here keeps its row as it is (the field's path still says where the link is), and
+                    // the answer says that the script's words are missing (GAPS S282)
+                    catch (Exception e) when (e is not OutOfMemoryException and not StackOverflowException)
+                    {
+                        answer.Note($"The script and property that hold the link in {LabelSig(places[group.Key.Place], group.Key.Entry)} couldn't be told: {e.Message.Split('\n')[0].Trim().TrimEnd('.')}.");
+                        continue;
+                    }
                     foreach (var h in group)
                         if (ScriptWords(found.Where(f => ScriptLinks.Unindexed(f.Path) == h.Field).ToList(), engine) is { } words) scriptWords[h] = words;
                 }
                 if (read > 0) answer.Read($"{read:N0} record{(read == 1 ? "" : "s")} through Mutagen to name the script properties ({(clock.Elapsed - codeClock.Elapsed).TotalMilliseconds:N0} ms)");
+                foreach (string unread in code.UnreadNotes()) answer.Note(unread);
                 if (code.ScriptsLookedUp > 0) answer.Read($"the compiled code of {code.ScriptsLookedUp:N0} script{(code.ScriptsLookedUp == 1 ? "" : "s")} for AddForm calls ({code.ScriptsRead:N0} read from their files, {codeClock.Elapsed.TotalMilliseconds:N0} ms)");
                 if (entries.Count > 0) answer.Read($"{entries.Count:N0} form list{(entries.Count == 1 ? "" : "s")} through Mutagen for the lists an injector adds to (each as the game uses it)");
             }
@@ -678,7 +705,7 @@ namespace BethAgent.Engine
                     headerLines += 2;
                     var engine = EngineFor(pick!.Ix);
                     for (int i = pageOutFrom; i < pageOutTo; i++)
-                        answer.Line($"| {outRows[i].Path} | {Bracket(engine.Label(outRows[i].Target))} | {(outRows[i].Sig == null ? "" : schema.Label(outRows[i].Sig!))} |");
+                        answer.Line($"| {outRows[i].Path} | {Bracket(engine.Label(outRows[i].Target))}{DeletedMark(engine, outRows[i].Target)} | {(outRows[i].Sig == null ? "" : schema.Label(outRows[i].Sig!))} |");
                 }
                 if (direction == "out" && HowToGet(pick!, main, answer.AsTool) is { } how) answer.Note(how);
                 if (children > 0) answer.Note($"{children:N0} record(s) sit inside {targetLabel} (a cell's references, a quest's topics). They are records of their own, not links: find lists them by what they are inside.");
@@ -743,9 +770,19 @@ namespace BethAgent.Engine
                         else
                         {
                             RecordVersions? v = HeaderIndex.TryParseFormKey(info.FormKey, out var ro, out var rid) && main.Plugin(ro) != null ? main.Versions(ro, rid) : null;
-                            wins = v is { Winner: >= 0 } ? $"no: {main.Plugins[v.Holders[v.Winner].Plugin].Name} wins" : p.LeftOutShort != null ? $"no: {p.LeftOutShort}" : "no: not loaded";
+                            // (the winner may be a partial form that leaves this field to the version under it: the game has the link)
+                            string? over = v is { Winner: >= 0 } ? main.Plugins[v.Holders[v.Winner].Plugin].Name : null;
+                            bool? kept = null;
+                            try
+                            {
+                                PartialChain? laid = null;
+                                if (v is { Winner: >= 0 }) kept = EngineFor(main).KeptInGame(r, h.Field, out laid);
+                                if (laid is { Why: not null }) answer.Note($"{ProblemNotes.Label(info)}: the game has {PartialForms.Say(main, laid)}.");
+                            }
+                            catch (RecordException) { }
+                            wins = kept == true ? $"yes, under {over}'s partial form" : over != null ? $"no: {over} wins" : p.LeftOutShort != null ? $"no: {p.LeftOutShort}" : "no: not loaded";
                         }
-                        answer.Line($"| {ProblemNotes.Label(info)} | {schema.Label(info.Signature)} | {h.Field}{(h.Count > 1 ? $" x{h.Count}" : "")}{(scriptWords.TryGetValue(h, out var said) ? ": " + said : "")}{(listWords.TryGetValue(h, out var listSaid) ? ": " + listSaid : "")} | {p.Name} | {wins} |");
+                        answer.Line($"| {ProblemNotes.LabelInGame(ix, r)} | {schema.Label(info.Signature)} | {h.Field}{(h.Count > 1 ? $" x{h.Count}" : "")}{(scriptWords.TryGetValue(h, out var said) ? ": " + said : "")}{(listWords.TryGetValue(h, out var listSaid) ? ": " + listSaid : "")} | {p.Name} | {wins} |");
                     }
                 }
                 foreach (var name in cantPoint.Take(8)) answer.Note($"{name} can't point at it: {owner} isn't {name} or one of its masters.");
@@ -821,6 +858,14 @@ namespace BethAgent.Engine
             if (sig is not ("WEAP" or "ARMO")) args.AddRange(new[] { "--types", sig });
             string call = asTool ? $"beth_run with args [{string.Join(", ", args.Select(x => "\"" + x.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""))}]" : string.Join(" ", args.Select(x => x.Contains(' ') ? $"\"{x}\"" : x));
             return $"How the player gets it: {call}. That report follows these links on to vendors, quest rewards, recipes, containers and placed copies.";
+        }
+
+        /// <summary>" [deleted by X]" when the version of a record that wins is marked deleted (header flag 0x20), else nothing.</summary>
+        static string DeletedMark(BethAgent.Records.RecordEngine engine, string formKey)
+        {
+            if (engine.Index.Versions(formKey) is not { Winner: >= 0 } v) return "";
+            var at = v.Holders[v.Winner];
+            return (engine.Index.Plugins[at.Plugin].Segment![at.Entry].Flags & 0x20) != 0 ? $" [deleted by {engine.Index.Plugins[at.Plugin].Name}]" : "";
         }
 
         /// <summary>The record layer writes "(no EditorID)"; the engine's tools write "[no EditorID]".</summary>

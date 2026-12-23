@@ -29,6 +29,9 @@ public sealed class QueryOptions
     /// <summary>Over either limit a query answers with its estimate and runs only when the request allows heavy work.</summary>
     public double HeavySeconds { get; init; } = 10;
     public long HeavyMemoryMB { get; init; } = 2048;
+    /// <summary>From this estimate on a type is read by key, by a filter or by a list's subrecords where the statement allows it. Another
+    /// value only for the check of made statements (BethAgent.Query.Columns, Narrowing.cs), which counts every type as slow.</summary>
+    internal double SlowSeconds { get; init; } = 1.0;
     /// <summary>A read that opens more records than this is announced like a heavy one, whatever its estimate: the
     /// design's "big world types (millions of rows) are read on request, with the cost said first". Reading one
     /// column of Starfield.esm's 3.29 million placed objects is now estimated at about 9 s, under
@@ -39,6 +42,11 @@ public sealed class QueryOptions
     /// <summary>A read with more than 1 GB of scratch files starts only when the scratch folder's drive has its
     /// estimate plus this much free (fix C14: SurfaceTree of Starfield.esm needs 24 GB while it reads).</summary>
     public long ScratchSpareMB { get; init; } = 10240;
+    /// <summary>The scratch folders whose working files count together under one limit (every game of the home), and the
+    /// limit's setting, scratchMaxGB (0: worked out from the drive, ScratchLimit). Null: no limit.</summary>
+    public Func<(IReadOnlyCollection<string> Roots, int SettingGB)>? ScratchLimit { get; init; }
+    /// <summary>For the tests: a limit in bytes in place of the setting's.</summary>
+    internal long? ScratchLimitBytes { get; init; }
     /// <summary>Plugins of a "plugins" scope that are attached each from its own scratch file. More than this go
     /// into one file for the set. SQLite itself allows 10 attached files; one is the schema.</summary>
     public int MaxAttached { get; init; } = 8;
@@ -128,20 +136,22 @@ public sealed partial class QueryEngine : IDisposable
     /// </summary>
     public Func<IndexedPlugin, string, LinkHolders?>? LinkIndex { get; set; }
 
-    /// <summary>The scratch folder is never a folder that holds plugins, or inside one.</summary>
+    /// <summary>The scratch folder is never a folder that holds plugins, or inside a game's Data folder.</summary>
     void GuardScratch()
     {
-        string scratch = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_options.ScratchFolder));
-        foreach (var dir in _index.Plugins.Select(p => Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(p.Path)!)).Distinct(StringComparer.OrdinalIgnoreCase))
-            if (scratch.Equals(dir, StringComparison.OrdinalIgnoreCase) || scratch.StartsWith(dir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                throw new QueryException($"the scratch folder {scratch} is inside a folder that holds plugins ({dir})", "choose a scratch folder outside the game's folders");
+        if (HeaderIndex.PluginFolderOf(_options.ScratchFolder, _index.Plugins.Select(p => p.Path), _index.GuardedFolder) is { } dir)
+            throw new QueryException($"the scratch folder {_options.ScratchFolder} is inside a folder that holds plugins ({dir})", "choose a scratch folder outside the game's folders");
     }
 
     /// <summary>Runs one query. Never throws for a wrong query or a refused read: the answer says what is wrong.</summary>
     public QueryAnswer Run(QueryRequest request)
     {
         var session = new Session(this, request);
-        return session.Run();
+        var answer = session.Run();
+        // A damaged working file (cut short by a power cut) failed every query over its plugins until someone deleted it: it holds
+        // nothing that can't be read again, so it is thrown away and the question asked once more (GAPS S279)
+        if (session.Damaged is { Count: > 0 } files && files.Count(ScratchLimit.DropFile) > 0) return new Session(this, request).Run();
+        return answer;
     }
 
     /// <summary>One plugin's scratch file: the file a session attaches for it (Session.cs), and the tests look into.</summary>
@@ -196,7 +206,10 @@ public static class SqliteTuning
     public static bool NoMemoryStatistics()
     {
         SQLitePCL.Batteries_V2.Init();
-        return SQLitePCL.raw.sqlite3_config(SQLitePCL.raw.SQLITE_CONFIG_MEMSTATUS, 0) == SQLitePCL.raw.SQLITE_OK;
+        bool off = SQLitePCL.raw.sqlite3_config(SQLitePCL.raw.SQLITE_CONFIG_MEMSTATUS, 0) == SQLitePCL.raw.SQLITE_OK;
+        // The same moment, before SQLite's first use, is the only one it takes an allocator in (GAPS S111)
+        if (off) SqliteAllocator.Install();
+        return off;
     }
 
     static string? _tempFolder;
@@ -261,6 +274,20 @@ static class SqliteWin32
         System.Text.Encoding.UTF8.GetBytes(folder, utf8);
         return SetDirectory8(TempDirectoryType, utf8);
     }
+
+    /// <summary>
+    /// Turns off one shortcut of SQLite's planner that loses rows (GAPS S283). A view of several parts (UNION ALL) that a statement
+    /// joins to itself is worked out once for both places; and columns the first place doesn't use are made NULL in it, also when
+    /// the second place needs them, if the last part gives NULL for them already (SQLite 3.53.3 and 3.53.4, seen on a table of three
+    /// rows). BethAgent gives a typed view of a grouped statement in two parts, the last all NULL (Session.CreateViews), so
+    /// <c>FROM Npc a JOIN Npc n ON n.FormKey = a.Template GROUP BY a.Plugin</c> gave no rows; a view of the query's own can be of
+    /// that shape too. SQLITE_TESTCTRL_OPTIMIZATIONS takes the shortcuts to leave out: 0x04000000, columns not used made NULL.
+    /// The test last-self-join holds it.
+    /// </summary>
+    public static void KeepUnusedColumns(SQLitePCL.sqlite3 db) => TestControl(15, db.DangerousGetHandle(), 0x04000000);
+
+    [System.Runtime.InteropServices.DllImport("e_sqlite3", EntryPoint = "sqlite3_test_control", CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl, ExactSpelling = true)]
+    static extern int TestControl(int op, IntPtr db, uint shortcuts);
 
     [System.Runtime.InteropServices.DllImport("e_sqlite3", EntryPoint = "sqlite3_win32_set_directory8", CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl, ExactSpelling = true)]
     static extern int SetDirectory8(uint type, byte[]? path);

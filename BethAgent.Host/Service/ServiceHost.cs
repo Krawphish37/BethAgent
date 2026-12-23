@@ -124,7 +124,8 @@ namespace BethAgent.Service
         // every plugin, in this lane, after the link index's job: it catches a change in the middle of a file that kept its
         // size, date and ends, and deletes the parts no plugin uses any more. Commands answer meanwhile.
         static bool KeepIndexes => Cfg.KeepStartupIndexes;
-        static bool _startCheckQueued;
+        /// <summary>The games whose full check after the start is asked for: one a game (GAPS S278; one for the service before).</summary>
+        static readonly HashSet<string> _startCheckQueued = new(StringComparer.OrdinalIgnoreCase);
         static readonly DateTime StartedUtc = DateTime.UtcNow;
         static bool IsBackground(string lane) => lane == IndexLane;
 
@@ -153,11 +154,15 @@ namespace BethAgent.Service
             public string? Tool;
             public Dictionary<string, System.Text.Json.JsonElement>? Params;
             public string? Key;
+            /// <summary>What the answer must say of the call itself: its environment names another Data folder or load order (GAPS S279).</summary>
+            public string? Note;
             // Heavy: the caller's OK, the estimate (the caller's, or the one the command asked with), and whether it has the lane
             public bool AllowHeavy;
             public int HeavyMB;
             public bool HeavyHeld;
             public DateTime? HeavySince;
+            /// <summary>How long it has waited for the heavy lane or another's build: no part of its time limit (GAPS S278).</summary>
+            public TimeSpan Waited;
             // Indexer: when it was asked to give way, and how often it has
             public DateTime? YieldAsked;
             public int GaveWay;
@@ -286,16 +291,36 @@ namespace BethAgent.Service
             {
                 Directory.CreateDirectory(_scratch);
                 string marker = Path.Combine(_scratch, ScratchMarker);
-                var entries = Directory.GetFileSystemEntries(_scratch);
-                if (entries.Length > 0 && !File.Exists(marker))
-                {
-                    _scratchNote = "it holds files BethAgent didn't put there, so it was NOT emptied (move them, and it will be at the next start)";
-                    return;
-                }
+                int files = 0, left = 0;
+                long bytes = 0;
+                // Files in it and no marker of ours: it stays as it is, and the note says so. The games' own folders are
+                // emptied all the same (GAPS S279)
+                bool ours = File.Exists(marker) || Directory.GetFileSystemEntries(_scratch).Length == 0;
+                if (ours) (files, left, bytes) = EmptyScratch(_scratch);
+                // What commands run without the service left in the games' own folders (GAPS S278): theirs hold their files open
+                string games = Path.Combine(_home, "games");
+                if (Directory.Exists(games))
+                    foreach (string own in Directory.EnumerateDirectories(games).Select(Home.ScratchFolder).Where(d => File.Exists(Path.Combine(d, ScratchMarker))))
+                    {
+                        var (f, l, b) = EmptyScratch(own);
+                        files += f; left += l; bytes += b;
+                    }
+                string removed = $"{files} file(s), {bytes / 1048576} MB removed{(left > 0 ? $"; {left} item(s) couldn't be removed" : "")}";
+                if (!ours) { _scratchNote = $"it holds files BethAgent didn't put there, so it was NOT emptied (move them, and it will be at the next start); the games' own scratch folders: {removed}"; return; }
+                File.WriteAllText(marker, "BethAgent's scratch folder. The service empties it every time it starts: don't keep anything here.\n");
+                _scratchNote = $"emptied at start{(UsePacks ? ", the games' own scratch folders with it" : "")} ({removed})";
+            }
+            catch (IOException e) { _scratchNote = "couldn't be prepared: " + e.Message; }
+            catch (UnauthorizedAccessException e) { _scratchNote = "couldn't be prepared: " + e.Message; }
+        }
+
+        /// <summary>Deletes what is in a scratch folder that has BethAgent's marker, but the marker. A file in use stays.</summary>
+        static (int Files, int Left, long Bytes) EmptyScratch(string folder)
+        {
                 int files = 0, left = 0;
                 long bytes = 0;
                 var inside = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
-                foreach (var entry in entries)
+                foreach (var entry in Directory.GetFileSystemEntries(folder))
                 {
                     if (Path.GetFileName(entry).Equals(ScratchMarker, StringComparison.OrdinalIgnoreCase)) continue;
                     try
@@ -310,11 +335,7 @@ namespace BethAgent.Service
                     catch (IOException) { left++; }
                     catch (UnauthorizedAccessException) { left++; }
                 }
-                File.WriteAllText(marker, "BethAgent's scratch folder. The service empties it every time it starts: don't keep anything here.\n");
-                _scratchNote = $"emptied at start ({files} file(s), {bytes / 1048576} MB removed{(left > 0 ? $"; {left} item(s) couldn't be removed" : "")})";
-            }
-            catch (IOException e) { _scratchNote = "couldn't be prepared: " + e.Message; }
-            catch (UnauthorizedAccessException e) { _scratchNote = "couldn't be prepared: " + e.Message; }
+                return (files, left, bytes);
         }
 
         /// <summary>
@@ -444,7 +465,9 @@ namespace BethAgent.Service
         {
             switch ((req.Op ?? "").ToLowerInvariant())
             {
-                case "ping": return new Reply { Done = true, Out = $"{Environment.ProcessId}" };
+                // State: the scratch folder and what this start did with it, which the start's message says (GAPS S279)
+                case "ping": return new Reply { Done = true, Out = $"{Environment.ProcessId}", State = $"{_scratch}, {_scratchNote}" };
+                case "config": return new Reply { Done = true, Out = Config(req.Env) };
                 // The structured form asks for the fuller status of the new tools (beth_status): today's lines, then the indexes and what each worker holds open
                 case "status": return new Reply { Done = true, Out = Status(req.Structured) };
                 case "stop": return new Reply { Done = true, Out = "Service stopped. Commands still run without it: each reads what it needs from the plugin files.\n" };
@@ -466,7 +489,9 @@ namespace BethAgent.Service
                         string game = "";
                         if (UsePacks)
                         {
-                            var pack = string.IsNullOrWhiteSpace(req.Game) ? Packs.Default() : Packs.Find(req.Game!.Trim());
+                            // No game named: the caller's own BETHAGENT_GAME, then the service's (GAPS S279)
+                            var pack = !string.IsNullOrWhiteSpace(req.Game) ? Packs.Find(req.Game!.Trim())
+                                : req.Env != null && req.Env.TryGetValue("BETHAGENT_GAME", out var own) && Packs.Find(own.Trim()) is { } callers ? callers : Packs.Default();
                             if (pack == null)
                                 return Shape(null, new Reply { Done = true, Code = 2, Error = string.IsNullOrWhiteSpace(req.Game) ? Packs.NoneLine() : Packs.NoPackLine(req.Game!.Trim()) }, req);
                             game = pack.Game;
@@ -497,6 +522,7 @@ namespace BethAgent.Service
                                     // A tool's own argument (beth_record: allow_heavy) says yes too
                                     || (req.Params != null && req.Params.Any(kv => kv.Key.Equals("allow_heavy", StringComparison.OrdinalIgnoreCase) && (kv.Value.ValueKind == System.Text.Json.JsonValueKind.True || kv.Value.ValueKind == System.Text.Json.JsonValueKind.String && (kv.Value.GetString() is "true" or "1" or "yes" || HostWords.IsSave(kv.Value.GetString()))))),
                                 HeavyMB = req.HeavyMB >= Cfg.HeavyMinMB ? req.HeavyMB : 0,
+                                Note = OtherEnv(req.Env, game),
                             };
                             _jobs[job.Id] = job;
                             UseGame(game);
@@ -513,6 +539,64 @@ namespace BethAgent.Service
                     }
                 default: return Shape(null, new Reply { Done = true, Code = 2, Error = $"Unknown request '{req.Op}'." }, req);
             }
+        }
+
+        // ---------------------------------------------------------------- The caller's environment (GAPS S279)
+        static bool SamePath(string a, string b)
+        {
+            static string Plain(string p) => p.Trim().Trim('"').Replace('/', '\\').TrimEnd('\\');
+            return Plain(a).Equals(Plain(b), StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// One line when a call's own environment names another Data folder or plugins.txt for the game than the service
+        /// uses, else null. The workers have the service's environment, so without it the answer came from the service's
+        /// folder and nothing said that the call had asked for another one.
+        /// </summary>
+        static string? OtherEnv(Dictionary<string, string>? caller, string game)
+        {
+            if (caller == null) return null;
+            var other = new List<string>();
+            foreach (var any in new[] { "BETHAGENT_DATA", "BETHAGENT_PLUGINS_TXT" })
+            {
+                // The game's own variable wins over the one for any game, in the caller's environment and in this one
+                string reads = game.Length > 0 ? game : Home.GameShort; // a pack's program running the service alone has one game
+                string own = reads.Length > 0 ? any + "_" + reads.ToUpperInvariant() : any;
+                string name = caller.ContainsKey(own) ? own : any;
+                if (!caller.TryGetValue(name, out var asked) || string.IsNullOrWhiteSpace(asked)) continue;
+                string? used = new[] { own, any }.Select(n => Environment.GetEnvironmentVariable(n)).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))
+                    ?? (any == "BETHAGENT_DATA" ? Home.ReadState("DataPath.txt", GameHome(game))?.Trim() : null);
+                if (string.IsNullOrEmpty(used)) used = null;
+                if (used != null && SamePath(asked, used)) continue;
+                other.Add($"{name} is {asked.Trim()} where this was asked, and the running service doesn't use it: {(used != null ? $"it uses {used.Trim()}" : "it was started without one and uses its own")}");
+            }
+            return other.Count == 0 ? null : $"[session] {string.Join("; ", other)}. A service keeps the environment it was started with: 'Service restart' takes the new one.";
+        }
+
+        /// <summary>`Service config` while the service runs: its own values (its environment is not the caller's), and what the caller's environment has otherwise.</summary>
+        static string Config(Dictionary<string, string>? caller)
+        {
+            var outside = Home.SettingsOutsideFile();
+            // Who asks is the caller's own
+            int agent = outside.FindIndex(r => r.Setting == "BETHAGENT_AGENT");
+            string? named = null;
+            caller?.TryGetValue("BETHAGENT_AGENT", out named);
+            if (agent >= 0) outside[agent] = ("BETHAGENT_AGENT", named ?? "cli", named != null ? "set by BETHAGENT_AGENT" : "the default: cli");
+            // So is who named the home: this program sets the variable for itself when it starts (GAPS S282)
+            string? theirs = null;
+            caller?.TryGetValue("BETHAGENT_HOME", out theirs);
+            var homeRow = Home.HomeRow(theirs);
+            int homeAt = outside.FindIndex(r => r.Setting == homeRow.Setting);
+            if (homeAt >= 0) outside[homeAt] = homeRow;
+            var sb = new StringBuilder();
+            sb.AppendLine($"The values of the running service (process {Environment.ProcessId}): every command uses them.");
+            sb.AppendLine(ServiceConfig.Describe(_home, outside));
+            // The folders a program of BethAgent's sets for another one are no setting of the user's
+            var notSettings = new[] { "BETHAGENT_AGENT", "BETHAGENT_GAME", "BETHAGENT_HOME", "BETHAGENT_SCRATCH", Home.EngineHomeEnv, Packs.EnvName };
+            var other = (caller ?? new()).Where(kv => !notSettings.Contains(kv.Key) && !SamePath(kv.Value, Environment.GetEnvironmentVariable(kv.Key) ?? "")).OrderBy(kv => kv.Key, StringComparer.Ordinal).ToList();
+            if (other.Count > 0)
+                sb.AppendLine($"Set where this was asked, and not used by the running service until 'Service restart': {string.Join("; ", other.Select(kv => $"{kv.Key}={kv.Value} (the service: {(Environment.GetEnvironmentVariable(kv.Key) is { Length: > 0 } own ? own : "not set")})"))}.");
+            return sb.ToString();
         }
 
         // ---------------------------------------------------------------- The structured form: parts and pages
@@ -560,6 +644,7 @@ namespace BethAgent.Service
             int lines = starts.Length - 1;
             int first = Math.Min(Math.Max(start, header), lines);
             string head = header > 0 ? text[..starts[header]] : "";
+            if (header == 0) s.TableHead = OpenTable(text, starts, first);
             int end = first, len = head.Length;
             // Whole lines only, and at least one: a line longer than the page is a page by itself
             while (end < lines && (end == first || len + starts[end + 1] - starts[end] <= pageChars)) { len += starts[end + 1] - starts[end]; end++; }
@@ -575,7 +660,9 @@ namespace BethAgent.Service
                     bool sameUnit = tm.Unit == s.More.Unit;
                     s.More = new MoreInfo
                     {
-                        From = sameUnit ? tm.From + s.More.From - 1 : s.More.From, Shown = s.More.Shown, Total = sameUnit ? tm.Total : s.More.Total, Unit = s.More.Unit,
+                        From = sameUnit ? tm.From + s.More.From - 1 : s.More.From, Shown = s.More.Shown, Unit = s.More.Unit,
+                        // Never less than the rows shown so far (GAPS S279): a tool's last page may not count its own
+                        Total = sameUnit ? Math.Max(tm.Total, tm.From + s.More.From + s.More.Shown - 2) : s.More.Total,
                         Cursor = end < lines ? s.More.Cursor : tm.Cursor,
                     };
                     if (!sameUnit && end >= lines && tm.Cursor != null)
@@ -608,20 +695,25 @@ namespace BethAgent.Service
             return 2;
         }
 
+        /// <summary>The header line of the Markdown table a page begins inside of (its first line is a row, or the rule under the header); null when it begins anywhere else.</summary>
+        static string? OpenTable(string text, int[] starts, int line)
+        {
+            if (line <= 0 || line >= starts.Length - 1 || text[starts[line]] != '|') return null;
+            int top = line;
+            while (top > 0 && text[starts[top - 1]] == '|') top--;
+            if (top == line) return null; // the page has the header itself
+            var rule = text.AsSpan(starts[top + 1], starts[top + 2] - starts[top + 1]).Trim();
+            return rule.Length >= 3 && rule.IndexOf('-') >= 0 && rule.IndexOfAnyExcept("|-: ") < 0 ? text[starts[top]..starts[top + 1]].Trim() : null;
+        }
+
         /// <summary>The error of a reply, with its fix when the line has one ("Error: ... Fix: ...").</summary>
         static FailInfo? FailureOf(Reply r)
         {
-            static FailInfo Parse(string line)
-            {
-                line = line.Trim();
-                int f = line.IndexOf(" Fix: ", StringComparison.Ordinal);
-                return new FailInfo { Message = line, Fix = f >= 0 ? line[(f + 6)..].Trim() : null };
-            }
-            if (r.Error != null) return Parse(r.Error);
+            if (r.Error != null) return Wire.ParseFailure(r.Error);
             if (r.Code == 0) return null;
             foreach (var text in new[] { r.Out, r.Err })
                 foreach (var line in text.Split('\n'))
-                    if (line.TrimStart().StartsWith("Error:", StringComparison.Ordinal)) return Parse(line);
+                    if (line.TrimStart().StartsWith("Error:", StringComparison.Ordinal)) return Wire.ParseFailure(line);
             return null;
         }
 
@@ -783,7 +875,16 @@ namespace BethAgent.Service
             int queued = Startable();
             int running = _workers.Count(w => w.Current != null && !w.Blocked);
             int spare = _workers.Count(w => w.Current == null && !w.Retiring);
-            for (int started = 0; started < 64 && MemoryOk() && (WorkersMB() <= ServiceMaxMB || !_workers.Any(w => w.Current != null)); started++)
+            // With nothing running and nothing starting, one worker starts whatever memory there is (GAPS S278): on a PC that
+            // stays under the limit by itself a command waited for ever, in silence. Idle workers of other games go first.
+            bool memoryOk = MemoryOk();
+            if (!memoryOk && queued > 0 && !_workers.Any(w => !w.Retiring && (w.Current != null || !w.Ready)))
+            {
+                foreach (var idle in _workers.Where(w => !w.Retiring).ToList()) Retire(idle, "the PC is short of memory and another game's command waits");
+                spare = 0;
+                if (GameWanting() is { } alone && Spawn(game: alone)) { spare++; Log($"Memory: {MemoryInfo.AvailableMB()} MB available, under the {Cfg.HoldNewWorkBelowMB} MB new work waits for. Nothing else runs, so one worker starts for {alone} all the same."); }
+            }
+            for (int started = 0; started < 64 && memoryOk && (WorkersMB() <= ServiceMaxMB || !_workers.Any(w => w.Current != null)); started++)
             {
                 // The game whose waiting commands have the fewest workers free or starting; else one more kept ready
                 string? game = GameWanting() ?? (spare < MinIdle ? _lastGame : null);
@@ -926,6 +1027,7 @@ namespace BethAgent.Service
             _heavy = job;
             job.HeavyHeld = true;
             job.HeavySince = DateTime.Now;
+            job.Waited = TimeSpan.Zero;
             _heavyRan++;
             Log($"job {job.Id} [{job.Agent}] has the heavy lane: about {job.HeavyMB} MB, {MemoryInfo.AvailableMB()} MB available.");
         }
@@ -1123,6 +1225,7 @@ namespace BethAgent.Service
                             job.Source = e.Source; job.Read = e.Read; job.Failure = e.Failure; job.Heavy = e.Heavy; job.MemMB = e.MemMB; job.ToolMore = e.More;
                             if (e.HeaderLines > 0) job.HeaderLines = e.HeaderLines;
                             string err = e.Err ?? "";
+                            if (job.Note != null) err += job.Note + "\n";
                             if (Sf1EditOpen()) err += "[session] SF1Edit is open. Plugins it saves are read again on the next command; tell the user if a result looks out of date.\n";
                             Finish(job, new Reply { Done = true, Job = job.Id, Out = e.Out ?? "", Err = err, Code = e.Code, Ms = e.Ms });
                             _served++;
@@ -1147,9 +1250,8 @@ namespace BethAgent.Service
                                 // The header index is up to date: now the link index, for every plugin that has no link file yet
                                 if (e.Code == 0) QueueLinks(job.Game);
                                 // Kept indexes: after the start's build and its link job, one full check of every plugin (J31)
-                                if (e.Code == 0 && KeepIndexes && !_startCheckQueued && job.Args.Length > 1 && job.Args[1] == "build")
+                                if (e.Code == 0 && KeepIndexes && job.Args.Length > 1 && job.Args[1] == "build" && _startCheckQueued.Add(job.Game))
                                 {
-                                    _startCheckQueued = true;
                                     // No history look: the build's look at start is the start's (changes dates a change it finds by the next look)
                                     QueueIndex(job.Game, "sweep", history: false, "--unused-before", StartedUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
                                 }
@@ -1323,6 +1425,7 @@ namespace BethAgent.Service
         static async Task Watchdog()
         {
             var lastGc = DateTime.MinValue;
+            var lastSecond = DateTime.Now;
             long tick = 0;
             while (!Stopping.IsCancellationRequested)
             {
@@ -1354,9 +1457,11 @@ namespace BethAgent.Service
                         {
                             // A heavy command has the heavy lane's own time limit, counted from when it got the lane
                             var limit = w.Current is { HeavyHeld: true } ? HeavyTimeout : JobTimeout;
-                            if (w.Current is { } job && (job.HeavyHeld ? job.HeavySince ?? job.Started : job.Started) is { } st && DateTime.Now - st > limit)
+                            if (w.Blocked && w.Current != null) { w.Current.Waited += DateTime.Now - lastSecond; continue; }
+                            if (w.Current is { } job && (job.HeavyHeld ? job.HeavySince ?? job.Started : job.Started) is { } st && DateTime.Now - st - job.Waited > limit)
                                 Kill(w, $"it ran longer than the {limit.TotalMinutes:0}-minute limit");
                         }
+                        lastSecond = DateTime.Now;
                         // An indexer job that didn't give way by itself: stopped 2 s after it was asked (GiveWay.cs)
                         var busy = _workers.Where(w => w.Current != null).ToList();
                         foreach (int i in GiveWay.ToStop(busy.Select(w => new GiveWay.Running(w.Current!.Agent, w.Current.YieldAsked, w.Current.Cancelled || w.KillReason != null)).ToList(), DateTime.Now, AgentsWaiting()))
@@ -1435,10 +1540,13 @@ namespace BethAgent.Service
                 foreach (var w in _workers.OrderBy(w => w.Id))
                 {
                     string state = !w.Ready ? "starting" : w.Current == null ? "idle" : w.Blocked ? $"waiting for {w.BlockedOn}" : $"running {(DateTime.Now - w.Current.Started!.Value).TotalSeconds:0} s";
-                    sb.AppendLine($"  worker {w.Id} (process {w.Proc.Id}{(w.Game.Length > 0 ? ", " + w.Game : "")}): {state}, {w.Served} done, {w.MemMB} MB{(w.Current != null ? $" — [{w.Current.Agent}] {w.Current.Short}" : "")}");
+                    sb.AppendLine($"  worker {w.Id} (process {w.Proc.Id}{(w.Game.Length > 0 ? ", " + w.Game : "")}): {state}, {w.Served} done, {w.MemMB} MB{(w.Current != null ? $" — [{w.Current.Agent}] job {w.Current.Id}: {w.Current.Short}" : "")}");
                 }
                 int queued = _lanes.Values.Sum(l => l.Count);
-                sb.AppendLine($"Queue: {queued} waiting{(queued > 0 ? ": " + string.Join(", ", _lanes.Where(kv => kv.Value.Count > 0).Select(kv => $"{kv.Key} {kv.Value.Count}")) : "")}.");
+                // Job numbers, so that what goes on after its caller has left can be canceled (GAPS S279)
+                static string Numbers(IEnumerable<Job> jobs) => string.Join(", ", jobs.Take(5).Select(j => j.Id)) + (jobs.Count() > 5 ? ", …" : "");
+                sb.AppendLine($"Queue: {queued} waiting{(queued > 0 ? ": " + string.Join(", ", _lanes.Where(kv => kv.Value.Count > 0).Select(kv => $"{kv.Key} {kv.Value.Count}{(IsBackground(kv.Key) ? "" : $" ({Numbers(kv.Value)})")}")) : "")}.");
+                if (AgentRunning() || AgentsWaiting()) sb.AppendLine("A command goes on when its caller has left, up to its time limit. To stop one: job <its job number> --cancel (an agent: beth_job with cancel true).");
                 int heavyQueued = _heavyWaiters.Count + _lanes.Values.Sum(l => l.Count(j => j.HeavyMB > 0));
                 sb.AppendLine($"Heavy lane: {(_heavy == null ? "free" : $"job {_heavy.Id} [{_heavy.Agent}], about {MemoryInfo.GB(_heavy.HeavyMB)} GB, {(DateTime.Now - (_heavy.HeavySince ?? DateTime.Now)).TotalSeconds:0} s so far")}; {heavyQueued} waiting their turn. "
                     + $"Since start: {_heavyRan} run, {_heavyNoMemory} refused (memory short), {_heavyNotAllowed} not run (the caller hadn't allowed a heavy run). A heavy command may take {HeavyTimeout.TotalMinutes:0} min.");
@@ -1598,6 +1706,20 @@ namespace BethAgent.Service
         struct IoCounters { public ulong a, b, c, d, e, f; }
         [StructLayout(LayoutKind.Sequential)]
         struct ExtendedLimits { public BasicLimits Basic; public IoCounters Io; public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed; }
+
+        /// <summary>
+        /// A program this one started ends when this one does, however that ends: a command without the service runs in a
+        /// program of its own, which went on for as long as its question took when the first one was killed (GAPS S279).
+        /// Windows closes this program's handles when it is gone, and the last handle of the job ends what is in it, the
+        /// programs that one started too.
+        /// </summary>
+        public static void EndsWithThis(Process child)
+        {
+            if (_jobObject == IntPtr.Zero) _jobObject = CreateKillOnCloseJob();
+            if (_jobObject == IntPtr.Zero) return;
+            try { AssignProcessToJobObject(_jobObject, child.Handle); }
+            catch (InvalidOperationException) { } // it has ended already
+        }
 
         static IntPtr CreateKillOnCloseJob()
         {

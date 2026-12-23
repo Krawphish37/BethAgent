@@ -195,8 +195,7 @@ public sealed class RecordScriptsReport
 
     static string Text(ReadOnlySpan<byte> bytes)
     {
-        string t = Mutagen.Bethesda.Plugins.Meta.GameConstants.Get(GameInfo.Release).Encodings.NonTranslated.GetString(bytes);
-        int end = t.IndexOf('\0');
-        return end < 0 ? t : t[..end];
+        int end = bytes.IndexOf((byte)0);
+        return BethAgent.Records.TextEncodings.NonTranslated.GetString(end < 0 ? bytes : bytes[..end]);
     }
 }

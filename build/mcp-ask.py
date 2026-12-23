@@ -13,8 +13,11 @@ import json, os, subprocess, sys, threading
 def main():
     exe, home, calls_file = sys.argv[1], sys.argv[2], sys.argv[3]
     calls = json.load(open(calls_file, encoding="utf-8"))
-    env = dict(os.environ, BETHAGENT_HOME=home)
-    p = subprocess.Popen(exe.split('|'), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=home)
+    # A command that names its home itself (mcp --home <folder>, as Setup.cmd registers it) gets no other word of it
+    named = '--home' in exe.split('|')
+    env = {k: v for k, v in os.environ.items() if k != 'BETHAGENT_HOME'} if named else dict(os.environ, BETHAGENT_HOME=home)
+    p = subprocess.Popen(exe.split('|'), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+                         cwd=os.environ.get('SystemRoot', home) if named else home)
     threading.Thread(target=lambda: [None for _ in p.stderr], daemon=True).start()
     n = [0]
 
@@ -53,7 +56,7 @@ def main():
         text = "\n".join(x.get("text", "") for x in res.get("content", []) if x.get("type") == "text") or json.dumps(r.get("error"))
         lines = text.splitlines()
         show = c.get("lines", 6)
-        print(f"--- {c['tool']} {json.dumps(c.get('args', {}))}{' (isError)' if res.get('isError') else ''}")
+        print(f"--- {c['tool']} {json.dumps(c.get('args', {}))}{' (isError)' if res.get('isError') or 'error' in r else ''}")
         for line in lines[:show]:
             print("  " + line[:230])
         if len(lines) > show:

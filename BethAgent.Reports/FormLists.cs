@@ -91,7 +91,7 @@ public sealed class FormListAdds
         var clock = Stopwatch.StartNew();
         var found = new ConcurrentBag<(long Rank, string From, string To)>();
         int records = 0, plugins = 0, unreadable = 0;
-        var loaded = index.Plugins.Where(p => p.Order.Enabled && p.LeftOut == null && p.Segment != null).ToList();
+        var loaded = index.Plugins.Where(p => p.InPlay && p.Segment != null).ToList();
         Parallel.ForEach(loaded, p =>
         {
             var seg = p.Segment!;

@@ -948,7 +948,6 @@ CREA	DATA	\DATA\Attributes\Perception	Data.Perception	same place	0	0	0
 CREA	DATA	\DATA\Stealth Skill	Data.StealthSkill	same place	0	0	0	
 CREA	DATA	\DATA\Attributes\Strength	Data.Strength	same place	0	0	0	
 CREA	DATA	\DATA\Type	Data.Type	same place	0	0	0	
-CREA	DATA	\DATA\Unused	Data.Unused	same place	0	0	0	
 CREA	INAM	\INAM - Death item	DeathItem	same subrecord	0	0	0	
 CREA	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
 CREA	SNAM	\Factions\SNAM - Faction	Factions[*]	same subrecord	0	0	0	
@@ -2450,8 +2449,6 @@ PACK	PKDD	\PKDD - Dialogue Data\Topic	DialogueData.DialogueTopic	same place	0	0	
 PACK	PKDD	\PKDD - Dialogue Data\Dialogue Type	DialogueData.DialogueType	same place	0	0	0	Conversation=Conversation (1); Say To=SayTo (1)
 PACK	PKDD	\PKDD - Dialogue Data\Unknown	DialogueData.Unknown	same place	0	0	0	
 PACK	PKDD	\PKDD - Dialogue Data\Unused	DialogueData.Unused	same place	0	0	0	
-PACK	PLD2	\Locations\PLD2 - Location 2	DialogueLocation	same subrecord	0	0	0	
-PACK	PLD2	\Locations\PLD2 - Location 2\Radius	DialogueLocation.Radius	same place	0	0	0	
 PACK	PSDT	\PSDT - Schedule\Duration (Hours)	Duration	same place	0	0	0	
 PACK	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
 PACK	PKE2	\PKE2 - Escort Distance	EscortDistance	same subrecord	0	0	0	
@@ -2931,14 +2928,6 @@ RACE	MODD	\Body Data\Female Body Data\Parts\Part\Model\MODD - FaceGen Model Flag
 RACE	MODD	\Body Data\Female Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\Torso	BodyData.Female.BodyParts[*].Model.FaceGenFlags.Torso	same bit	0	0	0	
 RACE	MODL	\Body Data\Female Body Data\Parts\Part\Model\MODL - Model FileName	BodyData.Female.BodyParts[*].Model.File	same subrecord	0	0	0	
 RACE	MODB	\Body Data\Female Body Data\Parts\Part\Model\MODB - Unknown	BodyData.Female.BodyParts[*].Model.MODB	same subrecord	0	0	0	
-RACE	MODS	\Body Data\Female Body Data\Parts\Part\Model\MODS - Alternate Textures\Alternate Texture	BodyData.Female.Model.AlternateTextures[*]	same subrecord	0	0	0	
-RACE	MODD	\Body Data\Female Body Data\Parts\Part\Model\MODD - FaceGen Model Flags	BodyData.Female.Model.FaceGenFlags	same subrecord	0	0	0	
-RACE	MODD	\Body Data\Female Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\Head	BodyData.Female.Model.FaceGenFlags.Head	same bit	0	0	0	
-RACE	MODD	\Body Data\Female Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\Left Hand	BodyData.Female.Model.FaceGenFlags.LeftHand	same bit	0	0	0	
-RACE	MODD	\Body Data\Female Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\Right Hand	BodyData.Female.Model.FaceGenFlags.RightHand	same bit	0	0	0	
-RACE	MODD	\Body Data\Female Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\Torso	BodyData.Female.Model.FaceGenFlags.Torso	same bit	0	0	0	
-RACE	MODL	\Body Data\Female Body Data\Parts\Part\Model\MODL - Model FileName	BodyData.Female.Model.File	same subrecord	0	0	0	
-RACE	MODB	\Body Data\Female Body Data\Parts\Part\Model\MODB - Unknown	BodyData.Female.Model.MODB	same subrecord	0	0	0	
 RACE	INDX	\Body Data\Male Body Data\Parts\Part\INDX - Index	BodyData.Male.BodyParts[*].BodyPartNumber	same subrecord	0	0	0	
 RACE	ICON	\Body Data\Male Body Data\Parts\Part\Icon\ICON - Large Icon FileName	BodyData.Male.BodyParts[*].Icons.LargeIconFilename	same subrecord	0	0	0	
 RACE	MICO	\Body Data\Male Body Data\Parts\Part\Icon\MICO - Small Icon FileName	BodyData.Male.BodyParts[*].Icons.SmallIconFilename	same subrecord	0	0	0	
@@ -2950,14 +2939,6 @@ RACE	MODD	\Body Data\Male Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\
 RACE	MODD	\Body Data\Male Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\Torso	BodyData.Male.BodyParts[*].Model.FaceGenFlags.Torso	same bit	0	0	0	
 RACE	MODL	\Body Data\Male Body Data\Parts\Part\Model\MODL - Model FileName	BodyData.Male.BodyParts[*].Model.File	same subrecord	0	0	0	
 RACE	MODB	\Body Data\Male Body Data\Parts\Part\Model\MODB - Unknown	BodyData.Male.BodyParts[*].Model.MODB	same subrecord	0	0	0	
-RACE	MODS	\Body Data\Male Body Data\Parts\Part\Model\MODS - Alternate Textures\Alternate Texture	BodyData.Male.Model.AlternateTextures[*]	same subrecord	0	0	0	
-RACE	MODD	\Body Data\Male Body Data\Parts\Part\Model\MODD - FaceGen Model Flags	BodyData.Male.Model.FaceGenFlags	same subrecord	0	0	0	
-RACE	MODD	\Body Data\Male Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\Head	BodyData.Male.Model.FaceGenFlags.Head	same bit	0	0	0	
-RACE	MODD	\Body Data\Male Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\Left Hand	BodyData.Male.Model.FaceGenFlags.LeftHand	same bit	0	0	0	
-RACE	MODD	\Body Data\Male Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\Right Hand	BodyData.Male.Model.FaceGenFlags.RightHand	same bit	0	0	0	
-RACE	MODD	\Body Data\Male Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\Torso	BodyData.Male.Model.FaceGenFlags.Torso	same bit	0	0	0	
-RACE	MODL	\Body Data\Male Body Data\Parts\Part\Model\MODL - Model FileName	BodyData.Male.Model.File	same subrecord	0	0	0	
-RACE	MODB	\Body Data\Male Body Data\Parts\Part\Model\MODB - Unknown	BodyData.Male.Model.MODB	same subrecord	0	0	0	
 RACE	DATA	\DATA	Data	same subrecord	0	0	0	
 RACE	DATA	\DATA\Flags	Data.Flags	same place	0	0	0	
 RACE	DATA	\DATA\Flags\Child	Data.Flags.Child	same bit	0	0	0	
@@ -3002,28 +2983,6 @@ RACE	PNAM	\PNAM - FaceGen - Main clamp	FacegenMainClamp	same subrecord	0	0	0
 RACE		\Record Header\FormID	FormKey	record header	0	0	0	
 RACE		\Record Header\Form Version	FormVersion	record header	0	0	0	
 RACE	HNAM	\HNAM - Hairs\Hair	Hairs[*]	same subrecord	0	0	0	
-RACE	INDX	\Body Data\Female Body Data\Parts\Part\INDX - Index	HeadData.Female.HeadParts[*].HeadPartNumber	same subrecord	0	0	0	
-RACE	ICON	\Body Data\Female Body Data\Parts\Part\Icon\ICON - Large Icon FileName	HeadData.Female.HeadParts[*].Icons.LargeIconFilename	same subrecord	0	0	0	
-RACE	MICO	\Body Data\Female Body Data\Parts\Part\Icon\MICO - Small Icon FileName	HeadData.Female.HeadParts[*].Icons.SmallIconFilename	same subrecord	0	0	0	
-RACE	MODS	\Body Data\Female Body Data\Parts\Part\Model\MODS - Alternate Textures\Alternate Texture	HeadData.Female.HeadParts[*].Model.AlternateTextures[*]	same subrecord	0	0	0	
-RACE	MODD	\Body Data\Female Body Data\Parts\Part\Model\MODD - FaceGen Model Flags	HeadData.Female.HeadParts[*].Model.FaceGenFlags	same subrecord	0	0	0	
-RACE	MODD	\Body Data\Female Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\Head	HeadData.Female.HeadParts[*].Model.FaceGenFlags.Head	same bit	0	0	0	
-RACE	MODD	\Body Data\Female Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\Left Hand	HeadData.Female.HeadParts[*].Model.FaceGenFlags.LeftHand	same bit	0	0	0	
-RACE	MODD	\Body Data\Female Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\Right Hand	HeadData.Female.HeadParts[*].Model.FaceGenFlags.RightHand	same bit	0	0	0	
-RACE	MODD	\Body Data\Female Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\Torso	HeadData.Female.HeadParts[*].Model.FaceGenFlags.Torso	same bit	0	0	0	
-RACE	MODL	\Body Data\Female Body Data\Parts\Part\Model\MODL - Model FileName	HeadData.Female.HeadParts[*].Model.File	same subrecord	0	0	0	
-RACE	MODB	\Body Data\Female Body Data\Parts\Part\Model\MODB - Unknown	HeadData.Female.HeadParts[*].Model.MODB	same subrecord	0	0	0	
-RACE	INDX	\Body Data\Male Body Data\Parts\Part\INDX - Index	HeadData.Male.HeadParts[*].HeadPartNumber	same subrecord	0	0	0	
-RACE	ICON	\Body Data\Male Body Data\Parts\Part\Icon\ICON - Large Icon FileName	HeadData.Male.HeadParts[*].Icons.LargeIconFilename	same subrecord	0	0	0	
-RACE	MICO	\Body Data\Male Body Data\Parts\Part\Icon\MICO - Small Icon FileName	HeadData.Male.HeadParts[*].Icons.SmallIconFilename	same subrecord	0	0	0	
-RACE	MODS	\Body Data\Male Body Data\Parts\Part\Model\MODS - Alternate Textures\Alternate Texture	HeadData.Male.HeadParts[*].Model.AlternateTextures[*]	same subrecord	0	0	0	
-RACE	MODD	\Body Data\Male Body Data\Parts\Part\Model\MODD - FaceGen Model Flags	HeadData.Male.HeadParts[*].Model.FaceGenFlags	same subrecord	0	0	0	
-RACE	MODD	\Body Data\Male Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\Head	HeadData.Male.HeadParts[*].Model.FaceGenFlags.Head	same bit	0	0	0	
-RACE	MODD	\Body Data\Male Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\Left Hand	HeadData.Male.HeadParts[*].Model.FaceGenFlags.LeftHand	same bit	0	0	0	
-RACE	MODD	\Body Data\Male Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\Right Hand	HeadData.Male.HeadParts[*].Model.FaceGenFlags.RightHand	same bit	0	0	0	
-RACE	MODD	\Body Data\Male Body Data\Parts\Part\Model\MODD - FaceGen Model Flags\Torso	HeadData.Male.HeadParts[*].Model.FaceGenFlags.Torso	same bit	0	0	0	
-RACE	MODL	\Body Data\Male Body Data\Parts\Part\Model\MODL - Model FileName	HeadData.Male.HeadParts[*].Model.File	same subrecord	0	0	0	
-RACE	MODB	\Body Data\Male Body Data\Parts\Part\Model\MODB - Unknown	HeadData.Male.HeadParts[*].Model.MODB	same subrecord	0	0	0	
 RACE		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
 RACE	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 RACE	ONAM	\ONAM - Older	Older	same subrecord	0	0	0	
@@ -3916,6 +3875,6 @@ WTHR	MODL	\Precipitation\Model\MODL - Model FileName	Model.File	same subrecord	0
 WTHR	MODB	\Precipitation\Model\MODB - Unknown	Model.MODB	same subrecord	0	0	0	
 WTHR	SNAM	\Sounds\SNAM - Sound	Sounds[*]	same subrecord	0	0	0	
 WTHR	SNAM	\Sounds\SNAM - Sound\Sound	Sounds[*].Sound	same place	0	0	0	
-WTHR	SNAM	\Sounds\SNAM - Sound\Type	Sounds[*].Type	same place	0	0	0	Precipitation=Default (1); Wind=Precipitation (1)
+WTHR	SNAM	\Sounds\SNAM - Sound\Type	Sounds[*].Type	same place	0	0	0	Precipitation=Precipitation (1); Wind=Wind (1)
 WTHR		\Record Header\Version Control Info 2	Version2	record header	0	0	0	
 WTHR		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	

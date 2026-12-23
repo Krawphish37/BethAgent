@@ -84,6 +84,12 @@ namespace BethAgent.Service
         /// </summary>
         public bool AskBeforeHeavy { get; set; }
         /// <summary>
+        /// How much disk the working files of every game may take together, in GB (GAPS S272, 2026-12-22: they had no limit
+        /// between two starts of the service, and one home reached 112 GB in two days). 0, the default: worked out from the
+        /// drive's free space, 4 to 32 GB (BethAgent.Query's ScratchLimit). Over it the ones used longest ago are dropped.
+        /// </summary>
+        public int ScratchMaxGB { get; set; }
+        /// <summary>
         /// The index parts of plugins no longer in Data (taken out, or the copy a changed plugin replaced), in MB (J43,
         /// from J42/S71, 2026-11-15). 0, the default: deleted when BethAgent notices (the next idle check, command or
         /// service start), as before; the user's decision for 2.1 ("Let's keep the current behavior now but listen for
@@ -194,6 +200,9 @@ namespace BethAgent.Service
 
         static ServiceConfig? _cached;
         static DateTime _cachedStamp;
+        /// <summary>The settings kept are a file's that was read whole. Until one was, they are the defaults, however often a broken
+        /// file is saved: the second time it said "the last good settings are used" of them (GAPS S282).</summary>
+        static bool _readWhole;
         public static string? LastProblem { get; private set; }
 
         /// <summary>
@@ -243,17 +252,20 @@ namespace BethAgent.Service
                     }
                     _rewritten = RewrittenLines(text);
                     _fileValues = FileValues(text);
+                    _readWhole = text.Length > 0;
                 }
                 catch (Exception e) when (e is JsonException or IOException)
                 {
                     c = _cached ?? new ServiceConfig(); // a broken edit keeps the last good settings
-                    LastProblem = $"{path} couldn't be read ({e.Message}); using the last good settings.";
+                    LastProblem = $"The settings file {path} couldn't be read, so {(!_readWhole ? "none of its settings is used, only the defaults" + (System.Text.RegularExpressions.Regex.IsMatch(Raw(path), @"""pluginsTxt""\s*:\s*""[^""]") ? " (your own pluginsTxt neither: the load order here is the game's own plugins.txt)" : "") : "the last good settings are used")}. The error: {e.Message.Split(" Path:")[0].TrimEnd('.')}. A path in it needs two backslashes for each one (\"D:\\\\MO2\\\\plugins.txt\").";
                 }
                 _cached = c;
                 _cachedStamp = stamp;
             }
             return WithEnvironment(_cached);
         }
+
+        static string Raw(string path) { try { return File.ReadAllText(path); } catch (IOException) { return ""; } }
 
         static readonly System.Text.RegularExpressions.Regex RewrittenLine = new(
             @"^\s*""(?<name>workers|workerRecycleMB|workerMaxMB)""\s*:\s*0\s*,?\s*//\s*was (?<was>\d+), what older versions of BethAgent wrote here by themselves; set to 0 on (?<day>\d{4}-\d\d-\d\d)",
@@ -370,6 +382,7 @@ namespace BethAgent.Service
                 KeepStartupIndexes = f.KeepStartupIndexes,
                 AskBeforeHeavy = Environment.GetEnvironmentVariable("BETHAGENT_ASK_BEFORE_HEAVY") is string ask && ask.Trim().Length > 0 ? ask.Trim() is "1" or "true" or "True" : f.AskBeforeHeavy,
                 KeepRemovedPluginIndexMB = Math.Max(0, f.KeepRemovedPluginIndexMB),
+                ScratchMaxGB = Math.Clamp(I("BETHAGENT_SCRATCH_MAX_GB", f.ScratchMaxGB), 0, 100_000),
                 WorkerGarbageCollector = f.WorkerGarbageCollector ?? "auto",
                 Champollion = Environment.GetEnvironmentVariable("BETHAGENT_CHAMPOLLION") is string chx && chx.Trim().Length > 0 ? chx : f.Champollion,
                 PluginsTxt = PluginsTxtEnv().Value ?? f.PluginsTxt,

@@ -76,11 +76,13 @@ namespace BethAgent.AddOns
         /// <summary>Brings the header index in line with the files on disk. Done once per command by itself; call it again after a file changed.</summary>
         public static void Refresh() => Engine().Check();
 
-        /// <summary>The plugins the game loads (enabled in the load order and present in Data), in load order.</summary>
+        /// <summary>The plugins the game loads (enabled in the load order, present in Data, with every master there), in load order.
+        /// An enabled patch whose master isn't in Data isn't one: with it in the list its versions won in <see cref="OpenLoadOrder"/>'s
+        /// link cache, though <see cref="Versions"/> gives another winner, and in Starfield the opening failed whole (GAPS S282).</summary>
         public static List<string> LoadOrder()
         {
             var ix = Engine().Index;
-            return ix.Plugins.Where(p => p.Order.Enabled && p.Segment != null).OrderBy(p => EngineIndex.Rank(p)).Select(p => p.Name).ToList();
+            return ix.Plugins.Where(p => p.Order.Enabled && !p.CantLoad && p.Segment != null).OrderBy(p => EngineIndex.Rank(p)).Select(p => p.Name).ToList();
         }
 
         /// <summary>Every plugin in Data, loaded or not, in load order (plugins that aren't in the load order last, by name).</summary>
@@ -125,7 +127,8 @@ namespace BethAgent.AddOns
 
         /// <summary>
         /// Every plugin the game loads, opened through the record layer, in load order: Mutagen's mod objects and a link
-        /// cache over all of them (the version the game uses wins). Dispose it when the command ends.
+        /// cache over all of them (the version the game uses wins; a partial form, header flag 0x4000, comes as its plugin wrote it:
+        /// Mutagen's MergeOnto lays it over the version under it). Dispose it when the command ends.
         /// </summary>
         public static LoadOrderView OpenLoadOrder(Language language = Language.English) => new(Engine(), LoadOrder(), language);
 
@@ -253,12 +256,15 @@ namespace BethAgent.AddOns
 
         /// <summary>
         /// What a plugin changes in its masters (BethAgent.Compare's plugin_vs_masters): each override against the version
-        /// before it, with the record's own fields that differ. An ITM is an override with no field changed.
+        /// before it, with the record's own fields that differ. An ITM is an override with no field changed. "GroupParent"
+        /// (<see cref="RecordDiff.GroupParent"/>) can be among the fields and is no field of the record: the plugin holds
+        /// it in another topic, cell, worldspace or quest than the version before it.
         /// </summary>
         public static List<OverrideChange> OverrideChanges(string plugin)
         {
             using var session = CompareSession();
-            var answer = new Comparer(session).PluginVsMasters(plugin);
+            // (only the fields' names are given, so the values aren't kept: those of a big plugin take gigabytes; GAPS S282)
+            var answer = new Comparer(session) { KeepValues = false }.PluginVsMasters(plugin);
             return answer.Overrides.Select(r => new OverrideChange(r.FormKey, r.Label, r.Signature, r.Type, r.Class.ToString(), r.Base,
                 r.Diff?.All.Where(f => f.Class == DiffClass.Value).Select(f => f.Top).Distinct(StringComparer.Ordinal).ToList() ?? new List<string>())).ToList();
         }
@@ -295,7 +301,7 @@ namespace BethAgent.AddOns
         }
     }
 
-    /// <summary>One override of a plugin against the version before it in its masters: Class is Changed, Itm, AnotherType, OfNothing or NotRead; Fields the record's own fields that differ (values only).</summary>
+    /// <summary>One override of a plugin against the version before it in its masters: Class is Changed, Itm, AnotherType, OfNothing or NotRead; Fields the record's own fields that differ (values only), and "GroupParent" when the record was moved.</summary>
     public sealed record OverrideChange(string FormKey, string Label, string Signature, string? Type, string Class, string? Base, List<string> Fields)
     {
         public bool IsItm => Class == "Itm";
@@ -330,8 +336,8 @@ namespace BethAgent.AddOns
         public string Path => _p.Path;
         /// <summary>True for a file named by its path outside Data.</summary>
         public bool ByPath { get; }
-        /// <summary>True when the game loads it (enabled in the load order).</summary>
-        public bool Loaded => _p.Order.Enabled;
+        /// <summary>True when the game loads it (enabled in the load order, with every master in Data; as <see cref="GameData.LoadOrder"/>).</summary>
+        public bool Loaded => _p.Order.Enabled && !_p.CantLoad;
         /// <summary>The file's size in bytes.</summary>
         public long Size => _p.Segment?.PluginLength ?? new FileInfo(_p.Path).Length;
         /// <summary>The masters in the header's order.</summary>

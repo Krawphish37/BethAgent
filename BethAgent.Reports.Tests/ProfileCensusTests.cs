@@ -51,7 +51,7 @@ static class ProfileCensusTests
         parts.Add($"function 934 ({one.Functions[934].Name}) ×{raw[934]}, by index and by name");
 
         // 3. Wrong calls
-        Fails(() => report.Plan(new ProfileOptions { Conditions = true, Function = "GetGameplayOptionCurentValue", In = "sfta01.esm" }), "no condition function named", "GetGameplayOptionCurrentValue");
+        Fails(() => report.Plan(new ProfileOptions { Conditions = true, Function = "GetLastPlayerActon", In = "sfta01.esm" }), "no condition function named", "GetLastPlayerAction");
         Fails(() => report.Plan(new ProfileOptions { Conditions = true, Fields = new[] { "Weapon.AttackDamage" }, In = "sfta01.esm" }), "conditions was given with fields", null);
         Fails(() => report.Plan(new ProfileOptions { Function = "961", Fields = new[] { "Weapon.AttackDamage" }, In = "sfta01.esm" }), "function was given without conditions", "--conditions");
         Fails(() => report.Plan(new ProfileOptions { Conditions = true, Type = "TextureSet", In = "sfta01.esm" }), "can't hold a condition", null);

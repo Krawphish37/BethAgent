@@ -22,7 +22,7 @@
 -- example: plugin=Starfield.esm pattern=co_gun_mod_Eon
 CREATE TEMP TABLE needs AS
 SELECT FormKey, Plugin, group_concat(RequiredCount || ' ' || coalesce(edid(Component), Component), ', ' ORDER BY Idx) AS Needs
-FROM ConstructibleObject_ConstructableComponents GROUP BY FormKey, Plugin;
+FROM ConstructibleObject_ConstructibleComponents GROUP BY FormKey, Plugin;
 CREATE INDEX needs_key ON needs(FormKey, Plugin);
 CREATE TEMP TABLE perks AS
 SELECT FormKey, Plugin, group_concat(coalesce(edid(Perk), Perk) || ' ' || Rank, ', ' ORDER BY Idx) AS Perks

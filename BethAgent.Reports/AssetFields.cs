@@ -198,16 +198,21 @@ public sealed class AssetFields
         foreach (var r in rows)
             foreach (var sig in r.Def.CustomSubrecordList.Prepend(r.Subrecord).Distinct())
                 if (sig != null) (bySig.TryGetValue(sig, out var l) ? l : bySig[sig] = new()).Add(r);
+        // The texts and armor addon links with no signature of their own, in objects that hand-written code reads: such a one is in
+        // one of the subrecords its object is read from (Fallout 4's holotape names its game's movie so: Data{HolotapeProgram}.File,
+        // from PNAM). Those subrecords were taken for ones that name no file, and the path was never seen (GAPS S282)
+        var inObjects = rows.Where(r => r.Subrecord == null && r.Def.CustomSubrecordList.Count == 0 && (r.Def.Kind is "AssetLink" or "String" || r.Def.LinkTo == "ArmorAddon")).ToList();
         foreach (var (sig, list) in bySig)
         {
             // Rows that only hold others (an object, a list, a gendered pair) take no bytes of their own
             var leaves = list.Where(r => r.Def.Kind is not ("Object" or "List" or "Gendered")).ToList();
             var containers = list.Where(r => r.Def.Kind is "Object" or "List" or "Gendered").ToList();
+            var inside = containers.Count == 0 ? new List<FieldRow>() : inObjects.Where(r => Under(r, containers)).ToList();
             var leaf = leaves.Count == 1 && containers.Count == 0 ? Placeable(leaves[0], prefix) : null;
             var flat = leaves.Count == 1 && containers.Count == 0 && prefix == null ? ListOf(leaves[0]) : null;
             // A hand-written reading step (CustomLogic) is no value; the fields it fills are rows of their own here
-            bool quiet = leaves.All(r => (Inert.Contains(r.Def.Kind) || r.Def.Kind == "CustomLogic") && r.Def.LinkTo != "ArmorAddon");
-            bool bearing = list.Any(r => r.Def.Kind == "AssetLink" || r.Def.LinkTo == "ArmorAddon");
+            bool quiet = leaves.All(r => (Inert.Contains(r.Def.Kind) || r.Def.Kind == "CustomLogic") && r.Def.LinkTo != "ArmorAddon") && inside.Count == 0;
+            bool bearing = list.Concat(inside).Any(r => r.Def.Kind == "AssetLink" || r.Def.LinkTo == "ArmorAddon");
             if (flat != null && (leaf != null || quiet))
             {
                 AddToList(scope, flat, sig, leaf == null ? null : leaf with { Path = leaf.Path[(flat.Path.Length + 3)..] });
@@ -227,6 +232,13 @@ public sealed class AssetFields
                 scope.Lists.Remove(m.Key);
                 if (m.Value.Leaf != null) scope.Bearing.Add(m.Key); else scope.Quiet.Add(m.Key);
             }
+    }
+
+    /// <summary>True when a field sits in one of these objects, at any depth.</summary>
+    static bool Under(FieldRow r, List<FieldRow> objects)
+    {
+        for (var p = r.Parent; p != null; p = p.Parent) if (objects.Contains(p)) return true;
+        return false;
     }
 
     /// <summary>A whole-subrecord text or an armor addon link, with the path the JSON gives it (for a component kind's

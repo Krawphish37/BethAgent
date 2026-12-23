@@ -176,7 +176,7 @@ namespace BethAgent.Engine
                 if (l.Length + 1 > maxChars)
                 {
                     int keep = Math.Max(200, maxChars - used - 120);
-                    if (keep < l.Length) l = l[..keep] + $" … [this line is cut: {lines[i].Length - keep:N0} more characters. A larger max_chars shows them]";
+                    if (keep < l.Length) l = l[..keep] + $" … [this line is cut: {lines[i].Length - keep:N0} more characters. A larger max_chars shows them{(AsTool && !ToolMode ? " (a tool without it: beth_run, \"--max-chars\")" : "")}]";
                 }
                 Line(l); used += l.Length + 1; shown++;
             }
@@ -203,6 +203,9 @@ namespace BethAgent.Engine
 
         public void Emit()
         {
+            // A settings file that can't be read: every answer says so, since a load order or a folder set in it isn't used (S278)
+            ServiceConfig.Load(Home.EngineDir, makeFile: false);
+            if (ServiceConfig.LastProblem is { } broken) _problems.Insert(0, broken);
             var notes = _problems.Concat(_notes).Select(OneForm).Distinct().ToList();
             string body = OneForm(_body.ToString());
             _failWhat = OneForm(_failWhat); _failFix = OneForm(_failFix);

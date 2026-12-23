@@ -162,8 +162,14 @@ public sealed unsafe class Segment : IDisposable
     {
         if (!File.Exists(path)) return null;
         try { return new Segment(path); }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { return null; }
+        // Its name says what it holds, so one that can't be read is damaged (a power cut): taken away and made again. It
+        // stayed, the new one never took its place, and its plugin couldn't be read in any answer (GAPS S278)
+        catch (Exception e) when (e is InvalidDataException or ArgumentException or IndexOutOfRangeException or OverflowException) { TakeAway(path); return null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
+
+    /// <summary>Deletes a damaged index file of BethAgent's own; one that can't be deleted stays.</summary>
+    public static void TakeAway(string path) { try { File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
 
     public void Dispose()
     {
@@ -224,8 +230,18 @@ public sealed unsafe class Segment : IDisposable
     {
         if (EditorIdCount == 0) return;
         Span<byte> buf = editorId.Length <= 256 ? stackalloc byte[editorId.Length] : new byte[editorId.Length];
-        if (!Text.TryEncodeLower(editorId, buf)) return;
-        uint hash = Text.Hash(buf);
+        if (Text.TryEncodeLower(editorId, buf)) Find(buf);
+        // A text outside ASCII may be stored as UTF-8 instead (StoredText)
+        if (editorId.AsSpan().IndexOfAnyExceptInRange('\0', '\x7F') >= 0)
+        {
+            byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(editorId);
+            for (int k = 0; k < utf8.Length; k++) if (utf8[k] is >= (byte)'A' and <= (byte)'Z') utf8[k] += 32;
+            Find(utf8);
+        }
+
+        void Find(ReadOnlySpan<byte> lower)
+        {
+        uint hash = Text.Hash(lower);
         // The hashes are spread evenly, so start close to the right place
         int n = EditorIdCount;
         int i = (int)((ulong)hash * (ulong)n >> 32);
@@ -234,7 +250,8 @@ public sealed unsafe class Segment : IDisposable
         for (; i < n && (uint)(_edidByHash[i] >> 32) == hash; i++)
         {
             int entry = (int)(uint)_edidByHash[i];
-            if (string.Equals(EditorId(entry), editorId, StringComparison.OrdinalIgnoreCase)) into.Add(entry);
+            if (string.Equals(EditorId(entry), editorId, StringComparison.OrdinalIgnoreCase) && !into.Contains(entry)) into.Add(entry);
+        }
         }
     }
 
@@ -319,7 +336,7 @@ public sealed unsafe class Segment : IDisposable
     static void Wr<T>(Span<byte> h, int at, T v) where T : unmanaged => MemoryMarshal.Write(h[at..], in v);
 }
 
-/// <summary>EditorID bytes: Windows-1252 as Mutagen reads them, compared with letter case aside.</summary>
+/// <summary>EditorID bytes: UTF-8 when they are that, else Windows-1252 (StoredText), compared with letter case aside.</summary>
 internal static class Text
 {
     static readonly char[] High =
@@ -330,6 +347,7 @@ internal static class Text
 
     public static string Decode(ReadOnlySpan<byte> b)
     {
+        if (StoredText.IsUtf8(b)) return System.Text.Encoding.UTF8.GetString(b);
         return string.Create(b.Length, b, static (chars, bytes) =>
         {
             for (int i = 0; i < bytes.Length; i++) { byte c = bytes[i]; chars[i] = c is >= 0x80 and < 0xA0 ? High[c - 0x80] : (char)c; }

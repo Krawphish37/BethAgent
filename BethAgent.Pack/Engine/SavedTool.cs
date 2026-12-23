@@ -26,13 +26,13 @@ namespace BethAgent.Engine
             saved save <name> --file query.sql [--overwrite]
               The stored queries: SQL files with a short header that says what each answers, its parameters and its columns.
 
-              list     every stored query: the shipped ones and yours (queries\ in the BethAgent home)
+              list     every stored query: the shipped ones and yours (games\<game>\queries\ in the BethAgent home)
               show     one query: what it answers, its parameters, its columns, its SQL
               check    is a query's header in order, and does its SQL name real tables and columns? No plugin is read.
               run      runs one. Its parameters are given by name: saved run cobj plugin=kgcdoom.esm
                        The scope comes from the query's header unless --plugins or --scope says otherwise.
                        --plugins and plugin= take names, a name with *, or a set (@official, @loaded, @all), as query.
-              save     checks a query file and keeps it as yours (queries\<name>.sql in the BethAgent home)
+              save     checks a query file and keeps it as yours (games\<game>\queries\<name>.sql in the BethAgent home)
               Exit code: 0 answered; 2 an error (one line, Error: ... Fix: ...); 7 not run: heavy work that wasn't allowed;
               8 not enough memory free for heavy work that was allowed.
             """;
@@ -184,7 +184,7 @@ namespace BethAgent.Engine
                 var done = stored.Save(name, text, a.Flag("overwrite"));
                 if (!done.Ok)
                 {
-                    answer.Fail($"the query wasn't saved: {string.Join("; ", done.Problems.Select(p => p.TrimEnd('.')))}", "correct the text and save it again. queries\\README.md describes the header; saved show <name> shows a working one");
+                    answer.Fail($"the query wasn't saved: {string.Join("; ", done.Problems.Select(p => p.TrimEnd('.')))}", "correct the text and save it again. saved show <name> shows a working header, and \"Writing one\" in agent-docs\\skills\\bethagent\\references\\sql.md describes it");
                     return;
                 }
                 answer.Line($"Saved as user.{name} in {done.File}.");
@@ -274,7 +274,9 @@ namespace BethAgent.Engine
                 var one = new EngineAnswer();
                 QueryTool.Render(one, t.Answer, each, shownTarget, $"t{t.Number}:");
                 Parts(answer, t.Answer, shownTarget);
-                foreach (var l in EngineLibs.BodyLines(t.Answer.ToText(each))) answer.Line(l);
+                string shown = t.Answer.ToText(each);
+                foreach (var l in EngineLibs.BodyLines(shown)) answer.Line(l);
+                if (shown.Contains("\n[notes] " + QueryAnswer.CutNote, StringComparison.Ordinal)) answer.Note(QueryAnswer.CutNote);
                 if (t.Answer.Ok && t.Answer.HasResult && t.Answer.TotalRows == 0) answer.Line("(no rows)");
                 if (one.More is { } more)
                 {
@@ -296,6 +298,7 @@ namespace BethAgent.Engine
             }
             QueryTool.Sources(answer, t, target);
             foreach (var r in t.Cost.Read) answer.Read(r);
+            if (t.Cost.Wrote is { } wrote) answer.Read(wrote);
             if (t.Cost.Read.Count == 0 && t.Cost.AlreadyRead.Count > 0) answer.Read($"nothing new ({string.Join(", ", t.Cost.AlreadyRead.Take(6))}{(t.Cost.AlreadyRead.Count > 6 ? $" and {t.Cost.AlreadyRead.Count - 6} more" : "")} already read)");
         }
     }

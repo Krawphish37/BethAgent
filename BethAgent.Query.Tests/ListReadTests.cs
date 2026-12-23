@@ -68,10 +68,10 @@ static class ListReadTests
         said.Add("asked again, nothing read");
 
         // 3. A list in a list: the navmesh info map's traversals
-        var n = Must(e.Run(new QueryRequest { Sql = "SELECT FormKey, Idx, Idx2, CellOrObject, FromPosition, ToPosition, UnknownVector FROM NavigationMeshInfoMap_MapInfos_Traversals", Plugins = new[] { P }, PageRows = 10_000_000, AllowHeavy = true }), "NAVI traversals");
-        var navi = mod.EnumerateMajorRecords<INavigationMeshInfoMapGetter>().SelectMany(x => x.MapInfos.SelectMany((m, i) => m.Traversals.Select((t, j) =>
-            Row(x.FormKey, (long)i, (long)j, t.CellOrObject.IsNull ? null : t.CellOrObject.FormKey, Pt(t.FromPosition), Pt(t.ToPosition), Pt(t.UnknownVector))))).ToList();
-        Same($"{P}: NavigationMeshInfoMap_MapInfos_Traversals against Mutagen", Rows(n).Select(r => r.ToLowerInvariant()).ToList(), navi.Select(r => r.ToLowerInvariant()).ToList(), ordered: false);
+        var n = Must(e.Run(new QueryRequest { Sql = "SELECT FormKey, Idx, Idx2, Unknown2, Unknown4, Unknown5, Unknown6 FROM NavigationMeshInfoMap_MapInfos_Unknown2", Plugins = new[] { P }, PageRows = 10_000_000, AllowHeavy = true }), "NAVI traversals");
+        var navi = mod.EnumerateMajorRecords<INavigationMeshInfoMapGetter>().SelectMany(x => x.MapInfos.SelectMany((m, i) => m.Unknown2.Select((t, j) =>
+            Row(x.FormKey, (long)i, (long)j, t.Unknown2.IsNull ? null : t.Unknown2.FormKey, Pt(t.Unknown4), Pt(t.Unknown5), Pt(t.Unknown6))))).ToList();
+        Same($"{P}: NavigationMeshInfoMap_MapInfos_Unknown2 against Mutagen", Rows(n).Select(r => r.ToLowerInvariant()).ToList(), navi.Select(r => r.ToLowerInvariant()).ToList(), ordered: false);
         said.Add($"NAVI traversals {navi.Count:N0} rows");
 
         // 4. A column only the JSON gives (the entry's Json, a list of flags): the list's rows taken out of each held
@@ -93,7 +93,7 @@ static class ListReadTests
         Check(sumJ.Cost.Read.Count == 0 && Rows(sumJ)[0] == Rows(sumW)[0] && Convert.ToInt64(sumJ.Rows[0][0], CultureInfo.InvariantCulture) == want.Count,
             $"every entry's JSON: {Rows(sumJ)[0]} against {Rows(sumW)[0]} read whole, Mutagen {want.Count:N0} entries");
         // Flags (a list of names, JSON): from the entries the table holds, nothing read again; then in a new scratch
-        const string cellFlags = "SELECT FormKey, Idx, Flags, json_type(json_object('f', Flags), '$.f'), StartHeading, Traversal FROM Cell_Traversals ORDER BY FormKey, Idx";
+        const string cellFlags = "SELECT FormKey, Idx, Flags, json_type(json_object('f', Flags), '$.f'), Unknown1, Traversal FROM Cell_Traversals ORDER BY FormKey, Idx";
         var (fj, fjFirst) = Paged(j, cellFlags);
         Check(fjFirst.Cost.Read.Count == 0, "Flags from the entries already read: " + string.Join(" / ", fjFirst.Cost.Read));
         var (fw, _) = Paged(whole, cellFlags);

@@ -26,9 +26,21 @@ public sealed class ArchivedFile
     public required ArchiveInfo Archive { get; init; }
     public required IArchiveFile File { get; init; }
     public bool IsTexture => Path.EndsWith(".dds", StringComparison.OrdinalIgnoreCase);
+    /// <summary>The archive is cut short and ends before this file does: its bytes aren't all there (<see cref="ArchiveCut"/>).</summary>
+    public bool CutOff { get; internal set; }
     /// <summary>The file's size in bytes as the archive's table gives it. Null for a texture: the reader's number
-    /// for a texture entry isn't the file's size.</summary>
-    public long? Size => IsTexture ? null : File.Size;
+    /// for a texture entry isn't the file's size; and for a file past the end of a cut archive whose size stood beside
+    /// its bytes (a compressed file of a BSA).</summary>
+    public long? Size
+    {
+        get
+        {
+            if (IsTexture) return null;
+            if (!CutOff) return File.Size;
+            try { return File.Size; }
+            catch (Exception e) when (ArchiveStore.ReadFault(e)) { return null; }
+        }
+    }
     public string Extension => System.IO.Path.GetExtension(Path).ToLowerInvariant();
     public byte[] Bytes() => File.GetBytes();
 }
@@ -45,9 +57,31 @@ public class ArchiveStamp
     public bool SameCopy(FileInfo fi) => fi.Exists && fi.Length == Length && fi.LastWriteTimeUtc == WriteUtc;
 }
 
+/// <summary>
+/// An archive that ends before its files do: a download that stopped, a disk that was full (GAPS S279). Its tables are
+/// whole (a BSA's stand at its start), so it lists every file, and only each file's place and stored size held against the
+/// archive's length say which ones are damaged. A BA2's names stand at its end, so a cut one can't be read at all.
+/// </summary>
+public sealed class ArchiveCut
+{
+    /// <summary>The archive's length, and the length its last file needs.</summary>
+    public required long Length { get; init; }
+    public required long Needs { get; init; }
+    /// <summary>The files that aren't all there, as the archive names them, in its order.</summary>
+    public required IReadOnlyList<string> Files { get; init; }
+    HashSet<string>? _set;
+    public bool Has(string path) => (_set ??= new HashSet<string>(Files, StringComparer.OrdinalIgnoreCase)).Contains(path);
+
+    /// <summary>"ModL.bsa is cut short: it is 6 KB long and its files need 15.2 KB, so 3 of them aren't whole (…)."</summary>
+    public string Note(string archive, int show = 5) =>
+        $"{archive} is cut short: it is {ArchiveStore.SizeText(Length)} long and the files it lists need {ArchiveStore.SizeText(Needs)}, so {ReportAnswer.Plural(Files.Count, "file")} {(Files.Count == 1 ? "isn't" : "aren't")} whole ({string.Join(", ", Files.Take(show))}{(Files.Count > show ? ", …" : "")}). Copy or download the archive again.";
+}
+
 /// <summary>One archive with the files inside it.</summary>
 public sealed class ArchiveInfo : ArchiveStamp
 {
+    /// <summary>Set when the archive ends before its files do; those have <see cref="ArchivedFile.CutOff"/>.</summary>
+    public ArchiveCut? Cut { get; internal set; }
     public IReadOnlyList<ArchivedFile> Files { get; internal set; } = Array.Empty<ArchivedFile>();
     /// <summary>Why the archive couldn't be read. Its file list is then empty.</summary>
     public string? Error { get; internal set; }
@@ -71,6 +105,11 @@ public sealed class ArchiveNames : ArchiveStamp
     internal ulong[] Hashes = Array.Empty<ulong>();
     public int Count => Hashes.Length;
     public string? Error { get; internal set; }
+    /// <summary>Set when the archive ends before its files do: which ones.</summary>
+    public ArchiveCut? Cut { get; internal set; }
+    /// <summary>The folders its files are in, with every folder above them, as hashes: made when a folder is first asked for
+    /// (<see cref="ArchiveStore.HoldsFolder"/>).</summary>
+    internal HashSet<ulong>? Folders;
     public bool Has(string path) => Array.BinarySearch(Hashes, ArchiveStore.Hash(path)) >= 0;
     /// <summary>The compiled material databases (.cdb) the archive holds, by path.</summary>
     public IReadOnlyList<string> Databases { get; internal set; } = Array.Empty<string>();
@@ -84,6 +123,8 @@ public sealed class ArchivePaths : ArchiveStamp
     public IReadOnlyList<string> Paths { get; init; } = Array.Empty<string>();
     /// <summary>Why the archive couldn't be read. Its paths are then empty.</summary>
     public string? Error { get; init; }
+    /// <summary>Set when the archive ends before its files do: which ones.</summary>
+    public ArchiveCut? Cut { get; init; }
 }
 
 public sealed class ArchiveStore
@@ -116,10 +157,137 @@ public sealed class ArchiveStore
 
     public ArchiveStore(string dataFolder) { DataFolder = System.IO.Path.GetFullPath(dataFolder); }
 
+    /// <summary>What reading an archive, or a file in it, can throw: a file that isn't an archive, one cut short or damaged.
+    /// Mutagen puts most of it in its own <c>ArchiveException</c>, which is no IOException; its inflater has another.</summary>
+    internal static bool ReadFault(Exception e) =>
+        e is IOException or InvalidDataException or UnauthorizedAccessException or NotImplementedException or NotSupportedException or ArgumentException or OverflowException or IndexOutOfRangeException or ObjectDisposedException
+            or Mutagen.Bethesda.Archives.Exceptions.ArchiveException
+        || e.GetType().Namespace?.StartsWith("ICSharpCode.SharpZipLib", StringComparison.Ordinal) == true;
+
+    /// <summary>Why an archive can't be read, in words: an empty file and a BA2 cut before its list of names are said as that;
+    /// else the reader's own message.</summary>
+    internal static string WhyUnread(string path, Exception e)
+    {
+        string said = e.Message.Split('\n')[0].Trim().TrimEnd('.');
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (fs.Length == 0) return "the file is empty (0 bytes)";
+            var head = new byte[36];
+            if (fs.ReadAtLeast(head, head.Length, throwOnEndOfStream: false) < head.Length) return $"the file is cut short: it is {ReportAnswer.N(fs.Length)} bytes long, less than an archive's header";
+            if (head.AsSpan(0, 4).SequenceEqual("BSA\0"u8))
+            {
+                // Its tables, one after another: the folders, each folder's name and files, the files' names
+                uint flags = BitConverter.ToUInt32(head, 12);
+                long folders = BitConverter.ToUInt32(head, 16);
+                long tables = BitConverter.ToUInt32(head, 8) + folders * (BitConverter.ToUInt32(head, 4) == 105 ? 24 : 16) + BitConverter.ToUInt32(head, 20) * 16L
+                    + ((flags & 1) != 0 ? folders + BitConverter.ToUInt32(head, 24) : 0) + ((flags & 2) != 0 ? BitConverter.ToUInt32(head, 28) : 0);
+                if (tables > fs.Length) return $"the archive is cut short: its lists of files take {ReportAnswer.N(tables)} bytes, and it is {ReportAnswer.N(fs.Length)} bytes long";
+            }
+            if (head.AsSpan(0, 4).SequenceEqual("BTDX"u8) && BitConverter.ToUInt64(head, 16) is var names && names >= (ulong)fs.Length)
+                return $"the archive is cut short: its list of file names stands at byte {ReportAnswer.N((long)Math.Min(names, long.MaxValue))}, and it is {ReportAnswer.N(fs.Length)} bytes long";
+            if (e is EndOfStreamException || e.InnerException is EndOfStreamException) return "the archive is cut short: it ends inside its own list of files";
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return said;
+    }
+
+    /// <summary>
+    /// The files of a BSA whose stored bytes run past the archive's end, by their place in it, from its header and its file
+    /// records alone (they stand at its start: 16 bytes a file, no file's data read). Null when all are whole, for a BA2
+    /// (its names stand at its end), and when the tables themselves can't be read (the reader then says so).
+    /// </summary>
+    static (long Needs, List<int> Files)? PastEnd(string path)
+    {
+        if (!path.EndsWith(".bsa", StringComparison.OrdinalIgnoreCase)) return null;
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan);
+            long length = fs.Length;
+            var head = new byte[36];
+            fs.ReadExactly(head);
+            if (!head.AsSpan(0, 4).SequenceEqual("BSA\0"u8)) return null;
+            uint version = BitConverter.ToUInt32(head, 4), at = BitConverter.ToUInt32(head, 8), flags = BitConverter.ToUInt32(head, 12), folders = BitConverter.ToUInt32(head, 16);
+            // Skyrim SE's folder records (version 105) are 24 bytes, the older games' 16; the file count is at 8 in both
+            int recordLength = version == 105 ? 24 : 16;
+            if (at + (long)folders * recordLength > length) return null;
+            var records = new byte[(int)folders * recordLength];
+            fs.Position = at;
+            fs.ReadExactly(records);
+            var past = new List<int>();
+            long needs = 0;
+            int place = 0;
+            for (int f = 0; f < (int)folders; f++)
+            {
+                uint count = BitConverter.ToUInt32(records, f * recordLength + 8);
+                if ((flags & 1) != 0)
+                {
+                    // The folder's name, after its length
+                    int name = fs.ReadByte();
+                    if (name < 0) return null;
+                    fs.Seek(name, SeekOrigin.Current);
+                }
+                if (fs.Position + count * 16L > length) return null;
+                var files = new byte[count * 16];
+                fs.ReadExactly(files);
+                for (int i = 0; i < files.Length; i += 16, place++)
+                {
+                    // The size's bit 30 turns the archive's compression round for the file; the rest is its stored size
+                    long end = BitConverter.ToUInt32(files, i + 12) + (long)(BitConverter.ToUInt32(files, i + 8) & 0x3FFFFFFF);
+                    if (end > length) past.Add(place);
+                    needs = Math.Max(needs, end);
+                }
+            }
+            return past.Count == 0 ? null : (needs, past);
+        }
+        catch (Exception e) when (ReadFault(e)) { return null; }
+    }
+
+    /// <summary>What a cut archive has lost, or null when every file is all there.</summary>
+    internal static ArchiveCut? CutOf(string path, long length)
+    {
+        if (PastEnd(path) is not { } past || ReadNameTable(path) is not { } names) return null;
+        return new ArchiveCut { Length = length, Needs = past.Needs, Files = past.Files.Where(i => i < names.Count).Select(i => names[i]).ToList() };
+    }
+
+    /// <summary>The archives looked in since the last <see cref="Begin"/> that end before their files do, or couldn't be read:
+    /// a note for the answer about each (GAPS S279).</summary>
+    public IEnumerable<string> DamageNotes()
+    {
+        foreach (var name in _foldersUnread) yield return $"{name} couldn't be read when its folders were looked in, so no folder was found in it: another program may hold it.";
+        foreach (var n in _checkedNow.Values.DistinctBy(n => n.Path, StringComparer.OrdinalIgnoreCase).OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            if (n.Error != null) yield return $"{n.Name} couldn't be read, so no file was found in it: {n.Error}.";
+            if (n.Cut != null) yield return n.Cut.Note(n.Name);
+        }
+    }
+
+    /// <summary>True when an archive holds a file in this folder, or in one under it ("sound\\fx\\made", no backslash at its
+    /// end). The archive's names are read for it once per process.</summary>
+    public bool HoldsFolder(string archive, string folder)
+    {
+        var names = Names(archive);
+        if (names.Folders is not { } folders)
+        {
+            folders = new HashSet<ulong>();
+            // An archive that can't be read now has no folders to keep: the next report reads it again (GAPS S282)
+            if (names.Error != null || _foldersUnread.Contains(names.Name)) return false;
+            if (ReadNameTable(archive) is not { } paths) { _foldersUnread.Add(names.Name); return false; }
+            foreach (var path in paths)
+                for (int at = path.LastIndexOf('\\'); at > 0 && folders.Add(Hash(path[..at])); at = path.LastIndexOf('\\', at - 1)) { }
+            names.Folders = folders;
+        }
+        return folders.Contains(Hash(folder));
+    }
+
     /// <summary>At the start of a report: the loose files are looked at again, and the count of lists read starts over.</summary>
-    public void Begin() { _loose = null; _aheadNow.Clear(); _readNow.Clear(); _checkedNow.Clear(); _databasesReadNow.Clear(); _contentsReadNow.Clear(); }
+    public void Begin() { _loose = null; _aheadNow.Clear(); _readNow.Clear(); _checkedNow.Clear(); _databasesReadNow.Clear(); _contentsReadNow.Clear(); _foldersUnread.Clear(); _failedNow.Clear(); }
 
     readonly Dictionary<string, ArchiveNames> _checkedNow = new(StringComparer.OrdinalIgnoreCase);
+    readonly SortedSet<string> _foldersUnread = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The archives that couldn't be read since the last <see cref="Begin"/>: within one report each is tried once.</summary>
+    readonly HashSet<string> _failedNow = new(StringComparer.OrdinalIgnoreCase);
 
     public static ArchiveStamp Stamp(string path)
     {
@@ -128,14 +296,15 @@ public sealed class ArchiveStore
     }
 
     /// <summary>An archive's file list, read through Mutagen's archive reader. Taken from memory when the file has
-    /// the same size and date as when it was read; read again otherwise.</summary>
+    /// the same size and date as when it was read; read again otherwise. One that couldn't be read is tried again by the next
+    /// report: another program may have held it for a moment, which changes neither its size nor its date (GAPS S282).</summary>
     public ArchiveInfo Open(string path)
     {
         path = System.IO.Path.GetFullPath(path);
         var fi = new FileInfo(path);
         if (_lists.TryGetValue(path, out var have))
         {
-            if (have.SameCopy(fi)) { _recent.Remove(path); _recent.AddLast(path); return have; }
+            if (have.SameCopy(fi) && (have.Error == null || _failedNow.Contains(path))) { _recent.Remove(path); _recent.AddLast(path); return have; }
             Forget(path);
         }
         var info = new ArchiveInfo { Path = path, Length = fi.Exists ? fi.Length : 0, WriteUtc = fi.Exists ? fi.LastWriteTimeUtc : default };
@@ -147,10 +316,13 @@ public sealed class ArchiveStore
             foreach (var f in reader.Files)
                 files.Add(new ArchivedFile { Path = Normalize(f.Path.ToString()), Archive = info, File = f });
             info.Files = files;
+            info.Cut = CutOf(path, info.Length);
+            if (info.Cut != null) foreach (var f in files) f.CutOff = info.Cut.Has(f.Path);
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or NotImplementedException or ArgumentException or OverflowException)
+        catch (Exception e) when (ReadFault(e))
         {
-            info.Error = e.Message;
+            info.Error = WhyUnread(path, e);
+            _failedNow.Add(path);
         }
         // The path hashes come for free
         var hashes = new ulong[info.Files.Count];
@@ -158,7 +330,7 @@ public sealed class ArchiveStore
         Array.Sort(hashes);
         _names[path] = new ArchiveNames
         {
-            Path = path, Length = info.Length, WriteUtc = info.WriteUtc, Hashes = hashes, Error = info.Error,
+            Path = path, Length = info.Length, WriteUtc = info.WriteUtc, Hashes = hashes, Error = info.Error, Cut = info.Cut,
             Databases = info.Files.Where(f => f.Path.EndsWith(".cdb", StringComparison.OrdinalIgnoreCase)).Select(f => f.Path).ToArray(),
             Scripts = info.Files.Count(f => f.Path.EndsWith(".pex", StringComparison.OrdinalIgnoreCase)),
         };
@@ -174,14 +346,14 @@ public sealed class ArchiveStore
         _recent.Remove(path);
     }
 
-    /// <summary>Which paths an archive holds. Taken from memory when the file has the same size and date; read again
-    /// otherwise, from the archive's name table alone (<see cref="PathsOf"/>).</summary>
+    /// <summary>Which paths an archive holds. Taken from memory when the file has the same size and date and could be read;
+    /// read again otherwise, from the archive's name table alone (<see cref="PathsOf"/>).</summary>
     public ArchiveNames Names(string path)
     {
         // The file's size and date are looked at once per report, not for every path asked about
         if (_checkedNow.TryGetValue(path, out var known)) return known;
         string full = System.IO.Path.GetFullPath(path);
-        if (!(_names.TryGetValue(full, out var have) && have.SameCopy(new FileInfo(full)))) { PathsOf(full); have = _names[full]; }
+        if (!(_names.TryGetValue(full, out var have) && have.Error == null && have.SameCopy(new FileInfo(full)))) { PathsOf(full); have = _names[full]; }
         else if (_aheadNow.TryRemove(full, out _) | _readBefore.TryRemove(full, out _)) _readNow.Add(full);
         return _checkedNow[path] = have;
     }
@@ -203,7 +375,7 @@ public sealed class ArchiveStore
         {
             string full = System.IO.Path.GetFullPath(p);
             var fi = new FileInfo(full);
-            if (_names.TryGetValue(full, out var have) && have.SameCopy(fi) || _lists.ContainsKey(full)) { tasks.Add(Task.FromResult(false)); continue; }
+            if (_names.TryGetValue(full, out var have) && have.Error == null && have.SameCopy(fi) || _lists.TryGetValue(full, out var list) && list.Error == null) { tasks.Add(Task.FromResult(false)); continue; }
             // A read already under way for the archive is waited for, not started again
             Lazy<Task<bool>>? mine = null;
             mine = new Lazy<Task<bool>>(() => Task.Run(() =>
@@ -240,12 +412,13 @@ public sealed class ArchiveStore
         {
             var hashes = new List<ulong>();
             var databases = new List<string>();
-            int n = 0;
+            int n = 0, scripts = 0;
             foreach (var p in Archive.CreateReader(GameInfo.Release, path).EnumerateFilePaths())
             {
                 if ((++n & 4095) == 0 && stop.IsCancellationRequested) return false;
                 hashes.Add(HashOfStored(p));
                 if (p.AsSpan().Trim().EndsWith(".cdb", StringComparison.OrdinalIgnoreCase)) databases.Add(Normalize(p));
+                else if (p.AsSpan().Trim().EndsWith(".pex", StringComparison.OrdinalIgnoreCase)) scripts++;
             }
             var sorted = hashes.ToArray();
             Array.Sort(sorted);
@@ -254,10 +427,12 @@ public sealed class ArchiveStore
             _names[path] = new ArchiveNames
             {
                 Path = path, Length = fi.Exists ? fi.Length : 0, WriteUtc = fi.Exists ? fi.LastWriteTimeUtc : default, Hashes = sorted, Databases = databases.ToArray(),
+                // Counted here too: without it a mod's archive had "no script" for scripts after assets had read it (GAPS S279)
+                Scripts = scripts, Cut = CutOf(path, fi.Exists ? fi.Length : 0),
             };
             return true;
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or NotImplementedException or ArgumentException or OverflowException)
+        catch (Exception e) when (ReadFault(e))
         {
             return false;
         }
@@ -293,26 +468,28 @@ public sealed class ArchiveStore
         DateTime written = fi.Exists ? fi.LastWriteTimeUtc : default;
         IReadOnlyList<string>? paths;
         string? error = null;
-        if (_lists.TryGetValue(path, out var have) && have.SameCopy(fi)) { paths = have.Files.Select(f => f.Path).ToList(); error = have.Error; }
+        ArchiveCut? cut;
+        if (_lists.TryGetValue(path, out var have) && have.SameCopy(fi) && (have.Error == null || _failedNow.Contains(path))) { paths = have.Files.Select(f => f.Path).ToList(); error = have.Error; cut = have.Cut; }
         else
         {
             _readNow.Add(path);
             paths = ReadNameTable(path);
-            if (paths == null) { var whole = Open(path); paths = whole.Files.Select(f => f.Path).ToList(); error = whole.Error; }
+            if (paths == null) { var whole = Open(path); paths = whole.Files.Select(f => f.Path).ToList(); error = whole.Error; cut = whole.Cut; }
+            else cut = CutOf(path, length);
         }
-        Keep(path, length, written, paths, error);
-        return new ArchivePaths { Path = path, Length = length, WriteUtc = written, Paths = paths, Error = error };
+        Keep(path, length, written, paths, error, cut);
+        return new ArchivePaths { Path = path, Length = length, WriteUtc = written, Paths = paths, Error = error, Cut = cut };
     }
 
     /// <summary>Keeps an archive's path hashes for the whole process (<see cref="Names"/>).</summary>
-    static void Keep(string path, long length, DateTime written, IReadOnlyList<string> paths, string? error)
+    static void Keep(string path, long length, DateTime written, IReadOnlyList<string> paths, string? error, ArchiveCut? cut)
     {
         var hashes = new ulong[paths.Count];
         for (int i = 0; i < hashes.Length; i++) hashes[i] = Hash(paths[i]);
         Array.Sort(hashes);
         _names[path] = new ArchiveNames
         {
-            Path = path, Length = length, WriteUtc = written, Hashes = hashes, Error = error,
+            Path = path, Length = length, WriteUtc = written, Hashes = hashes, Error = error, Cut = cut,
             Databases = paths.Where(f => f.EndsWith(".cdb", StringComparison.OrdinalIgnoreCase)).ToArray(),
             Scripts = paths.Count(f => f.EndsWith(".pex", StringComparison.OrdinalIgnoreCase)),
         };
@@ -334,7 +511,7 @@ public sealed class ArchiveStore
             foreach (var p in Archive.CreateReader(GameInfo.Release, path).EnumerateFilePaths()) paths.Add(Normalize(p));
             return paths;
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or NotImplementedException or ArgumentException or OverflowException)
+        catch (Exception e) when (ReadFault(e))
         {
             return null;
         }
@@ -356,7 +533,8 @@ public sealed class ArchiveStore
     public MaterialContents? Contents(MaterialDatabase db)
     {
         if (db.Error != null) return null;
-        bool now = db.LoadContents(() =>
+        // (contents that couldn't be read are tried again by the next report, GAPS S282)
+        bool now = db.LoadContents(again: !_contentsReadNow.Contains(db.Container + "|" + db.Path), open: () =>
         {
             if (db.Where == "loose")
             {
@@ -364,7 +542,7 @@ public sealed class ArchiveStore
                 return (fs, fs.Length);
             }
             var info = Open(db.Container);
-            var file = info.Find(db.Path) ?? throw new IOException($"{db.Path} is no longer in {info.Name}");
+            var file = info.Find(db.Path) ?? throw new IOException(info.Error != null ? $"{info.Name} couldn't be read: {info.Error}" : $"{db.Path} is no longer in {info.Name}");
             // The reader asks for a few bytes at a time; the archive's stream inflates as it goes, so a buffer in between
             return (new BufferedStream(file.File.AsStream(), 1 << 20), file.File.Size);
         });
@@ -457,13 +635,14 @@ public sealed class ArchiveStore
     }
 
     /// <summary>The material list of a compiled material database in an archive, or loose in Data (<paramref name="archive"/>
-    /// null). Read once per process, then taken from memory while the archive or the loose file keeps its size and date.</summary>
+    /// null). Read once per process, then taken from memory while the archive or the loose file keeps its size and date; one that
+    /// couldn't be read is tried again by the next report (GAPS S282).</summary>
     public MaterialDatabase Database(string? archive, string path)
     {
         string full = archive == null ? System.IO.Path.Combine(DataFolder, path) : System.IO.Path.GetFullPath(archive);
         var stamp = Stamp(full);
         string key = full + "|" + path;
-        if (_databases.TryGetValue(key, out var have) && have.Stamp.SameCopy(new FileInfo(full))) return have.Db;
+        if (_databases.TryGetValue(key, out var have) && have.Stamp.SameCopy(new FileInfo(full)) && (have.Db.Error == null || _databasesReadNow.Contains(key))) return have.Db;
         _databasesReadNow.Add(key);
         MaterialDatabase db;
         if (archive == null)
@@ -474,7 +653,7 @@ public sealed class ArchiveStore
         else
         {
             var info = Open(full);
-            var file = info.Find(path) ?? throw new IOException($"{path} is no longer in {info.Name}");
+            var file = info.Find(path) ?? throw new IOException(info.Error != null ? $"{info.Name} couldn't be read: {info.Error}" : $"{path} is no longer in {info.Name}");
             using var s = file.File.AsStream();
             db = MaterialDatabase.Read(s, file.File.Size, path, info.Name, full);
         }
@@ -498,15 +677,22 @@ public sealed class ArchiveStore
     public List<string> AllInData() =>
         Directory.Exists(DataFolder) ? Directory.GetFiles(DataFolder, "*" + GameInfo.ArchiveExtension).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList() : new List<string>();
 
-    /// <summary>A plugin's own archives in a folder: "&lt;plugin name&gt; - &lt;part&gt;.ba2", the names the game loads with the plugin.</summary>
+    /// <summary>A plugin's own archives in a folder: "&lt;plugin name&gt; - &lt;part&gt;.ba2", the names the game loads with the
+    /// plugin; New Vegas' Update.bsa with the game's main plugin (GAPS S282).</summary>
     public static List<string> OfPlugin(string folder, string pluginFileName)
     {
         string stem = System.IO.Path.GetFileNameWithoutExtension(pluginFileName);
         if (!Directory.Exists(folder)) return new List<string>();
+        bool main = stem.Equals(System.IO.Path.GetFileNameWithoutExtension(GameInfo.MainPlugin), StringComparison.OrdinalIgnoreCase);
         return Directory.GetFiles(folder, "*" + GameInfo.ArchiveExtension)
-            .Where(f => GameInfo.ArchiveIsOf(System.IO.Path.GetFileName(f), stem))
+            .Where(f => ArchiveOrder.IsGameUpdate(System.IO.Path.GetFileName(f)) ? main
+                : GameInfo.ArchiveIsOf(System.IO.Path.GetFileName(f), stem) && !OfLongerName(folder, System.IO.Path.GetFileName(f), stem))
             .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    /// <summary>The archive is another plugin's of the folder, whose longer name it carries (GAPS S278).</summary>
+    static bool OfLongerName(string folder, string archive, string stem) =>
+        GameInfo.ArchiveStems(archive).TakeWhile(s => s.Length > stem.Length).Any(s => new[] { ".esm", ".esp", ".esl" }.Any(e => File.Exists(System.IO.Path.Combine(folder, s + e))));
 
     /// <summary>The loose files under the Data folder's own folders, as Data-relative paths. Read once per report.</summary>
     public HashSet<string> Loose

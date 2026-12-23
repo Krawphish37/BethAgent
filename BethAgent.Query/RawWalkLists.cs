@@ -519,6 +519,7 @@ sealed partial class RawList
         int firstRun = -1; // -1: not met; 0: in it; 1: past it
         long cur = long.MinValue;
         int inFirst = 0;
+        var after = new HashSet<long>();
         for (int at = 0; at < subs.Count; at++)
         {
             string sig = subs[at].Signature;
@@ -532,6 +533,8 @@ sealed partial class RawList
                     if (keys.Contains(key)) { left = new WalkLeft(null, "a dictionary's stored key twice among its value blocks' keys", null, null, false); return false; }
                     inFirst++;
                 }
+                // A key twice in the run after the blocks' keys: Mutagen keeps the first one's Name and Flags
+                else if (!after.Add(key)) { cur = long.MinValue; continue; }
                 if (!keys.Contains(key)) keys.Add(key);
                 cur = key;
                 continue;
@@ -708,7 +711,7 @@ sealed partial class RawList
         public static WalkColumn? Make(ColumnSpec c, string kind, RecordSchema schema)
         {
             // A default for each kind of entry (GAPS S232): read as this kind gives it, with its own default
-            if (c.UsesKindDefaults) { if (kind.Length == 0) return null; c = c.ForKind(KindOf(kind)); }
+            if (c.UsesKindDefaults) { if (kind.Length == 0) return null; c = c.ForKind(kind); }
             var w = new WalkColumn { _c = c, _omittableAt = c.GuardOmittable && c.NullGuard is { } ng ? ng.Split('.').Length : -1 };
             Type? cls = kind.Length == 0 ? null : ClassOf(kind);
             if (kind.Length > 0 && cls == null) return null;
@@ -935,7 +938,10 @@ sealed partial class RawList
         Func<ReadOnlySpan<byte>, RawPlugin, (bool, object?)>? LaidReader(FieldDef f, string laid)
         {
             var c = _c;
-            var nonTranslated = Mutagen.Bethesda.Plugins.Meta.GameConstants.Get(GameInfo.Release).Encodings.NonTranslated;
+            var nonTranslated = TextEncodings.NonTranslated;
+            // A float the schema says Mutagen scales (a furniture marker's RotationZ, radians to degrees): its generated
+            // reader reads the laid-out bytes too, and scales them (GAPS S261)
+            if (laid == "F32" && f.Kind == "Float" && f.IntegerType == null && (f.Multiplier != null || f.Divisor != null)) return Reader(f);
             if (laid.Contains(':'))
             {
                 // An enum stored with a bit Mutagen keeps elsewhere (a hand-read layout's encoding="drop:N", the layout
@@ -1081,7 +1087,7 @@ sealed partial class RawList
                 // A ZString as Mutagen's ProcessWholeToZString (a fixed four-byte text too); a length-prefixed text (its
                 // place holds the length first) as Mutagen's PrependLength readers take it, parsed whole
                 int length = laid switch { "WString" => 2, "I32String" => 4, _ => 0 };
-                return (b, _) => b.Length < length ? (false, null) : (true, BinaryStringUtility.ProcessWholeToZString(b[length..], nonTranslated));
+                return (b, _) => b.Length < length || RawPlugin.KeepsZero(b, length) ? (false, null) : (true, BinaryStringUtility.ProcessWholeToZString(b[length..], nonTranslated));
             }
             if (c.Kind == "RecordType") return laid is "I32" or "U32" ? RecordTypeReader(f) : null;
             if (laid is "Bytes")
@@ -1135,7 +1141,7 @@ sealed partial class RawList
                 string form = f.TextForm ?? "NullTerminate";
                 // (Plain: the subrecord's bytes are the text, with no zero after it: an activity's Configuration, a race's
                 // movement type names)
-                if (form is not ("NullTerminate" or "PrependLength" or "PrependLengthUShort" or "PrependLengthUInt8" or "PrependLengthWithNullIfContent" or "Plain")) return null;
+                if (form is not ("NullTerminate" or "NullTerminateIfNotEmpty" or "PrependLength" or "PrependLengthUShort" or "PrependLengthUInt8" or "PrependLengthWithNullIfContent" or "Plain")) return null;
                 if (form == "Plain" && f.Translated) return null;
                 if (f.Translated)
                 {
@@ -1143,13 +1149,14 @@ sealed partial class RawList
                     var dflt = _default;
                     return (b, p) => p.TryTextAt(b, form, table, out var t) ? (true, Functions.Display(t) ?? dflt) : (false, null);
                 }
-                return (b, _) => (true, RawPlugin.Decode(b, form, Mutagen.Bethesda.Plugins.Meta.GameConstants.Get(GameInfo.Release).Encodings.NonTranslated));
+                int prefix = RawPlugin.PrefixOf(form);
+                return (b, _) => RawPlugin.KeepsZero(b, prefix) ? (false, null) : (true, RawPlugin.Decode(b, form, TextEncodings.NonTranslated));
             }
             if (c.Kind == "AssetLink")
             {
                 // Mutagen's AssetLink keeps the text as read (GivenPath), which DirectColumn gives
                 if (f.Kind != "AssetLink" || (f.TextForm ?? "NullTerminate") != "NullTerminate") return null;
-                return (b, _) => (true, RawPlugin.Decode(b, "NullTerminate", Mutagen.Bethesda.Plugins.Meta.GameConstants.Get(GameInfo.Release).Encodings.NonTranslated));
+                return (b, _) => (true, RawPlugin.Decode(b, "NullTerminate", TextEncodings.NonTranslated));
             }
             if (c.Kind == "RecordType") return f.Size == 4 ? RecordTypeReader(f) : null;
             // A yes/no that is its subrecord's presence (Mutagen's boolAsMarker): there, true
@@ -1234,8 +1241,10 @@ sealed partial class RawList
             return (b, p) =>
             {
                 int n = size < 0 ? b.Length : size;
-                // (required bytes to the end of their data with none left: Mutagen's empty ones)
-                if (b.Length == 0 && size < 0 && kind == "ByteArray" && c.Kind == "ByteArray" && !f.Nullable) return (true, "0x");
+                // (bytes to the end of their data with none left: Mutagen's empty ones. A nullable one too: the walk found its
+                // subrecord, and Mutagen's generated ByteArray parse keeps a present empty subrecord as an empty array, not
+                // null: a scene phase's empty SPMV, rebuild.2)
+                if (b.Length == 0 && size < 0 && kind == "ByteArray" && c.Kind == "ByteArray") return (true, "0x");
                 if (n != b.Length || n <= 0) return (false, null);
                 var rc = cache.GetOrAdd(n, k => RawColumn.Entry(c, f, 0, k, et, drop, kind: kind));
                 if (rc == null) return (false, null);

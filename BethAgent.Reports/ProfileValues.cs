@@ -71,11 +71,16 @@ public sealed class SubrecordValuesReport(ReportSession session)
         if (o.Signatures.Split(',', ' ').Any(s => s.Trim() is "*" || s.Trim().Equals("all", StringComparison.OrdinalIgnoreCase)))
             throw new ReportException("--values counts the values of the subrecords named, and * (every subrecord) was given", "name them: --subrecords BFCB --values (--subrecords * --type T gives what every subrecord of a type holds)");
         var sigs = SubrecordsReport.Signatures(o.Signatures);
-        var set = PluginSet.Parse(session.Index, o.In, "@official");
+        var set = PluginSet.Parse(session, o.In, "@all");
         string? onlyType = SubrecordsReport.TypeSig(session, o.Type);
         var want = sigs.Select(s => BinaryPrimitives.ReadUInt32LittleEndian(Encoding.Latin1.GetBytes(s))).ToArray();
-        var answer = new SubrecordValuesAnswer { Set = set, Asked = sigs, Type = onlyType };
-        var index = session.Index;
+        var range = Range(o.Bytes);
+        int every = o.Every ?? 0;
+        if (o.Every is { } step && (range is not { } rg0 || step < rg0.To - rg0.From + 1))
+            throw new ReportException(range == null ? "--every repeats the bytes --bytes names, and --bytes wasn't given" : $"--every {step} is shorter than the bytes it repeats ({o.Bytes})",
+                "give an entry's length, and the place in the first entry: --bytes 0 --every 28 (after a 4-byte count: --bytes 4 --every 28)");
+        var answer = new SubrecordValuesAnswer { Set = set, Asked = sigs, Type = onlyType, Range = range, Every = o.Every };
+        var index = set.Index;
         var sets = new List<ReadSet>();
         foreach (var p in set.Plugins)
         {
@@ -101,7 +106,7 @@ public sealed class SubrecordValuesReport(ReportSession session)
         {
             string rsig = rec.Plugin.Segment!.SignatureOf(rec.Header);
             if (rec.Problem != PipelineProblem.None) { output.Add(new Stepped(rec.Set, rec.EntryIndex, rsig, null, true)); return; }
-            var met = Step(rec.Data, want, runNames);
+            var met = Step(rec.Data, want, runNames, range, every);
             if (met != null) output.Add(new Stepped(rec.Set, rec.EntryIndex, rsig, met, false));
         }, new PipelineOptions { Stats = stats }))
         {
@@ -131,13 +136,16 @@ public sealed class SubrecordValuesReport(ReportSession session)
         answer.Read.Add($"the subrecords of {ReportAnswer.N(answer.Records)} records ({Sizes.Text(answer.Bytes)} as stored, {ReportAnswer.N(answer.Inflated)} inflated) of {ReportAnswer.Plural(answer.PluginsRead, "plugin")}, from the files' bytes on {PipelineOptions.DefaultThreads} threads (no record read through Mutagen)");
         if (answer.Unreadable > 0) answer.Notes.Add($"{ReportAnswer.Plural(answer.Unreadable, "record")} couldn't be read from the file (cut short, or compressed data that doesn't inflate) and aren't counted.");
         if (set.WinnersOnly) answer.Notes.Add("@winners: each record counts once, in the version the game uses.");
+        set.SayLeftOut(answer.Notes, onlyType);
+        // The values past the JSON's 200 get their sample when --detail lists them (GAPS S238)
+        answer.Describe = x => index.Describe(x).Label;
         return answer;
     });
 
     /// <summary>The values of the subrecords asked for in one record, each distinct (subrecord, run, value) once with how
     /// many times it stands there. A BFCB opens a component and its BFCE closes it; the BFCB itself stands in the run
     /// around it. Null when the record holds none of them.</summary>
-    static List<Met>? Step(ReadOnlySpan<byte> body, uint[] want, ConcurrentDictionary<string, string> runNames)
+    static List<Met>? Step(ReadOnlySpan<byte> body, uint[] want, ConcurrentDictionary<string, string> runNames, (int From, int To)? range, int every)
     {
         List<Met>? met = null;
         var runs = new List<string>();
@@ -153,17 +161,31 @@ public sealed class SubrecordValuesReport(ReportSession session)
             p = (int)Math.Min(body.Length, p + len);
             string run = runs.Count == 0 ? "" : runs[^1];
             int i = Array.IndexOf(want, sig);
-            if (i >= 0)
+            // (with a step, one place of each entry of a packed list: GAPS S274)
+            for (int at = 0; i >= 0; at += every)
             {
-                string key = Key(data);
+                var whole = data;
+                // Only the bytes asked for (GAPS S236); a subrecord that ends before them counts by its length
+                bool cut = false;
+                if (range is { } rg)
+                {
+                    if (at > 0 && whole.Length <= at + rg.From) break;
+                    if (whole.Length > at + rg.To) data = whole.Slice(at + rg.From, rg.To - rg.From + 1);
+                    else cut = true;
+                }
+                string key = cut ? "\u0001short:" + data.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) : Key(data);
                 met ??= new List<Met>();
                 int k = met.FindIndex(m => m.Sub == i && ReferenceEquals(m.Run, run) && m.Key == key);
                 if (k >= 0) met[k] = met[k] with { Times = met[k].Times + 1 };
                 else
                 {
-                    var (shown, isText) = Show(data);
+                    var (shown, isText) = cut ? ($"(the subrecord is {data.Length} bytes long: it ends before byte {at + range!.Value.To})", false)
+                        // (bytes cut out of a subrecord are no text of their own: 00 isn't an empty text there)
+                        : range != null ? (Hex(data), false) : Show(data);
                     met.Add(new Met(i, run, key, shown, isText, data.Length, 1));
                 }
+                data = whole;
+                if (every == 0 || cut) break;
             }
             if (sig == 0x42434642 /* BFCB */)
             {
@@ -174,6 +196,17 @@ public sealed class SubrecordValuesReport(ReportSession session)
             else if (sig == 0x45434642 /* BFCE */ && runs.Count > 0) runs.RemoveAt(runs.Count - 1);
         }
         return met;
+    }
+
+    /// <summary>"226-227" or "226": the first and last byte, from 0.</summary>
+    internal static (int From, int To)? Range(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var parts = text.Split('-', StringSplitOptions.TrimEntries);
+        if (parts.Length is 1 or 2 && int.TryParse(parts[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int from)
+            && int.TryParse(parts[^1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int to) && to >= from && to < 1 << 24)
+            return (from, to);
+        throw new ReportException($"--bytes takes the first and last byte of the subrecord, from 0, not \"{text}\"", "write it as 226-227, or 226 for one byte");
     }
 
     /// <summary>A value's key: its bytes one char each; past 64 bytes, the first 64, its length and a 64-bit FNV-1a hash
@@ -191,7 +224,8 @@ public sealed class SubrecordValuesReport(ReportSession session)
     /// <summary>
     /// How a value shows: text in quotes when its bytes are one (at least one character, printable, then exactly one
     /// closing zero; read as UTF-8, else as Windows-1252, the game's two encodings), the empty text "" for a lone zero;
-    /// otherwise its bytes in hex (the first 48, then the length).
+    /// otherwise its bytes in hex (the first 48, then the length). A short one shows both, for it may be a number: the four
+    /// bytes FF FF 4B 00 are the text "ÿÿK" and the two numbers -1 and 75, and some letters can't be seen (GAPS S273).
     /// </summary>
     public static (string Shown, bool IsText) Show(ReadOnlySpan<byte> data)
     {
@@ -202,19 +236,24 @@ public sealed class SubrecordValuesReport(ReportSession session)
             foreach (byte b in body) if (b < 0x20 || b == 0x7F) { printable = false; break; }
             if (printable)
             {
-                string text;
-                try { text = StrictUtf8.GetString(body); }
-                catch (DecoderFallbackException) { text = Mutagen.Bethesda.Strings.DI.MutagenEncoding._1252.GetString(body); }
+                string text = BethAgent.Records.TextEncodings.NonTranslated.GetString(body);
                 if (text.Length > TextShown) text = text[..TextShown] + $"… ({data.Length} bytes)";
-                return ("\"" + text + "\"", true);
+                bool maybeNumber = data.Length <= 4 || data.Length <= 8 && body.IndexOfAnyExceptInRange((byte)0x20, (byte)0x7E) >= 0;
+                return ("\"" + text + "\"" + (maybeNumber ? $" ({Hex(data)})" : ""), true);
             }
         }
-        if (data.Length == 0) return ("(empty: no bytes)", false);
+        return (Hex(data), false);
+    }
+
+    /// <summary>The bytes as hex, a space between two; the first <see cref="HexShown"/>.</summary>
+    static string Hex(ReadOnlySpan<byte> data)
+    {
+        if (data.Length == 0) return "(empty: no bytes)";
         string hex = Convert.ToHexString(data[..Math.Min(data.Length, HexShown)]);
         var sb = new StringBuilder(hex.Length * 3 / 2);
         for (int i = 0; i < hex.Length; i += 2) { if (i > 0) sb.Append(' '); sb.Append(hex, i, 2); }
         if (data.Length > HexShown) sb.Append($" … ({data.Length} bytes)");
-        return (sb.ToString(), false);
+        return sb.ToString();
     }
 }
 
@@ -229,13 +268,21 @@ public sealed class SubrecordValuesAnswer : ReportAnswer
     /// <summary>Per subrecord asked (in the order asked) and run (the record itself first, then by uses).</summary>
     public List<ValueGroup> Groups { get; } = new();
 
-    /// <summary>Values shown per group in the text without --detail; kept in the JSON (and with --detail).</summary>
+    /// <summary>Values shown per group in the text without --detail; kept in the JSON. --detail lists every one, and
+    /// the text comes in pages with a cursor (GAPS S238).</summary>
     public const int Shown = 25, Kept = 200;
+    /// <summary>--bytes: only these bytes of each subrecord (from 0, both ends counted).</summary>
+    public (int From, int To)? Range { get; init; }
+    /// <summary>--every: the bytes again every this many bytes (GAPS S274); a use is then one entry.</summary>
+    public int? Every { get; init; }
+    string RangeText => Range is { } r ? (r.From == r.To ? $"byte {r.From}" : $"bytes {r.From}-{r.To}") + (Every is { } e ? $" and every {e} bytes after, to the end, of " : " of ") : "";
+    /// <summary>Names a sample record, for the values past <see cref="Kept"/> that --detail lists.</summary>
+    internal Func<RecordRef, string>? Describe { get; set; }
 
     protected override void Render(ReportBody body, ReportTextOptions options)
     {
         long uses = Groups.Sum(g => g.Uses);
-        body.Head.Add($"The values of {string.Join(", ", Asked)} in {(Type != null ? $"the {Type} records" : "the records")} of {Set.Shown}: {Plural(Records, "record")} of {Plural(PluginsRead, "plugin")} stepped through, from the files' bytes; {Plural(uses, "subrecord")} in {Plural(Groups.Count, "place")}.");
+        body.Head.Add($"The values of {RangeText}{string.Join(", ", Asked)} in {(Type != null ? $"the {Type} records" : "the records")} of {Set.Shown}: {Plural(Records, "record")} of {Plural(PluginsRead, "plugin")} stepped through, from the files' bytes; {Plural(uses, "subrecord")} in {Plural(Groups.Count, "place")}.");
         body.Head.Add("A value is text (\"...\", shown without its closing zero) when its bytes are printable characters and one closing zero; otherwise hex. Where: the record itself, or the component (BFCB ... BFCE) whose BFCB text is given. Uses: the subrecords; Records: the records that hold the value there.");
         body.RowNoun = "rows";
         if (Groups.Count > 0)
@@ -246,7 +293,7 @@ public sealed class SubrecordValuesAnswer : ReportAnswer
         }
         foreach (var g in Groups)
         {
-            int show = options.Detail ? Kept : Shown;
+            int show = options.Detail ? g.Sorted.Count : Shown;
             foreach (var v in g.Sorted.Take(show))
             {
                 var types = v.RecordTypes.OrderByDescending(x => x.Value).ThenBy(x => x.Key, StringComparer.Ordinal).ToList();
@@ -255,15 +302,15 @@ public sealed class SubrecordValuesAnswer : ReportAnswer
                 var plugins = v.Plugins.OrderByDescending(x => x.Value).ThenBy(x => x.Key, StringComparer.OrdinalIgnoreCase).ToList();
                 int ps = options.Detail ? plugins.Count : 2;
                 string pl = $"{plugins.Count}: {string.Join(", ", plugins.Take(ps).Select(x => $"{x.Key} {N(x.Value)}"))}{(plugins.Count > ps ? ", …" : "")}";
-                body.Rows.Add($"| {g.Subrecord} | {Cell(g.RunText)} | {Cell(v.Shown)} | {N(v.Uses)} | {N(v.Records)} | {Cell(tt)} | {Cell(pl)} | {Cell(v.Sample)} |");
+                body.Rows.Add($"| {g.Subrecord} | {Cell(g.RunText)} | {Cell(v.Shown)} | {N(v.Uses)} | {N(v.Records)} | {Cell(tt)} | {Cell(pl)} | {Cell(v.Sample ??= Describe?.Invoke(v.First))} |");
             }
             var rest = g.Sorted.Skip(show).ToList();
-            string more = rest.Count > 0 ? $"; {Plural(rest.Count, "more value")} with {Plural(rest.Sum(v => v.Uses), "use")}{(options.Detail ? "" : $" (--detail shows up to {Kept})")}" : "";
+            string more = rest.Count > 0 ? $"; {Plural(rest.Count, "more value")} with {Plural(rest.Sum(v => v.Uses), "use")} (--detail lists every one, in pages)" : "";
             var gt = g.RecordTypes.OrderByDescending(x => x.Value).ThenBy(x => x.Key, StringComparer.Ordinal).ToList();
             body.Rows.Add($"{g.Subrecord} in {g.RunText}: {Plural(g.Values.Count, "distinct value")}, {Plural(g.Uses, "use")} in {Plural(g.Records, "record")} of {Plural(gt.Count, "record type")} ({string.Join(", ", gt.Take(options.Detail ? gt.Count : 6).Select(x => $"{x.Key} {N(x.Value)}"))}{(!options.Detail && gt.Count > 6 ? ", …" : "")}){more}.");
         }
         foreach (var s in Asked.Where(s => Groups.All(g => g.Subrecord != s)))
-            body.Rows.Add($"{s}: no record in {Set.Shown}{(Type != null ? $" of type {Type}" : "")} holds it.");
+            body.Rows.Add($"{s}: no record in {Set.Shown}{(Type != null ? $" of type {Type}" : "")} holds it{Set.ButNot(Type)}.");
     }
 
     protected override void Fill(JsonObject json)
@@ -271,6 +318,8 @@ public sealed class SubrecordValuesAnswer : ReportAnswer
         json["plugins"] = Set.Shown;
         json["subrecords"] = new JsonArray(Asked.Select(a => (JsonNode)a).ToArray());
         json["type"] = Type;
+        json["bytes"] = Range is { } r ? new JsonArray(r.From, r.To) : null;
+        json["every"] = Every;
         json["records"] = Records;
         json["pluginsRead"] = PluginsRead;
         json["inflated"] = Inflated;

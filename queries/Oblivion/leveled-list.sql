@@ -6,7 +6,7 @@
 -- param: plugin | text | optional | With the plugins scope: the plugin whose copy to read.
 -- scope: winners
 -- column: List | The leveled list's EditorID.
--- column: ListType | LeveledItem or LeveledCreature.
+-- column: ListType | LeveledItem, LeveledCreature or LeveledSpell.
 -- column: ListChanceNone | The chance that the list gives nothing, as a part of 1 (0.15 is 15 in 100).
 -- column: Idx | The entry's place in the list, from 0.
 -- column: Level | The player level from which the entry counts.
@@ -21,4 +21,7 @@ FROM LeveledItem_Entries e JOIN LeveledItem l ON l.FormKey = e.FormKey AND l.Plu
 UNION ALL
 SELECT e.EditorID AS List, 'LeveledCreature' AS ListType, l.ChanceNone AS ListChanceNone, e.Idx, e.Level AS Level, e.Reference AS Item, edid(e.Reference) AS ItemEditorID, type(e.Reference) AS ItemType, e.Count AS Count, e.Plugin
 FROM LeveledCreature_Entries e JOIN LeveledCreature l ON l.FormKey = e.FormKey AND l.Plugin = e.Plugin WHERE e.FormKey = :record OR e.EditorID = :record
+UNION ALL
+SELECT e.EditorID AS List, 'LeveledSpell' AS ListType, l.ChanceNone AS ListChanceNone, e.Idx, e.Level AS Level, e.Reference AS Item, edid(e.Reference) AS ItemEditorID, type(e.Reference) AS ItemType, e.Count AS Count, e.Plugin
+FROM LeveledSpell_Entries e JOIN LeveledSpell l ON l.FormKey = e.FormKey AND l.Plugin = e.Plugin WHERE e.FormKey = :record OR e.EditorID = :record
 ORDER BY ListType, e.Plugin, e.Idx;

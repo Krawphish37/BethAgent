@@ -129,6 +129,129 @@ static class SqlText
         return names;
     }
 
+    /// <summary>The same with the alias each is given ("" when none): "Links l", "Forms AS f".</summary>
+    public static List<(string Table, string Alias)> TableAliases(List<Tok> toks)
+    {
+        var found = new List<(string, string)>();
+        for (int i = 0; i + 1 < toks.Count; i++)
+        {
+            if (!(toks[i].Is("FROM") || toks[i].Is("JOIN"))) continue;
+            int j = i + 1;
+            while (j < toks.Count && toks[j].IsName)
+            {
+                if (j + 2 < toks.Count && toks[j + 1].IsPunct(".") && toks[j + 2].IsName) j += 2;
+                string table = toks[j++].Text, alias = "";
+                if (j < toks.Count && toks[j].Is("AS")) j++;
+                if (j < toks.Count && toks[j].IsName && !IsClauseWord(toks[j])) alias = toks[j++].Text;
+                found.Add((table, alias));
+                if (j < toks.Count && toks[j].IsPunct(",") && toks[i].Is("FROM")) { j++; continue; }
+                break;
+            }
+        }
+        return found;
+    }
+
+    /// <summary>One SELECT's result columns: each one's own tokens and the name it is given ("" when none), and whether a
+    /// star stands among them.</summary>
+    sealed record Results(int At, int Depth, List<(List<Tok> Expr, string Name)> Items, bool Star, int End);
+
+    static List<Results> ResultLists(List<Tok> toks)
+    {
+        var lists = new List<Results>();
+        for (int s = 0; s < toks.Count; s++)
+        {
+            if (!toks[s].Is("SELECT")) continue;
+            int depth = toks[s].Depth, i = s + 1;
+            if (i < toks.Count && (toks[i].Is("DISTINCT") || toks[i].Is("ALL"))) i++;
+            var items = new List<(List<Tok>, string)>();
+            bool star = false;
+            var one = new List<Tok>();
+            void Close()
+            {
+                if (one.Count == 0) return;
+                star |= one[^1].IsPunct("*") && (one.Count == 1 || one[^2].IsPunct("."));
+                string name = "";
+                // "x AS n", "x n": the last word is the name when what stands before it ends a value
+                if (one.Count > 1 && (one[^1].IsName || one[^1].Kind == TokKind.String))
+                {
+                    if (one[^2].Is("AS")) { name = one[^1].Text; one = one.Take(one.Count - 2).ToList(); }
+                    else if (one[^2].IsPunct(")") || one[^2].IsName && !one[^2].Is("NOT") && !one[^2].Is("COLLATE") && !one[^2].Is("IS") || one[^2].Kind is TokKind.String or TokKind.Number) { name = one[^1].Text; one = one.Take(one.Count - 1).ToList(); }
+                }
+                items.Add((one, name));
+                one = new List<Tok>();
+            }
+            for (; i < toks.Count; i++)
+            {
+                var t = toks[i];
+                if (t.Depth < depth || t.IsPunct(";") || t.IsPunct(")") && t.Depth == depth - 1) break;
+                if (t.Depth == depth && (t.Is("FROM") || IsClauseWord(t))) break;
+                if (t.Depth == depth && t.IsPunct(",")) { Close(); continue; }
+                one.Add(t);
+            }
+            Close();
+            lists.Add(new Results(s, depth, items, star, i));
+        }
+        return lists;
+    }
+
+    /// <summary>
+    /// Every name the statement gives a column: its own, and those a result column passes it on under ("FormKey AS RefKey"
+    /// in a subquery, the column list of a WITH part or a view, the first SELECT of a UNION). A comparison of any of them
+    /// is one of the column: "placed.RefKey = a.ForcedReference" was seen as none, and the view was read for another
+    /// view's FormKey alone (GAPS S278). Null when a star keeps the places from being told.
+    /// </summary>
+    public static HashSet<string>? NamesOf(List<Tok> toks, string column)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { column };
+        var lists = ResultLists(toks);
+        bool Is(List<Tok> e) => (e.Count == 1 || e.Count == 3 && e[1].IsPunct(".")) && e[^1].IsName && names.Contains(e[^1].Text);
+        for (int had = 0; had != names.Count;)
+        {
+            had = names.Count;
+            foreach (var l in lists)
+                foreach (var (expr, name) in l.Items)
+                    if (name.Length > 0 && Is(expr)) names.Add(name);
+            for (int k = 0; k < lists.Count; k++)
+            {
+                var l = lists[k];
+                // The names from outside: a column list before "AS (" or "AS", or the first SELECT of a compound
+                List<string>? heads = null; bool blind = false;
+                int b = l.At - 1;
+                if (b >= 0 && toks[b].IsPunct("(")) b--;
+                while (b >= 0 && (toks[b].Is("MATERIALIZED") || toks[b].Is("NOT"))) b--;
+                if (b >= 1 && toks[b].Is("AS") && toks[b - 1].IsPunct(")"))
+                {
+                    int open = b - 2;
+                    while (open >= 0 && !(toks[open].IsPunct("(") && toks[open].Depth == toks[b - 1].Depth)) open--;
+                    if (open >= 1 && toks[open - 1].IsName) heads = toks.Skip(open + 1).Take(b - 1 - open - 1).Where(t => t.IsName || t.Kind == TokKind.String).Select(t => t.Text).ToList();
+                }
+                else if (k > 0)
+                {
+                    int f = l.At - 1;
+                    if (f >= 0 && toks[f].Is("ALL")) f--;
+                    if (f >= 0 && (toks[f].Is("UNION") || toks[f].Is("INTERSECT") || toks[f].Is("EXCEPT")))
+                    {
+                        // Back to the first SELECT of the compound at this depth
+                        int first = k - 1;
+                        for (int m = k - 1; m >= 0; m--)
+                        {
+                            if (lists[m].Depth != l.Depth) continue;
+                            if (toks.Skip(lists[m].At).Take(l.At - lists[m].At).Any(t => t.Depth < l.Depth)) break;
+                            first = m;
+                        }
+                        blind = lists[first].Star;
+                        heads = lists[first].Items.Select(x => x.Name.Length > 0 ? x.Name : x.Expr.Count > 0 && x.Expr[^1].IsName ? x.Expr[^1].Text : "").ToList();
+                    }
+                }
+                if (heads == null) continue;
+                if (l.Star || blind) return null;
+                for (int i = 0; i < Math.Min(heads.Count, l.Items.Count); i++)
+                    if (heads[i].Length > 0 && Is(l.Items[i].Expr)) names.Add(heads[i]);
+            }
+        }
+        return names;
+    }
+
     static bool IsClauseWord(Tok t) => t.Kind == TokKind.Word && (t.Is("WHERE") || t.Is("JOIN") || t.Is("LEFT") || t.Is("INNER") || t.Is("CROSS") || t.Is("NATURAL") || t.Is("ON") || t.Is("USING")
         || t.Is("GROUP") || t.Is("ORDER") || t.Is("LIMIT") || t.Is("UNION") || t.Is("EXCEPT") || t.Is("INTERSECT") || t.Is("HAVING") || t.Is("WINDOW") || t.Is("RIGHT") || t.Is("FULL") || t.Is("OUTER"));
 
@@ -159,7 +282,21 @@ static class SqlText
         return false;
     }
 
-    public static string Literal(string s) => "'" + s.Replace("'", "''") + "'";
+    /// <summary>A text as an SQL literal. A NUL character ends SQLite's reading of the statement ("unrecognized token"),
+    /// so a text that holds one is written in parts, each NUL as char(0): the empty record type's four NULs, an Oblivion
+    /// spell effect's MagicEffect default (GAPS S252).</summary>
+    public static string Literal(string s)
+    {
+        if (!s.Contains('\0')) return "'" + s.Replace("'", "''") + "'";
+        var parts = s.Split('\0').Select(x => x.Length == 0 ? null : "'" + x.Replace("'", "''") + "'").ToList();
+        var sb = new System.Text.StringBuilder("(");
+        for (int i = 0; i < parts.Count; i++)
+        {
+            if (parts[i] != null) sb.Append(sb.Length > 1 ? " || " : "").Append(parts[i]);
+            if (i < parts.Count - 1) sb.Append(sb.Length > 1 ? " || " : "").Append("char(0)");
+        }
+        return sb.Append(')').ToString();
+    }
     public static string Name(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
 }
 

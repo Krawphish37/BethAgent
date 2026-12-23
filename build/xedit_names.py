@@ -481,7 +481,7 @@ def build(node, env):
     if low == "wbtexturedmodel" and len(args) >= 2 and args[1][0] == "list" and args[1][1]:
         # the function fills an array: the model's file name, its data, then the texture subrecords given
         sigs = [x[1] for x in args[1][1] if x[0] == "id"]
-        members = [Def("string", sigs[0], "Model Filename")] + ([Def("opaque", sigs[1], "Model Information")] if len(sigs) > 1 else [])
+        members = [Def("string", sigs[0], "Model Filename")] + ([Def("opaque", sigs[1], "Bound Radius" if game_name == "Oblivion" else "Model Information")] if len(sigs) > 1 else [])
         if len(args) > 2 and args[2][0] == "list":
             members += [m for m in (build(x, env) for x in args[2][1]) if m is not None]
         return Def("rstruct", None, label, None, members)

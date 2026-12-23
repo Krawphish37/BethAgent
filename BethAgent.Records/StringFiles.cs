@@ -79,6 +79,9 @@ public sealed class StringFiles : StringFilesSource
     public static StringsReadParameters ReadParameters(string pluginPath, string pluginName, string? dataFolder, Language language) => new()
     {
         TargetLanguage = language,
+        NonTranslatedEncodingOverride = TextEncodings.NonTranslated,
+        NonLocalizedEncodingOverride = TextEncodings.NonLocalized,
+        EncodingProvider = TextEncodings.StringsFiles,
         BsaFolderOverride = dataFolder,
         StringsFolderOverride = LooseFolder(pluginPath, pluginName, dataFolder),
     };

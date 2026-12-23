@@ -80,6 +80,25 @@ public sealed partial class QueryEngine
         readonly HashSet<string> _usedLabels = new(StringComparer.Ordinal);
         readonly HashSet<string> _readLabels = new(StringComparer.Ordinal);
         readonly HashSet<ViewSpec> _allViewsUsed = new();
+        /// <summary>Those of which a translated text (or the record's JSON) is asked: only they are told which texts are missing.</summary>
+        readonly HashSet<ViewSpec> _textViews = new();
+        /// <summary>The columns of each view the statements ask.</summary>
+        readonly Dictionary<ViewSpec, HashSet<string>> _columnsUsed = new();
+
+        /// <summary>Whether a row of Skipped (its OfColumns: "type|the columns read") is of columns this question asks: a record that
+        /// couldn't be read for one column was said to be missing from an answer over another (GAPS S282).</summary>
+        bool Asked(ViewSpec view, string? ofColumns, bool textOnly = false)
+        {
+            if (ofColumns == null) return true;
+            int bar = ofColumns.IndexOf('|');
+            if (bar < 0 || !_columnsUsed.TryGetValue(view, out var asked)) return true;
+            var read = ofColumns[(bar + 1)..].Split(',');
+            // (each entry of a list, read through the JSON, gives every column of it)
+            return read.Contains(ViewBuilder.EntryColumn) || read.Any(c => asked.Contains(c) && (!textOnly || view.ByName.TryGetValue(c, out var spec) && spec.Expr.Contains("beth_text(", StringComparison.Ordinal)));
+        }
+        /// <summary>A strings file was held by another program while its texts were read: the working files of this question have its
+        /// texts as empty, under a name that says nothing of it, so they aren't kept (GAPS S282).</summary>
+        bool _doubtful;
         readonly HashSet<string> _specialUsed = new(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> _noted = new(StringComparer.Ordinal);
         SqliteConnection _con = null!;
@@ -102,6 +121,9 @@ public sealed partial class QueryEngine
         readonly string _languageAsked;
 
         HeaderIndex Index => _e._index;
+
+        /// <summary>The working files of a question that met a damaged one.</summary>
+        internal List<string>? Damaged;
 
         public QueryAnswer Run()
         {
@@ -126,6 +148,11 @@ public sealed partial class QueryEngine
             catch (QueryException e) { Fail(e.Message, e.Fix); }
             catch (RecordException e) { Fail(e.Message, null); }
             catch (OperationCanceledException) { Fail("the query was cancelled", null); }
+            catch (SqliteException e) when (e.SqliteErrorCode is raw.SQLITE_CORRUPT or raw.SQLITE_NOTADB)
+            {
+                Damaged = _files.Select(f => f.Path).Where(File.Exists).ToList();
+                Fail($"a working file is damaged ({SqliteText(e.Message)})", $"stop the service, delete {Path.GetDirectoryName(Damaged.FirstOrDefault() ?? "") ?? "the scratch folder"} and ask again; what it holds is read again from the plugins");
+            }
             catch (SqliteException e) { Fail(SqliteText(e.Message), "check the SQL"); }
             finally
             {
@@ -237,10 +264,11 @@ public sealed partial class QueryEngine
                 _winners = _req.Scope == ScopeKind.Winners; _versions = _req.Scope == ScopeKind.Versions;
                 var loaded = index.Plugins.Where(p => p.Order.Enabled).OrderBy(p => p.Order.Position).ToList();
                 var enabled = loaded.ToList();
-                // A loaded plugin Mutagen refuses (C204), and any built on it, has no rows: the versions before it win
-                foreach (var p in loaded.Where(p => p.LeftOut != null).ToList())
+                // A loaded plugin Mutagen refuses (C204), and any built on it, has no rows: the versions before it win. Nor has
+                // an enabled one the game can't load, because a master of it isn't there (GAPS S278)
+                foreach (var p in loaded.Where(p => !p.InPlay).ToList())
                 {
-                    Note($"{p.Name} is left out: {p.LeftOut}. Its records have no rows here, and the version before each of its overrides wins.");
+                    Note($"{p.Name} is left out: {p.NotInPlay}. Its records have no rows here, and the version before each of its overrides wins.");
                     loaded.Remove(p);
                 }
                 if (loaded.Count == 0) throw new QueryException("the load order has no enabled plugin", "check plugins.txt, or name plugins with the plugins scope");
@@ -257,7 +285,7 @@ public sealed partial class QueryEngine
                 string date = File.Exists(txt) ? File.GetLastWriteTime(txt).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) : "no plugins.txt";
                 _answer.LoadOrder = LoadOrderText(date, enabled);
             }
-            for (int i = 0; i < _files.Count; i++) { _files[i].Alias = "p" + i; _files[i].EnsureCreated(); }
+            for (int i = 0; i < _files.Count; i++) { _files[i].Alias = "p" + i; _holds.Add(_files[i].Hold()); _bytesBefore += ScratchLimit.SizeOf(_files[i].Path); }
             _answer.Sources.AddRange(_members.Select(p => new AnswerSource(p.Name, p.Stamp.Length, p.ContentKey.ToString())));
         }
 
@@ -290,7 +318,7 @@ public sealed partial class QueryEngine
         string? CheckReadable(IndexedPlugin p, bool fail)
         {
             string? why = p.Segment == null || p.Header == null ? p.Problems.ReadError ?? "it has no header index"
-                : p.Problems.MissingMasters.Count > 0 && BethAgent.Index.PluginHeader.SeparatedMasters ? $"its master {string.Join(", ", p.Problems.MissingMasters)} isn't in Data, and without it the FormIDs in {p.Name} can't be told apart"
+                : p.Problems.MissingMasters.Count > 0 && BethAgent.Index.PluginHeader.SeparatedMasters ? $"{p.Problems.MissingText}, and without it the FormIDs in {p.Name} can't be told apart"
                 // Mutagen refuses it (C204: one FormKey held twice), or a master of it: left out, as Mutagen's load order leaves it
                 : p.LeftOut;
             if (why != null && fail) throw new QueryException($"{p.Name} can't be read: {why}", p.Problems.MissingMasters.Count > 0 ? "put the master back, then run the query again"
@@ -326,6 +354,7 @@ public sealed partial class QueryEngine
             // A private database in memory. The "file:" form switches on URI names, which the read-only attaches need.
             _con = new SqliteConnection($"Data Source=file:sfsq{Guid.NewGuid():N}?mode=memory&cache=private;Pooling=False");
             _con.Open();
+            SqliteWin32.KeepUnusedColumns(_con.Handle!);
             SqliteTuning.TempFolder(Path.Combine(_e._options.ScratchFolder, "temp"));
             ScratchFile.Exec(_con, SpillPragmas(MemoryLimit()));
             string schemaUri = "file:///" + _e._schemaDb.Replace('\\', '/').Replace("%", "%25").Replace("?", "%3f").Replace("#", "%23") + "?mode=ro";
@@ -378,10 +407,29 @@ public sealed partial class QueryEngine
         /// cache_size; the main database is in memory and holds nothing else).</summary>
         const int SortRunKB = 8192;
 
+        /// <summary>The working files this query uses, held open against another command's trim, and their size before it.</summary>
+        readonly List<IDisposable> _holds = new();
+        long _bytesBefore;
+        /// <summary>From here on an answer says how much it wrote.</summary>
+        const long SaidFrom = 2L << 30;
+
         void Close()
         {
-            if (_con == null) return;
-            try { _con.Dispose(); } catch (SqliteException) { }
+            if (_con != null) try { _con.Dispose(); } catch (SqliteException) { }
+            foreach (var h in _holds) h.Dispose();
+            if (_doubtful) foreach (var f in _files) ScratchLimit.DropFile(f.Path);
+            if (_holds.Count == 0) return;
+            _holds.Clear();
+            long wrote = _files.Sum(f => ScratchLimit.SizeOf(f.Path)) - _bytesBefore;
+            if (wrote <= 0 || _e._options.ScratchLimit == null) { if (wrote >= SaidFrom) _answer.Cost.Wrote = $"wrote {ScratchLimit.Gb(wrote)} of working files"; return; }
+            // Over the limit the files used longest ago go, this query's last; not while its answer has more pages
+            var (roots, setting) = _e._options.ScratchLimit();
+            bool more = _answer.TotalRows > _answer.Offset + _answer.Rows.Count;
+            var trimmed = ScratchLimit.Trim(roots, setting, more ? _files.Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase) : null, _e._options.ScratchLimitBytes);
+            if (wrote >= SaidFrom)
+                _answer.Cost.Wrote = $"wrote {ScratchLimit.Gb(wrote)} of working files" + (_files.Any(f => File.Exists(f.Path))
+                    ? $", kept for later questions while all of them fit {ScratchLimit.Gb(trimmed.LimitBytes)} (scratchMaxGB)"
+                    : $", over the {ScratchLimit.Gb(trimmed.LimitBytes)} all of them may take (scratchMaxGB), so they were dropped again");
         }
 
         void RefreshDone(ScratchFile f)
@@ -426,22 +474,28 @@ public sealed partial class QueryEngine
             }
             else probed = Probe(sql);
             Lap("probe");
-            foreach (var v in probed.Views.Keys) _allViewsUsed.Add(v);
+            foreach (var (v, columns) in probed.Views)
+            {
+                _allViewsUsed.Add(v);
+                if (!_columnsUsed.TryGetValue(v, out var asked)) _columnsUsed[v] = asked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                asked.UnionWith(columns);
+                if (columns.Any(c => c.Equals("Json", StringComparison.OrdinalIgnoreCase) || v.ByName.TryGetValue(c, out var spec) && spec.Expr.Contains("beth_text(", StringComparison.Ordinal))) _textViews.Add(v);
+            }
             foreach (var s in probed.Special) _specialUsed.Add(s);
             // The plugin header's typed view never has rows: the header (TES4) is no record of the plugin's groups (GAPS S91)
             if (probed.Views.Keys.Any(v => v.Types.Contains(GameInfo.HeaderType)))
                 Note($"{GameInfo.HeaderType} and its list views have no rows: a plugin's header (TES4) isn't one of its records. The view Plugins has every plugin's header (flags, size, record count, masters); record <plugin> reads one header field by field.");
             CheckEditorIdLiterals(toks, probed);
             // A typed view narrowed by FormKey reads only those records (Session.Keyed.cs)
-            FindKeyedRoots(probed, toks);
+            FindKeyedRoots(probed, WithOwnViews(toks));
             // A typed view joined to one of its list views by FormKey reads only the list's FormKeys (ListReads.cs)
-            FindJoinedRoots(probed, toks);
+            FindJoinedRoots(probed, WithOwnViews(toks));
             // A typed view whose rows all have one column equal to a literal: only those rows are inserted (Session.Filter.cs)
-            FindFilterRoots(probed, toks);
+            FindFilterRoots(probed, WithOwnViews(toks));
             // Records and Links: the types the statement narrows to are read first (Session.AutoReads.cs)
             var plan = probed;
             _autoReadNote = _autoReadRefused = null;
-            if (AutoReads(probed, toks) is { Count: > 0 } extra)
+            if (AutoReads(probed, WithOwnViews(toks)) is { Count: > 0 } extra)
             {
                 plan = new Probed { Special = probed.Special };
                 foreach (var kv in probed.Views) plan.Views[kv.Key] = kv.Value;
@@ -477,6 +531,27 @@ public sealed partial class QueryEngine
         /// Compiles the statement against empty tables that have each view's columns, and lets SQLite say which tables
         /// and columns it reads. A name SQLite doesn't know is answered with the nearest real names.
         /// </summary>
+        /// <summary>The views this query's own statements made, by name: what each says is part of a statement that reads it.</summary>
+        readonly Dictionary<string, List<Tok>> _madeViews = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>A statement with the text of each view of the query's own that it reads (GAPS S278).</summary>
+        List<Tok> WithOwnViews(List<Tok> toks)
+        {
+            if (toks.Count > 3 && toks[0].Is("CREATE"))
+            {
+                int v = toks.FindIndex(0, Math.Min(4, toks.Count), t => t.Is("VIEW"));
+                int name = v < 0 ? -1 : toks.FindIndex(v + 1, t => t.IsName && !t.Is("IF") && !t.Is("NOT") && !t.Is("EXISTS"));
+                if (name > 0 && name + 2 < toks.Count && toks[name + 1].IsPunct(".")) name += 2;
+                if (name > 0) _madeViews[toks[name].Text] = toks;
+            }
+            if (_madeViews.Count == 0) return toks;
+            var all = new List<Tok>(toks);
+            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < all.Count; i++)
+                if (all[i].IsName && _madeViews.TryGetValue(all[i].Text, out var its) && !ReferenceEquals(its, toks) && taken.Add(all[i].Text)) { all.Add(new Tok(TokKind.Punct, ";", 0, 0, 0)); all.AddRange(its); }
+            return all;
+        }
+
         Probed Probe(string sql)
         {
             var stubs = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);   // name -> ViewSpec, or the special table's name
@@ -615,7 +690,7 @@ public sealed partial class QueryEngine
                     }
                     throw new QueryException("SQLite: " + message, "check the SQL");
                 }
-                columnPlans = ColumnPlans(sql, firstToks, stubs.Values.OfType<ViewSpec>(), reads);
+                columnPlans = ColumnPlans(sql, WithOwnViews(firstToks), stubs.Values.OfType<ViewSpec>(), reads);
                 if (FormKeyLiterals(firstToks) is { Count: > 0 })
                     plan = PlanLines(sql, stubs.Values.OfType<ViewSpec>(), stubs.Values.OfType<string>().Contains("Forms", StringComparer.OrdinalIgnoreCase));
                 if (stubs.Values.OfType<string>().Contains("Forms", StringComparer.OrdinalIgnoreCase) && ColumnLiterals(firstToks, "EditorID", numbers: false) is { Count: > 0 })
@@ -711,6 +786,8 @@ public sealed partial class QueryEngine
             }
             catch (SqliteException e) when (e.SqliteErrorCode == raw.SQLITE_NOMEM)
             {
+                // Refused by the statement's own line before it was made (SqliteAllocator.cs), or Windows gave none
+                if (SqliteAllocator.Done() is > 0 and var wanted) { _stoppedBy = "allocation"; _stoppedAtMB = wanted; }
                 throw MemoryStop(outOfMemory: true);
             }
             catch (SqliteException e) when (e.SqliteErrorCode == raw.SQLITE_FULL)
@@ -745,6 +822,25 @@ public sealed partial class QueryEngine
                     if (r.Read() && r.GetInt64(0) > 0)
                         Note($"{_e.LabelOf(sig)}: {d.Skipped:N0} record(s) aren't in the table because they couldn't be read. The first: {r.GetString(1)}");
                 }
+            // The same where only some columns, or a list's, were read: the table is kept, so every answer from it says it, not
+            // only the one that read it (GAPS S278)
+            foreach (var f in _files)
+                foreach (var view in _allViewsUsed)
+                {
+                    string of = view.IsList ? "list:" + view.Name : view.Types[0];
+                    if (view.Types.Count != 1 || _done[f].ContainsKey(_e._schema.SignatureOf(view.Types[0])!) || !_projections.ContainsKey((f, of))) continue;
+                    using var cmd = _con.CreateCommand();
+                    cmd.CommandText = $"SELECT coalesce(Plugin, ''), FormKey, Reason, OfColumns FROM {f.Alias}.Skipped WHERE substr(OfColumns, 1, length($o)) = $o ORDER BY 1, 3";
+                    cmd.Parameters.AddWithValue("$o", of + "|");
+                    using var r = cmd.ExecuteReader();
+                    var lost = new HashSet<string>(StringComparer.OrdinalIgnoreCase); string? first = null;
+                    while (r.Read())
+                        if (Asked(view, r.GetString(3))) { lost.Add(r.GetString(0) + r.GetValue(1)); first ??= $"{r.GetString(0)}: {r.GetString(2)}"; }
+                    if (lost.Count > 0)
+                        Note($"{view.Name}: {lost.Count:N0} record(s) couldn't be read for columns asked here: they are missing from the rows, or empty in those columns. The first: {first}");
+                }
+            NoteNoTexts();
+            NotePartialForms();
             foreach (var p in _functions.PluginsRead)
                 if (!_answer.Sources.Any(s => s.Plugin.Equals(p, StringComparison.OrdinalIgnoreCase)) && Index.Plugin(p) is { } ip)
                     _answer.Sources.Add(new AnswerSource(ip.Name, ip.Stamp.Length, ip.ContentKey.ToString()));
@@ -756,6 +852,105 @@ public sealed partial class QueryEngine
             _answer.TypesRead.AddRange(_files.SelectMany(f => _done.TryGetValue(f, out var d) ? d.Keys : Enumerable.Empty<string>()).Where(k => k != FormsDone)
                 .Select(_e.LabelOf).Distinct().OrderBy(t => t, StringComparer.Ordinal));
         }
+
+        /// <summary>Records read with a text whose ID gave none, by plugin: how many, and one of them.</summary>
+        sealed class NoTexts
+        {
+            readonly Dictionary<(string Sig, string Plugin), (int Count, string First)> _by = new();
+            public void Add(string sig, string plugin, ReadRow row)
+            {
+                var had = _by.GetValueOrDefault((sig, plugin));
+                _by[(sig, plugin)] = (had.Count + 1, had.First ?? $"{row.EditorId ?? "[no EditorID]"} ({row.FormKey})");
+            }
+            /// <summary>For each plugin: "how many|one of them|why", as the Skipped table keeps it.</summary>
+            public IEnumerable<(string Sig, string Plugin, string Reason)> Rows(Session s)
+            {
+                foreach (var ((sig, plugin), (n, first)) in _by)
+                {
+                    string why; try { why = s._e._records.Sessions.Get(plugin).StringsLookup?.WhyNone(Enum.TryParse<Mutagen.Bethesda.Strings.Language>(s._language, true, out var asked) ? asked : null) ?? "its strings files don't hold the ID"; } catch (RecordException e) { why = e.Message; }
+                    yield return (sig, plugin, $"{n}|{first}|{why}");
+                }
+            }
+        }
+
+        readonly NoTexts _noTexts = new();
+
+        /// <summary>A text that a localized plugin names by an ID reads as empty when its strings file is missing, broken or
+        /// without the ID: said for each plugin, with how many records and why, by every answer that reads the table
+        /// (GAPS S279).</summary>
+        void NoteNoTexts()
+        {
+            // By type: the same records may stand in several tables of it, those of two types are added up
+            var byType = new Dictionary<(string Plugin, string Sig), (int Count, string First, string Why)>();
+            void Take(string plugin, string sig, string reason)
+            {
+                var part = reason.Split('|', 3);
+                if (part.Length < 3 || !int.TryParse(part[0], out int n)) return;
+                if (n > byType.GetValueOrDefault((plugin, sig)).Count) byType[(plugin, sig)] = (n, part[1], part[2]);
+            }
+            foreach (var (sig, plugin, reason) in _noTexts.Rows(this)) if (_textViews.Any(v => v.Types.Any(t => _e._schema.SignatureOf(t) == sig))) Take(plugin, sig, reason);
+            foreach (var f in _files)
+                foreach (var view in _textViews)
+                    foreach (string type in view.Types)
+                    {
+                        if (_e._schema.SignatureOf(type) is not { } sig) continue;
+                        using var cmd = _con.CreateCommand();
+                        cmd.CommandText = $"SELECT Plugin, Reason, OfColumns FROM {f.Alias}.Skipped WHERE (Sig = $s OR Sig = $a) AND (OfColumns IS NULL OR substr(OfColumns, 1, length($o)) = $o)";
+                        cmd.Parameters.AddWithValue("$s", $"text:{sig}:{_language}"); cmd.Parameters.AddWithValue("$a", $"text:{sig}:*");   // (a record read whole counts a text no language has)
+                        cmd.Parameters.AddWithValue("$o", "text:" + (view.IsList ? "list:" + view.Name : type) + "|");
+                        using var r = cmd.ExecuteReader();
+                        while (r.Read()) if (Asked(view, r.IsDBNull(2) ? null : r.GetString(2), textOnly: true)) Take(r.GetString(0), sig, r.GetString(1));
+                    }
+            var found = byType.GroupBy(x => x.Key.Plugin, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => (Count: g.Sum(x => x.Value.Count), g.First().Value.First, g.First().Value.Why), StringComparer.OrdinalIgnoreCase);
+            foreach (string not in _functions.NotLaid) Note($"name() of {not}.");
+            foreach (var (plugin, n) in _functions.NoNames) if (!found.ContainsKey(plugin)) found[plugin] = n;   // (name() of a record)
+            foreach (var why in found.GroupBy(x => x.Value.Why))
+            {
+                var all = why.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase).ToList();
+                foreach (var (plugin, (n, first, _)) in all.Take(5))
+                    Note($"{plugin}: {n:N0} of the records read {(n == 1 ? "names" : "name")} a text by an ID that gives no text, so it reads as empty (one: {first}): {why.Key}.");
+                if (all.Count > 5) Note($"The same in {all.Count - 5:N0} more plugins: {string.Join(", ", all.Skip(5).Take(8).Select(x => x.Key))}{(all.Count > 13 ? ", …" : "")}.");
+            }
+        }
+
+        /// <summary>Over the load order, a winning partial form (header flag 0x4000) is shown as the game has it, laid over the version
+        /// under it (GAPS S286): said, with one of them; and which are shown as written, and why.</summary>
+        void NotePartialForms()
+        {
+            if (!_winners || _answer.Error != null) return;
+            // Only where a field of the record is asked: what the header index has (its ID, EditorID, plugin) is every version's own
+            var asked = _columnsUsed.Where(u => u.Key.IsList || u.Value.Any(c => c.Equals("Json", StringComparison.OrdinalIgnoreCase) || u.Key.ByName.ContainsKey(c)))
+                .SelectMany(u => u.Key.Types).Select(t => _e._schema.SignatureOf(t)).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            // (Records, Links and Conditions hold the types read)
+            if (_specialUsed.Any(s => s is "Records" or "Links" or "Conditions")) asked.UnionWith(_files.SelectMany(f => _done[f].Keys));
+            // (and those of the records read alone: Links that point at one record, by a byte search)
+            foreach (var k in _keyed.Values) if (k.ForLinks) foreach (var r in k.Have) { var seg = Index.Plugins[r.Plugin].Segment!; asked.Add(seg.SignatureOf(seg[r.Entry])); }
+            foreach (string sig in asked.Where(_e._records.CanBePartial).OrderBy(s => s, StringComparer.Ordinal))
+            {
+                var chains = PartialForms.Winners(Index, _e._schema, sig, Index.Plugins).Select(r => _e._records.PartialWinner(r)!).Select(c => c.Why == null && _notLaid.TryGetValue(c.Top, out var why) ? c with { Why = why } : c).ToList();
+                string Of(PartialChain c) { var d = Index.Describe(c.Top); return $"{d.EditorId ?? "[no EditorID]"} ({d.FormKey}): {PartialForms.Say(Index, c)}"; }
+                // (of a type read by its records' keys alone: the ones asked for)
+                if (!_files.Any(f => _done[f].ContainsKey(sig) || _projections.Keys.Any(k => k.Item1 == f && (_e.Views.Find(k.Item2.StartsWith("list:", StringComparison.Ordinal) ? k.Item2[5..] : k.Item2)?.Types.Any(t => _e._schema.SignatureOf(t) == sig) ?? false))) && _keyedProj.Count == 0 && _keyed.Count > 0)
+                    chains.RemoveAll(c => !_keyed.Values.Any(k => k.Have.Contains(c.Top)));
+                var laid = chains.Where(c => c.Why == null).ToList(); var not = chains.Where(c => c.Why != null).ToList();
+                if (laid.Count > 0)
+                    Note($"{laid.Count:N0} of the winning {_e.LabelOf(sig)} records {(laid.Count == 1 ? "is a partial form" : "are partial forms")}, which {(laid.Count == 1 ? "holds" : "hold")} only what {(laid.Count == 1 ? "its plugin changes" : "their plugins change")}: "
+                        + $"shown as the game has {(laid.Count == 1 ? "it" : "them")}, laid over the version before {(laid.Count == 1 ? "it" : "each")} in the load order ({(laid.Count <= 3 ? string.Join("; ", laid.Select(Of)) : "one: " + Of(laid[0]))}). A plugin named, or scope versions, shows one as written.");
+                if (not.Count > 0)
+                    Note($"{not.Count:N0} of the winning {_e.LabelOf(sig)} records {(not.Count == 1 ? "is a partial form that is" : "are partial forms that are")} shown as written, so what {(not.Count == 1 ? "it leaves" : "they leave")} out reads as nothing or as a default: {string.Join("; ", not.Take(5).Select(Of))}{(not.Count > 5 ? "; …" : "")}.");
+            }
+        }
+
+        /// <summary>Winning partial forms Mutagen couldn't lay over the version under them: their rows are as written. The tables aren't
+        /// kept, so a later question says it too.</summary>
+        void NoteNotMerged(ReadPlan plan)
+        {
+            if (plan.NotMerged.IsEmpty) return;
+            _doubtful = true;
+            foreach (var (top, why) in plan.NotMerged) _notLaid[top] = why;   // (NotePartialForms says it)
+        }
+
+        readonly Dictionary<RecordRef, string> _notLaid = new();
 
         readonly HashSet<string> _usedSigs = new(StringComparer.Ordinal);
     }

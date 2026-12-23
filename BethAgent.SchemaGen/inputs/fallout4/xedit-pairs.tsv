@@ -699,7 +699,8 @@ BNDS	OBND	\OBND - Object Bounds\Max\Z	ObjectBounds.Second.Z	same place	0	0	0
 BNDS	TNAM	\TNAM - Texture	Texture	same subrecord	0	0	0	
 BNDS		\Record Header\Version Control Info 2	Version2	record header	0	0	0	
 BNDS		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
-BNDS	DNAM	\DNAM - Data\Wind Settings - Flexibility	WindSensibility	same place	0	0	0	
+BNDS	DNAM	\DNAM - Data\Wind Settings - Flexibility	WindFlexibility	same place	0	0	0	
+BNDS	DNAM	\DNAM - Data\Wind Settings - Sensibility	WindSensibility	same place	0	0	0	
 BOOK	DESC	\DESC - Description	BookText	same subrecord	0	0	0	
 BOOK	CNAM	\CNAM - Description	Description	same subrecord	0	0	0	
 BOOK	DEST	\Destructible\DEST - Header	Destructible.Data	same subrecord	0	0	0	
@@ -4190,7 +4191,6 @@ RACE	DFTF	\DFTF - Female Default Face Texture	HeadData.Female.DefaultFaceTexture
 RACE	FTSF	\Female Face Details\FTSF - Texture Set	HeadData.Female.FaceDetails[*]	same subrecord	0	0	0	
 RACE	FMRI	\Female Face Morphs\Face Morph\FMRI - Index	HeadData.Female.FaceMorphs[*].Index	same subrecord	0	0	0	
 RACE	FMRN	\Female Face Morphs\Face Morph\FMRN - Name	HeadData.Female.FaceMorphs[*].Name	same subrecord	0	0	0	
-RACE	INDX	\Body Data\Female Body Data\Parts\Part\INDX - Unused	HeadData.Female.HeadParts[*].Number	same subrecord	0	0	0	
 RACE	MPPI	\Female Morph Groups\Morph Group\Morph Presets\Morph Preset\MPPI - Index	HeadData.Female.MorphGroups[*].MorphPresets[*].Index	same subrecord	0	0	0	
 RACE	MPPN	\Female Morph Groups\Morph Group\Morph Presets\Morph Preset\MPPN - Name	HeadData.Female.MorphGroups[*].MorphPresets[*].Name	same subrecord	0	0	0	
 RACE	MPPT	\Female Morph Groups\Morph Group\Morph Presets\Morph Preset\MPPT - Texture	HeadData.Female.MorphGroups[*].MorphPresets[*].Texture	same subrecord	0	0	0	
@@ -4209,7 +4209,6 @@ RACE	DFTM	\DFTM - Male Default Face Texture	HeadData.Male.DefaultFaceTexture	sam
 RACE	FTSM	\Male Face Details\FTSM - Texture Set	HeadData.Male.FaceDetails[*]	same subrecord	0	0	0	
 RACE	FMRI	\Male Face Morphs\Face Morph\FMRI - Index	HeadData.Male.FaceMorphs[*].Index	same subrecord	0	0	0	
 RACE	FMRN	\Male Face Morphs\Face Morph\FMRN - Name	HeadData.Male.FaceMorphs[*].Name	same subrecord	0	0	0	
-RACE	INDX	\Body Data\Male Body Data\Parts\Part\INDX - Unused	HeadData.Male.HeadParts[*].Number	same subrecord	0	0	0	
 RACE	WMAP	\WMAP - Male Wrinkle Map Path	HeadData.Male.MaleWrinkleMapPath	same subrecord	0	0	0	
 RACE	MPPI	\Male Morph Groups\Morph Group\Morph Presets\Morph Preset\MPPI - Index	HeadData.Male.MorphGroups[*].MorphPresets[*].Index	same subrecord	0	0	0	
 RACE	MPPN	\Male Morph Groups\Morph Group\Morph Presets\Morph Preset\MPPN - Name	HeadData.Male.MorphGroups[*].MorphPresets[*].Name	same subrecord	0	0	0	
@@ -4244,12 +4243,8 @@ RACE	PRPS	\PRPS - Properties	Properties	same subrecord	0	0	0
 RACE	PRPS	\PRPS - Properties\Property	Properties[*]	same subrecord	0	0	0	
 RACE	PRPS	\PRPS - Properties\Property\Actor Value	Properties[*].ActorValue	same place	0	0	0	
 RACE	PRPS	\PRPS - Properties\Property\Value	Properties[*].Value	same place	0	0	0	
-RACE	MODC	\Female Behavior Graph\Model\MODC - Color Remapping Index	SkeletalModel.Female.ColorRemappingIndex	same subrecord	0	0	0	
 RACE	ANAM	\ANAM - Female Skeletal Model	SkeletalModel.Female.File	same subrecord	0	0	0	
-RACE	MODS	\Female Behavior Graph\Model\MODS - Material Swap	SkeletalModel.Female.MaterialSwap	same subrecord	0	0	0	
-RACE	MODC	\Male Behavior Graph\Model\MODC - Color Remapping Index	SkeletalModel.Male.ColorRemappingIndex	same subrecord	0	0	0	
 RACE	ANAM	\ANAM - Male Skeletal Model	SkeletalModel.Male.File	same subrecord	0	0	0	
-RACE	MODS	\Male Behavior Graph\Model\MODS - Material Swap	SkeletalModel.Male.MaterialSwap	same subrecord	0	0	0	
 RACE	WNAM	\WNAM - Skin	Skin	same subrecord	0	0	0	
 RACE	LNAM	\LNAM - Sound - Close Corpse	SoundCloseCorpse	same subrecord	0	0	0	
 RACE	ONAM	\ONAM - Sound - Open Corpse	SoundOpenCorpse	same subrecord	0	0	0	
@@ -4360,10 +4355,10 @@ REFR	DATA	\DATA - Position/Rotation\Position	Position	same place	0	0	0
 REFR	DATA	\DATA - Position/Rotation\Position\X	Position.X	same place	0	0	0	
 REFR	DATA	\DATA - Position/Rotation\Position\Y	Position.Y	same place	0	0	0	
 REFR	DATA	\DATA - Position/Rotation\Position\Z	Position.Z	same place	0	0	0	
-REFR	XWPN	\Power Grid\Connections\XWPN - Connection	PowerGridConnections[*]	same subrecord	0	0	0	
-REFR	XWPN	\Power Grid\Connections\XWPN - Connection\Line	PowerGridConnections[*].Line	same place	0	0	0	
-REFR	XWPN	\Power Grid\Connections\XWPN - Connection\Node 1	PowerGridConnections[*].NodeOne	same place	0	0	0	
-REFR	XWPN	\Power Grid\Connections\XWPN - Connection\Node 2	PowerGridConnections[*].NodeTwo	same place	0	0	0	
+REFR	XWPN	\Power Grid\Connections\XWPN - Connection	PowerGrids[*].Connections[*]	same subrecord	0	0	0	
+REFR	XWPN	\Power Grid\Connections\XWPN - Connection\Line	PowerGrids[*].Connections[*].Line	same place	0	0	0	
+REFR	XWPN	\Power Grid\Connections\XWPN - Connection\Node 1	PowerGrids[*].Connections[*].NodeOne	same place	0	0	0	
+REFR	XWPN	\Power Grid\Connections\XWPN - Connection\Node 2	PowerGrids[*].Connections[*].NodeTwo	same place	0	0	0	
 REFR	XPRM	\XPRM - Primitive	Primitive	same subrecord	0	0	0	
 REFR	XPRM	\XPRM - Primitive\Bounds	Primitive.Bounds	same place	0	0	0	
 REFR	XPRM	\XPRM - Primitive\Bounds\X	Primitive.Bounds.X	same place	0	0	0	
@@ -5583,7 +5578,7 @@ WTHR	DATA	\DATA - Data\Precipitation - End Fade Out	PrecipitationEndFadeOut	same
 WTHR	TNAM	\Sky Statics\TNAM - Static	SkyStatics[*]	same subrecord	0	0	0	
 WTHR	SNAM	\Sounds\SNAM - Sound	Sounds[*]	same subrecord	0	0	0	
 WTHR	SNAM	\Sounds\SNAM - Sound\Sound	Sounds[*].Sound	same place	0	0	0	
-WTHR	SNAM	\Sounds\SNAM - Sound\Type	Sounds[*].Type	same place	0	0	0	Precipitation=Default (1); Wind=Precipitation (1)
+WTHR	SNAM	\Sounds\SNAM - Sound\Type	Sounds[*].Type	same place	0	0	0	Precipitation=Precipitation (1); Wind=Wind (1)
 WTHR	DATA	\DATA - Data\Sun Damage	SunDamage	same place	0	0	0	
 WTHR	DATA	\DATA - Data\Sun Glare	SunGlare	same place	0	0	0	
 WTHR	GNAM	\GNAM - Sun Glare Lens Flare	SunGlareLensFlare	same subrecord	0	0	0	

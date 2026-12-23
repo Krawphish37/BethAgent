@@ -286,9 +286,9 @@ static class RealTests
         Check(effective.Merged == merged.Merged, $"Effective gives \"{effective.Merged}\"");
 
         // plugin_vs_masters: the partial form as the base, and as the override
-        var lodge = c.PluginVsMasters("00vv-unfamiliarfaces.esm", "06BB29:Starfield.esm").Overrides.Single();
-        Check(lodge.Class == OverrideClass.Changed && lodge.Base == "SFBGS00D.esm" && lodge.Merged == merged.Merged, $"00vv-unfamiliarfaces.esm's 06BB29: {lodge.Class} against {lodge.Base}, merged \"{lodge.Merged}\"");
-        Check(string.Join(",", lodge.Diff!.TopFields) == "Name,Ownership", $"00vv-unfamiliarfaces.esm's 06BB29 changes {string.Join(", ", lodge.Diff.TopFields)}; Name and Ownership were expected (the literal comparison gave 15 fields)");
+        var lodge = s.Index.Plugin("00vv-unfamiliarfaces.esm") == null ? null : c.PluginVsMasters("00vv-unfamiliarfaces.esm", "06BB29:Starfield.esm").Overrides.Single();   // (a mod: not in every Data)
+        Check(lodge == null || lodge.Class == OverrideClass.Changed && lodge.Base == "SFBGS00D.esm" && lodge.Merged == merged.Merged, $"00vv-unfamiliarfaces.esm's 06BB29: {lodge?.Class} against {lodge?.Base}, merged \"{lodge?.Merged}\"");
+        Check(lodge == null || string.Join(",", lodge.Diff!.TopFields) == "Name,Ownership", $"00vv-unfamiliarfaces.esm's 06BB29 changes {string.Join(", ", lodge?.Diff!.TopFields ?? new())}; Name and Ownership were expected (the literal comparison gave 15 fields)");
         var own = c.PluginVsMasters("SFBGS00D.esm", "06BB29:Starfield.esm");
         var ownRow = own.Overrides.Single();
         Check(ownRow.Class == OverrideClass.Itm && ownRow.Merged == merged.Merged, $"SFBGS00D.esm's own partial form: {ownRow.Class}, merged \"{ownRow.Merged}\"; an ITM was expected");
@@ -305,7 +305,7 @@ static class RealTests
         var versions = c.Versions("06BB29:Starfield.esm");
         var v = versions.Loaded.First(r => r.Plugin == "SFBGS00D.esm");
         Check(v.Merged != null && v.Diff != null && v.Diff.Same, $"versions: SFBGS00D.esm's row: merged \"{v.Merged}\", same {v.Diff?.Same}");
-        return $"06BB29:Starfield.esm: the literal partial form differs in {literal.TopFields.Count} fields, merged in none; 00vv-unfamiliarfaces.esm changes {string.Join(", ", lodge.Diff.TopFields)} against the merged cell; SFBGS00D.esm's own partial form is an ITM; settleredmile keeps its Biome; versions merges too";
+        return $"06BB29:Starfield.esm: the literal partial form differs in {literal.TopFields.Count} fields, merged in none; {(lodge == null ? "00vv-unfamiliarfaces.esm isn't in Data, its part left out" : $"00vv-unfamiliarfaces.esm changes {string.Join(", ", lodge.Diff!.TopFields)} against the merged cell")}; SFBGS00D.esm's own partial form is an ITM; settleredmile keeps its Biome; versions merges too";
     }
 
     /// <summary>

@@ -183,12 +183,12 @@ public sealed class FormIdsReport(ReportSession session)
     public FormIdsAnswer Census(SubrecordsOptions o) => session.Run(scope =>
     {
         session.Index.Refresh();
-        var set = PluginSet.Parse(session.Index, o.In, "@official");
+        var set = PluginSet.Parse(session, o.In, "@all");
         string? onlyType = SubrecordsReport.TypeSig(session, o.Type);
         var model = session.Schema.Model;
         var names = model.RecordTypes.GroupBy(r => r.Sig!).ToDictionary(g => g.Key, g => g.First().Name, StringComparer.Ordinal);
         var answer = new FormIdsAnswer { Set = set, Type = onlyType };
-        var index = session.Index;
+        var index = set.Index;
         var sets = new List<ReadSet>();
         var plugins = new List<(PluginForms Forms, FormIdResolver Ids, bool Localized, Func<uint, string?> SigOf)>();
         foreach (var p in set.Plugins)
@@ -237,7 +237,7 @@ public sealed class FormIdsReport(ReportSession session)
             if (rec.Problem != PipelineProblem.None) { output.Add(new Item(rec.Set, rec.EntryIndex, rsig, StoredKind.Null, "", null, 0, 0, Unreadable: true)); return; }
             if (PlanOf(rsig) is not { } plan) return;
             var set0 = rec.Set; int entry = rec.EntryIndex;
-            var (problem, lostPaths) = plan.Links(rec.Head, rec.Data, localized, sigOf, walkers.Value!, (place, raw, sub, offset) =>
+            var (problem, lostPaths) = plan.Links(rec.Head, rec.Data, localized, sigOf, FormIdForms.InList(ids), walkers.Value!, (place, raw, sub, offset) =>
             {
                 var k = StoredKinds.Kind(raw, ids, forms.Size);
                 c.Links[(int)k]++;
@@ -305,6 +305,7 @@ public sealed class FormIdsReport(ReportSession session)
         }
         if (answer.Unreadable > 0) answer.Notes.Add($"{ReportAnswer.Plural(answer.Unreadable, "record")} couldn't be read from the file (cut short, or compressed data that doesn't inflate): their headers are counted, their links aren't.");
         if (set.WinnersOnly) answer.Notes.Add("@winners: each record counts once, in the version the game uses.");
+        set.SayLeftOut(answer.Notes, onlyType);
         return answer;
 
         static void Prefix(Acc acc, int set, StoredKind k, uint raw)

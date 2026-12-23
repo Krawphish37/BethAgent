@@ -165,7 +165,7 @@ static class HeavyPart
     /// and every verify part writes back to its own bytes. Small pages and batches, so that many pages, batches, parts
     /// cut inside an item and verify calls are made.
     /// </summary>
-    static string Views(Ctx ctx, RecordRef r, string list, long fieldLimit = 512)
+    internal static string Views(Ctx ctx, RecordRef r, string list, long fieldLimit = 512)
     {
         var e = ctx.Engine;
         var info = ctx.DataIndex.Describe(r);
@@ -359,7 +359,7 @@ static class HeavyPart
     static string PersLayout(Ctx ctx)
     {
         var e = ctx.Engine;
-        var row = e.Schema.Model.Objects["PersistentIdsForm"].Fields.Single(f => f.Path == "Items");
+        var row = e.Schema.Model.Objects["PERS"].Fields.Single(f => f.Path == "Items");
         Check(row.CustomSubrecords == "XXXX,DAT2" && row.FilledBy == "ItemsParse", $"the schema gives PERS.Items the subrecords {row.CustomSubrecords}, filled by {row.FilledBy}");
         if (ctx.DataIndex.Plugin("BlueprintShips-Starfield.esm") == null) return "(BlueprintShips-Starfield.esm isn't in Data: the PERS layout is skipped.)";
         e.Sessions.Use("BlueprintShips-Starfield.esm");
@@ -391,16 +391,16 @@ static class HeavyPart
         int k = items!.Items - 1;
         var part = e.ReadPart(layout, new Dictionary<string, IReadOnlyCollection<int>?> { ["Items"] = new[] { k } });
         var card = e.PartCard(part);
-        var v = FieldLookup.Fields(e.Schema, card, new[] { $"Items[{k}].Items[3].Record", $"Items[{k}].Items[3].PersistentId" });
+        var v = FieldLookup.Fields(e.Schema, card, new[] { $"Items[{k}].Items[3].Record", $"Items[{k}].Items[3].Unknown1" });
         bool allow = e.AllowHeavy;
         e.AllowHeavy = true;
         try
         {
-            var pers = (IPersistentIdsFormGetter)e.Load(r).Record;
+            var pers = (IPERSGetter)e.Load(r).Record;
             Check(pers.Items!.Count == items.Items, $"Mutagen has {pers.Items.Count} items, the layout {items.Items}");
             var item = pers.Items[k].Items[3];
             Check(v[0].Json?.GetValue<string>() == item.Record.FormKey.ToString(), $"Items[{k}].Items[3].Record = {v[0].Json}, Mutagen {item.Record.FormKey}");
-            Check(v[1].Json?.ToJsonString() == item.PersistentId.ToString(CultureInfo.InvariantCulture), $"Items[{k}].Items[3].PersistentId = {v[1].Json}, Mutagen {item.PersistentId}");
+            Check(v[1].Json?.ToJsonString() == item.Unknown1.ToString(CultureInfo.InvariantCulture), $"Items[{k}].Items[3].Unknown1 = {v[1].Json}, Mutagen {item.Unknown1}");
         }
         finally { e.AllowHeavy = allow; }
         return $"The PERS of BlueprintShips-Starfield.esm: Items[{k}].Items[3] of {N(items.Items)} DAT2 items read in part, equal to Mutagen's.";
@@ -420,7 +420,7 @@ static class HeavyPart
         int k = maps!.Items - 7;
         var part = e.ReadPart(layout, new Dictionary<string, IReadOnlyCollection<int>?> { ["MapInfos"] = new[] { k } });
         var card = e.PartCard(part);
-        var v = FieldLookup.Fields(e.Schema, card, new[] { $"MapInfos[{k}].NavigationMesh", $"MapInfos[{k}].ApproxLocation" });
+        var v = FieldLookup.Fields(e.Schema, card, new[] { $"MapInfos[{k}].NavigationMesh", $"MapInfos[{k}].PathingCell.Unknown1" });
         var ev = e.PartEvidence(part, card, $"MapInfos[{k}].NavigationMesh");
         double partSeconds = sw.Elapsed.TotalSeconds;
         proc.Refresh();
@@ -435,8 +435,7 @@ static class HeavyPart
             Check(navi.MapInfos.Count == maps.Items, $"Mutagen has {navi.MapInfos.Count} map infos, the layout {maps.Items}");
             var item = navi.MapInfos[k];
             Check(v[0].Json?.GetValue<string>() == item.NavigationMesh.FormKey.ToString(), $"MapInfos[{k}].NavigationMesh = {v[0].Json}, Mutagen {item.NavigationMesh.FormKey}");
-            var xyz = (v[1].Json?.GetValue<string>() ?? "").Split(',').Select(t => float.Parse(t, CultureInfo.InvariantCulture)).ToArray();
-            Check(xyz.Length == 3 && xyz[0] == item.ApproxLocation.X && xyz[1] == item.ApproxLocation.Y && xyz[2] == item.ApproxLocation.Z, $"MapInfos[{k}].ApproxLocation = {v[1].Json}, Mutagen {item.ApproxLocation}");
+            Check(v[1].Json?.ToJsonString() == item.PathingCell.Unknown1.ToString(CultureInfo.InvariantCulture), $"MapInfos[{k}].PathingCell.Unknown1 = {v[1].Json}, Mutagen {item.PathingCell.Unknown1}");
             Check(ev.Slices.Count == 1 && ev.Slices[0].Occurrence == k && ev.Occurrences == maps.Items && ev.Slices[0].Reads?.EndsWith("(" + item.NavigationMesh.FormKey + ")", StringComparison.Ordinal) == true,
                 $"evidence: occurrence {ev.Slices.FirstOrDefault()?.Occurrence} of {ev.Occurrences}, reads {ev.Slices.FirstOrDefault()?.Reads}");
         }

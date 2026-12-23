@@ -59,7 +59,7 @@ public sealed partial class QueryEngine
         {
             if (_pluginRowsMade) return;
             _pluginRowsMade = true;
-            ScratchFile.Exec(_con, "CREATE TEMP TABLE beth_plugins (Plugin TEXT, LoadOrder INTEGER, Slot TEXT, Size TEXT, Flags INTEGER, FlagNames TEXT, FormVersion INTEGER, "
+            ScratchFile.Exec(_con, "CREATE TEMP TABLE beth_plugins (Plugin TEXT COLLATE NOCASE, LoadOrder INTEGER, Slot TEXT, Size TEXT, Flags INTEGER, FlagNames TEXT, FormVersion INTEGER, "
                 + "Version REAL, NumRecords INTEGER, NextFormID INTEGER, MasterCount INTEGER, Masters TEXT, Author TEXT, Description TEXT, OverriddenCount INTEGER, "
                 + "InteriorCellCount INTEGER, Subrecords TEXT, HeaderSize INTEGER, FileSize INTEGER, Records INTEGER, Groups INTEGER)");
             using var ins = new BulkInsert(_con, $"INSERT INTO temp.beth_plugins VALUES ({string.Join(", ", PluginColumns.Select((_, i) => "?" + (i + 1)))})");
@@ -81,7 +81,9 @@ public sealed partial class QueryEngine
                     ins.Int(9, h.NumRecords);
                     ins.Int(10, h.NextObjectId);
                     ins.Int(11, h.Masters.Count);
-                    ins.Text(12, JsonSerializer.Serialize(h.Masters, MastersJson));
+                    // Each as the file in Data is named, not as this header spells it: "m.value NOT IN (SELECT Plugin FROM
+                    // Plugins)" compares letter by letter, and called starfield.esm missing (GAPS S278)
+                    ins.Text(12, JsonSerializer.Serialize(h.Masters.Select(m => Index.Plugin(m)?.Name ?? m), MastersJson));
                     ins.Text(13, h.Author);
                     ins.Text(14, h.Description);
                     ins.Int(15, h.OverriddenForms);

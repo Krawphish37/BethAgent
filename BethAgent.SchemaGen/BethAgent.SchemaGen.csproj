@@ -54,7 +54,7 @@
 
   <!-- schema.db is a product of the build: made right after compiling, beside the program. -->
   <ItemGroup>
-    <SchemaInput Include="$(SchemaPackageDir)\loqui\**\*.xml;$(SchemaCorePackageDir)\loqui\**\*.xml;$(SchemaPackageDir)\$(GamePackageLower).nuspec;$(SchemaPairs);$(SchemaRecordNames);$(SchemaEvidence);$(SchemaAnnotations);$(SchemaCkNames)" />
+    <SchemaInput Include="$(SchemaPackageDir)\loqui\**\*.xml;$(SchemaCorePackageDir)\loqui\**\*.xml;$(SchemaPackageDir)\$(GamePackageLower).nuspec;$(SchemaPairs);$([System.IO.Path]::GetDirectoryName($(SchemaPairs)))\pair-renames*.tsv;$(SchemaRecordNames);$(SchemaEvidence);$(SchemaAnnotations);$(SchemaCkNames)" />
   </ItemGroup>
   <Target Name="GenerateSchema" AfterTargets="Build" Inputs="@(SchemaInput);$(TargetPath)" Outputs="$(OutDir)schema.db">
     <Exec Command="dotnet &quot;$(TargetPath)&quot; build --package &quot;$(SchemaPackageDir)&quot; --pairs &quot;$(SchemaPairs)&quot; --record-names &quot;$(SchemaRecordNames)&quot; --evidence &quot;$(SchemaEvidence)&quot; --annotations &quot;$(SchemaAnnotations)&quot; --ck-names &quot;$(SchemaCkNames)&quot; $(SchemaLayoutsArg)--report &quot;$(SchemaReport)&quot; --out &quot;$(OutDir)schema.db&quot;" />

@@ -300,7 +300,7 @@ static class MemoryTests
         using (var e = Engine(c, "sql-memory-stop", 300))
         {
             var a = Run(e, "SELECT length(group_concat(b)) FROM (WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n LIMIT 900000) SELECT hex(randomblob(500)) AS b FROM n)");
-            Check(a.Error != null && a.Error.StartsWith("the query was stopped: it took this command to ", StringComparison.Ordinal) && a.Error.Contains("GB of memory, and one command may use", StringComparison.Ordinal)
+            Check(a.Error != null && a.Error.StartsWith("the query was stopped: ", StringComparison.Ordinal) && a.Error.Contains("this command to ", StringComparison.Ordinal) && a.Error.Contains("GB of memory, and one command may use", StringComparison.Ordinal)
                 && a.Fix != null && a.Fix.StartsWith("narrow it:", StringComparison.Ordinal) && a.Fix.EndsWith("or raise workerMaxMB in bethagent.json if this PC has the memory to spare", StringComparison.Ordinal),
                 $"a 900 MB string under 300 MB: {a.Error} Fix: {a.Fix}");
             said.Add($"a 900 MB string stopped: \"{a.Error}\"");
@@ -319,6 +319,34 @@ static class MemoryTests
             Check(before > _limitMB, $"the garbage is in the private bytes: {before} MB against a limit of {_limitMB} MB");
             Must(Run(e, "SELECT count(*) FROM Cell"), "with .NET's garbage past the limit");
             said.Add($"a statement after 400 MB of .NET garbage ({before:N0} MB private, the limit {_limitMB:N0} MB) runs");
+        }
+
+        // 3b. Allocations that leap (GAPS S111): four strings of 450 MB at once under an 8 GB PC's 1.5 GB, and one of
+        // 900 MB, each doubling as it grows. SQLite's allocator refuses the one that would pass the line before it is
+        // made, so the process never holds more than the command may use, not even for a moment
+        Check(SqliteAllocator.InUse, "SQLite didn't take the checked allocator");
+        using (var e = Engine(c, "sql-memory-leap", 1536))
+        {
+            foreach (var (what, sql) in new[]
+            {
+                ("four 450 MB strings", "SELECT length(group_concat(b)), length(group_concat(b, '-')), length(group_concat(b, '+')), length(group_concat(b, '/')) FROM (WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n LIMIT 45000) SELECT hex(randomblob(5000)) AS b FROM n)"),
+                ("a 900 MB string", "SELECT length(group_concat(b)) FROM (WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n LIMIT 90000) SELECT hex(randomblob(5000)) AS b FROM n)"),
+            })
+            {
+                Allow(1536);
+                long peak = 0;
+                using var done = new CancellationTokenSource();
+                var look = new Thread(() => { while (!done.IsCancellationRequested) { peak = Math.Max(peak, MemoryNow.PrivateMB()); Thread.Sleep(0); } }) { IsBackground = true };
+                look.Start();
+                var a = Run(e, sql);
+                done.Cancel(); look.Join();
+                Check(a.Error != null && a.Error.Contains("one command may use", StringComparison.Ordinal) && a.Fix != null, $"{what} under 1.5 GB: {a.Error ?? "not stopped"}");
+                Check(peak <= _limitMB, $"{what} under 1.5 GB: the process reached {peak:N0} MB, past the command's {_limitMB:N0} MB");
+                said.Add($"{what} under 1.5 GB stopped with at most {peak:N0} of {_limitMB:N0} MB held: \"{a.Error}\"");
+            }
+            // One that fits is given
+            Allow(1536);
+            Must(Run(e, "SELECT length(group_concat(b)) FROM (WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n LIMIT 30000) SELECT hex(randomblob(5000)) AS b FROM n)"), "a 300 MB string under 1.5 GB");
         }
 
         // 4. Temporary files that would leave less free than the engine keeps: stopped once they passed 1 GB

@@ -1,7 +1,8 @@
 // The kind of an abstract object that a selector value picks, as Mutagen's XML says it (selectedBy on the object or
 // field, selectorValue on each kind, "*" for the kind that takes any other value). A component's kind is picked by its
 // BFCB text: since fixes.20 Mutagen's reader takes a BFCB only when it is exactly a ComponentType member's name and its
-// zero, and reads anything else as UnknownComponent (C63, C57 W4), so the pick is this plain lookup (WORKAROUNDS W4).
+// zero, so the pick is this plain lookup (WORKAROUNDS W4). Any other text names no kind: since 0.55.0-rebuild.1 Mutagen
+// can't read such a record (before, it made an UnknownComponent, the "*" kind).
 using System.Runtime.CompilerServices;
 
 namespace BethAgent.SchemaGen;
@@ -38,7 +39,7 @@ public static class Selectors
     }
 
     /// <summary>The kind of component a BFCB's content picks: its text when the content is exactly the text and one zero
-    /// byte at its end (C63), looked up as a selector value; any other content picks the "*" kind (UnknownComponent).</summary>
+    /// byte at its end (C63), looked up as a selector value; any other content picks the "*" kind, where the schema has one, else none.</summary>
     public static string? ComponentKind(SchemaModel model, ReadOnlySpan<byte> bfcb)
     {
         int zero = bfcb.IndexOf((byte)0);

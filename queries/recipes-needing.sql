@@ -16,7 +16,7 @@
 -- example: item=ResInorgCommonIron
 CREATE TEMP TABLE costs AS
 SELECT k.FormKey, k.Plugin, k.Component, edid(k.Component) AS Needs, k.RequiredCount
-FROM ConstructibleObject_ConstructableComponents k
+FROM ConstructibleObject_ConstructibleComponents k
 WHERE edid(k.Component) LIKE :item ESCAPE '\';
 CREATE INDEX costs_key ON costs(FormKey, Plugin);
 SELECT k.Needs, k.Component AS NeedsKey, k.RequiredCount AS Count, c.EditorID AS Recipe, c.FormKey, edid(c.CreatedObject) AS Makes,

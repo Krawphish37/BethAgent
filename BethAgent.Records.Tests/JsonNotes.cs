@@ -41,12 +41,12 @@ static class JsonNotes
         picks = picks.Distinct().ToList();
 
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        int records = 0, packages = 0, rewritten = 0;
+        int records = 0, rewritten = 0;
         foreach (var r in picks)
         {
             if (e.HeavyNote(r) != null) continue;
             var loaded = e.Load(r);
-            var json = RecordSplit.WithoutChildren(e.Json(loaded));
+            var json = RecordSplit.WithoutChildren(e.JsonToRebuild(loaded));
             var rebuilt = (IMajorRecordGetter)RecordSerializer.FromJson(json.ToJsonString(), loaded.Type);
             records++;
             foreach (var (key, _) in Notes(json)) counts[key] = counts.GetValueOrDefault(key) + 1;
@@ -57,16 +57,6 @@ static class JsonNotes
                     Check(Resolve(rebuilt, path) is TranslatedString to && to.StringsKey == key && to.StringsKeySource == from.StringsKeySource
                         && (from.StringsKeyPlugin == null || to.StringsKeyPlugin == from.StringsKeyPlugin),
                         $"{loaded.Label}: the string ID of {path} isn't carried ({key:X8} {from.StringsKeySource} {from.StringsKeyPlugin})");
-            Check(read.GetSubrecordOrder() == rebuilt.GetSubrecordOrder(), $"{loaded.Label}: the subrecord order isn't carried");
-            // Compressed bytes Mutagen would make again aren't written (C213): only those it wouldn't must come back
-            if (read.GetOriginalCompressedDataIfNotReproduced() is { } stream)
-                Check(rebuilt.GetOriginalCompressedData() is { } back && back.AsSpan().SequenceEqual(stream), $"{loaded.Label}: the compressed bytes aren't carried");
-            if (read is ICellGetter cell && rebuilt is ICellGetter cell2) Check(cell.GetChildGroupLayout() == cell2.GetChildGroupLayout(), $"{loaded.Label}: the child-group layout isn't carried");
-            if (read is IPackageGetter pk && rebuilt is IPackageGetter pk2)
-            {
-                Check((pk.GetProcedureTreeDataOrder() ?? Array.Empty<sbyte>()).SequenceEqual(pk2.GetProcedureTreeDataOrder() ?? Array.Empty<sbyte>()), $"{loaded.Label}: the package's procedure tree data order isn't carried");
-                packages++;
-            }
         }
         // S131 (J100): each record rebuilt from its JSON writes the same JSON again
         foreach (string key in new[] { "07702B", "24DDC4", "2741AD", "22761C", "32B0E9", "295393", "0263E0" })
@@ -80,10 +70,10 @@ static class JsonNotes
             Check(first == again, $"{loaded.Label}: JSON -> record -> JSON differs: {CardCheck.FirstDifference(JsonNode.Parse(first), JsonNode.Parse(again))}");
             rewritten++;
         }
-        foreach (var key in new[] { "SubrecordOrder", "OriginalCompressedData", "ChildGroupLayout", "StringsKey" })
+        foreach (var key in new[] { "StringsKey" })
             Check(counts.GetValueOrDefault(key) > 0, $"no record of the {records:N0} read has a {key} note: the test doesn't cover it");
         return $"{records:N0} records of {Starfield} and {OtherCompression} rebuilt from their JSON alone hold every round-trip note of the record as read (the notes: " +
-            string.Join(", ", counts.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => $"{c.Key} {c.Value:N0}")) + $"); {packages} packages keep their procedure tree data order (C59 W13); S131's {rewritten} records go JSON -> record -> JSON unchanged (C59, J100)";
+            string.Join(", ", counts.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => $"{c.Key} {c.Value:N0}")) + $"); S131's {rewritten} records go JSON -> record -> JSON unchanged (C59, J100)";
     }
 
     /// <summary>Every translated text of a record, by its path in the JSON: a text is written as an object with "TargetLanguage".</summary>

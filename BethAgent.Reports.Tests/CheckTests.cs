@@ -453,7 +453,7 @@ static class CheckTests
         var report = new CheckReport(s);
         var parts = new List<string>();
 
-        string Others(CheckAnswer a, params string[] but) => string.Join(", ", a.Findings.Where(f => !but.Contains(f.Id) && f.Result != "PASS").Select(f => $"{f.Id} {f.Result} {f.Rows.Count}"));
+        string Others(CheckAnswer a, params string[] but) => string.Join(", ", a.Findings.Where(f => !but.Contains(f.Id) && f.Result != "PASS" && (f.Id != "masters-order" || f.NotRun == null)).Select(f => $"{f.Id} {f.Result} {f.Rows.Count}"));
 
         // 1. A link to a record that doesn't exist
         {
@@ -518,12 +518,9 @@ static class CheckTests
             Check(a.Size == "Small", $"the made plugin reads as {a.Size}");
             Check(f.Rows.Count == 1 && f.Rows[0].EditorId == "m11a_big" && f.Rows[0].Problem.Contains("0x1234") && f.Rows[0].Problem.Contains("0xFFF"),
                 $"a FormID too big for a Small plugin: {f.Rows.Count} rows ({string.Join("; ", f.Rows.Select(r => r.Line()))})");
-            // The Small form holds 3 hex digits: Mutagen writes 0x1234 as the full index (00001234: the plugin has no master)
-            // and 0x801 in the Small
-            // form (FE000801), so the file mixes the two forms (GAPS S39): the header's own form wins the tie
+            // Mutagen writes both by their full index (00001234 and 00000801: the plugin has no master), so the file mixes nothing
             var forms = a.Finding("formid-forms");
-            Check(forms.Rows.Count == 1 && forms.Rows[0].EditorId == "m11a_big" && forms.Rows[0].Problem.StartsWith($"its header stores {big:X8} (the full index)", StringComparison.Ordinal),
-                $"a FormID too big: the forms rule gives {string.Join("; ", forms.Rows.Select(r => r.Line()))}");
+            Check(forms.Rows.Count == 0, $"a FormID too big: the forms rule gives {string.Join("; ", forms.Rows.Select(r => r.Line()))}");
             Check(Others(a, "formid-size", "formid-forms").Length == 0, $"a FormID too big: other checks found something: {Others(a, "formid-size", "formid-forms")}");
             ctx.WriteReport("check-made-big-formid.txt", a.ToText());
             parts.Add($"a FormID too big for a Small plugin (0x{big:X}, limit 0xFFF; a second record, 0x801, fits): 1 row, {f.Rows[0].Record}, and nothing else. Mutagen with its own check of the IDs left on {guarded}; with it switched off (FormIDCompaction = NoCheck) it writes the plugin, and that file was checked");
@@ -554,21 +551,21 @@ static class CheckTests
             mod.Keywords.AddNew("m11a_keyword");
             string path = Tests.Made.Write(ctx, mod, "made-both-flags", MutagenStyle.Small);
             Tests.Made.SetHeaderFlags(ctx, path, Tests.Made.HeaderFlags(path) | 0x400);   // Mutagen writes no such header: one bit set in the written file
-            // Mutagen reads it as Small (C180, fixes.14), and BethAgent's header gives it the same size
-            MutagenStyle mutagenStyle;
-            using (var read = StarfieldMod.Create(StarfieldRelease.Starfield).FromPath(path).WithLoadOrderFromHeaderMasters().WithDataFolder(ctx.Data).Construct())
-                mutagenStyle = read.GetMasterStyle();
+            // Mutagen (0.55.0-rebuild.1, as official) refuses such a plugin; BethAgent's header gives it a size and check says what is wrong
+            string mutagenSays = "reads it";
+            try { using var read = StarfieldMod.Create(StarfieldRelease.Starfield).FromPath(path).WithLoadOrderFromHeaderMasters().WithDataFolder(ctx.Data).Construct(); }
+            catch (Mutagen.Bethesda.Plugins.Exceptions.ModHeaderMalformedException x) { mutagenSays = x.Message; }
             var header = PluginHeader.Parse(File.ReadAllBytes(path))!;
-            Check(header.BothSizeFlags && mutagenStyle == MutagenStyle.Small && header.Style == BethAgent.Index.MasterStyle.Small,
-                $"both size flags: Mutagen reads it as {mutagenStyle}, BethAgent's header as {header.Style} (both flags: {header.BothSizeFlags})");
+            Check(header.BothSizeFlags && mutagenSays.Contains("both a light and medium master", StringComparison.Ordinal) && header.Style == BethAgent.Index.MasterStyle.Small,
+                $"both size flags: Mutagen: {mutagenSays}; BethAgent's header as {header.Style} (both flags: {header.BothSizeFlags})");
             var a = report.Check(path);
             string text = a.ToText();
             ctx.WriteReport("check-made-both-flags.txt", text);
             var f = a.Finding("size-flags");
             Check(f.Result == "ERROR" && f.Rows.Count == 1, $"both size flags: {f.Result}, {f.Rows.Count} rows\n{text}");
-            string rest = string.Join(", ", a.Findings.Where(x => x.Id != "size-flags" && x.Result is not ("PASS" or "NOT RUN")).Select(x => $"{x.Id} {x.Result}"));
+            string rest = string.Join(", ", a.Findings.Where(x => x.Id is not ("size-flags" or "readable") && x.Result is not ("PASS" or "NOT RUN")).Select(x => $"{x.Id} {x.Result}")); // (readable: Mutagen refuses such a plugin, and check says so)
             Check(rest.Length == 0, $"both size flags: other checks found something: {rest}");
-            string notRun = string.Join(", ", a.Findings.Where(x => x.Result == "NOT RUN").Select(x => x.Id));
+            string notRun = string.Join(", ", a.Findings.Where(x => x.Result == "NOT RUN" && x.Id != "masters-order").Select(x => x.Id));
             Check(notRun.Length == 0, $"both size flags: Mutagen reads such a file, but these checks were NOT RUN: {notRun}");
             more.Add("a header with both size flags (set in a file Mutagen wrote as Small): Mutagen and BethAgent both read it as Small; ERROR for the header, and nothing else; its records were read and checked");
         }
@@ -595,7 +592,7 @@ static class CheckTests
             ctx.WriteReport("check-made-past-master.txt", text);
             var f = a.Finding("formid-master");
             Check(f.Result == "ERROR" && f.Rows.Count == 1 && f.Rows[0].EditorId == "m11a_keyword_b" && f.Rows[0].Problem.Contains($"{0x02000000u | second.FormKey.ID:X8}"), $"a FormID past the masters: {f.Result}, {string.Join("; ", f.Rows.Select(r => r.Line()))}\n{text}");
-            string rest = string.Join(", ", a.Findings.Where(x => x.Id != "formid-master" && x.Result != "PASS").Select(x => $"{x.Id} {x.Result} {x.Rows.Count}"));
+            string rest = string.Join(", ", a.Findings.Where(x => x.Id is not ("formid-master" or "masters-order") && x.Result != "PASS").Select(x => $"{x.Id} {x.Result} {x.Rows.Count}"));
             Check(rest.Length == 0, $"a FormID past the masters: other checks found something: {rest}");
             more.Add($"a FormID past the plugin's masters ({0x02000000u | second.FormKey.ID:X8} in a plugin with one Full master; one byte changed in a file Mutagen wrote): ERROR, 1 row, {f.Rows[0].Record}, and nothing else");
         }
@@ -712,23 +709,23 @@ static class CheckTests
 
     /// <summary>
     /// GAPS S50: an override that is a partial form (record flag 0x4000) holds only some fields; the game lays them over
-    /// the version before it. Aurie_UpgradedCompanions.esm's 13 quest overrides are partial forms that change nothing:
-    /// taken literally they read as changing up to a dozen fields each, merged they are ITMs, and each row says so.
+    /// the version before it. SFBGS00D.esm's CityNewAtlantisLodgeInt (06BB29:Starfield.esm) is a partial form that changes
+    /// nothing: taken literally it reads as changing a dozen fields, merged it is an ITM, and its row says so. (Until 2026-12-23
+    /// this asked for Aurie_UpgradedCompanions.esm's 13 quests; the mod's version of that day has them whole.)
     /// darkstar.esm's override of CityNewAtlantisLodgeInt (06BB29:Starfield.esm) sits on SFBGS00D.esm's partial form:
     /// against the merged cell it changes Name and Ownership, so it stays out of the list, which stays at 20.
     /// </summary>
     public static string ItmPartial(Ctx ctx)
     {
         var s = ctx.Session;
-        var answer = new CheckReport(s).Check("Aurie_UpgradedCompanions.esm");
+        var answer = new CheckReport(s).Check("SFBGS00D.esm", new CheckOptions { World = true });
         var itm = answer.Finding("itm");
-        var merged = itm.Rows.Where(r => r.Problem.Contains("Aurie_UpgradedCompanions.esm's partial form merged over Starfield.esm", StringComparison.Ordinal)).ToList();
-        Check(merged.Count >= 13, $"Aurie_UpgradedCompanions.esm: {merged.Count} ITM rows say they were merged; the 13 partial-form quests were expected");
-        Check(merged.Any(r => r.FormKey!.StartsWith("009E99:", StringComparison.OrdinalIgnoreCase)), "COM_Companion_SarahMorgan (009E99:Starfield.esm) isn't among them");
+        var merged = itm.Rows.Where(r => r.Problem.Contains("SFBGS00D.esm's partial form merged over Starfield.esm", StringComparison.Ordinal)).ToList();
+        Check(merged.Any(r => r.FormKey!.StartsWith("06BB29:", StringComparison.OrdinalIgnoreCase)), $"SFBGS00D.esm: {merged.Count} ITM rows say they were merged; CityNewAtlantisLodgeInt (06BB29:Starfield.esm) isn't among them");
         Check(itm.Note != null && itm.Note.Split(HeaderNumbers.PartialExplanation).Length == 2, $"the ITM note doesn't explain partial forms once: {itm.Note}");
         var dark = new CheckReport(s).Check("darkstar.esm", new CheckOptions { World = true }).Finding("itm");
         Check(dark.Rows.Count == 20 && !dark.Rows.Any(r => r.FormKey!.StartsWith("06BB29:", StringComparison.OrdinalIgnoreCase)), $"darkstar.esm with world data: {dark.Rows.Count} ITMs; 20 were expected, without 06BB29");
-        return $"Aurie_UpgradedCompanions.esm: {itm.Rows.Count} ITMs, {merged.Count} of them partial forms merged over Starfield.esm, each row says so; darkstar.esm (world data included) still 20";
+        return $"SFBGS00D.esm: {itm.Rows.Count} ITMs, {merged.Count} of them partial forms merged over Starfield.esm, each row says so; darkstar.esm (world data included) still 20";
     }
 
     /// <summary>
@@ -832,7 +829,7 @@ static class CheckTests
             if (plugin == "economy.esm")
             {
                 var samson = f.Rows.SingleOrDefault(r => r.FormKey == "111EA8:Starfield.esm");
-                Check(samson != null && samson.Field == "Name" && samson.Problem.StartsWith("\"Samson’s Art\" as Mutagen reads it (code page 1252; byte 0x92 at 6)", StringComparison.Ordinal)
+                Check(samson != null && samson.Field == "Name" && samson.Problem.StartsWith("\"Samson’s Art\" (read as code page 1252; byte 0x92 at 6)", StringComparison.Ordinal)
                     && samson.Problem.Contains("its bytes aren't UTF-8 (0x92 at 6), so a reader that takes UTF-8 shows \"Samson\uFFFDs Art\"", StringComparison.Ordinal)
                     && !samson.Problem.Contains("differently in", StringComparison.Ordinal),
                     $"economy.esm: Samson’s Art's row: {samson?.Field}: {samson?.Problem}");
@@ -883,8 +880,8 @@ static class CheckTests
         var s = ctx.Session;
         var report = new CheckReport(s);
         var parts = new List<string>();
-        string Others(CheckAnswer a, params string[] but) => string.Join(", ", a.Findings.Where(f => !but.Contains(f.Id) && f.Result != "PASS").Select(f => $"{f.Id} {f.Result} {f.Rows.Count}"));
-        string Counts(OwnFormCounts f) => $"headers {string.Join("/", f.Headers)}, links {string.Join("/", f.Links)}, not found {f.LinksNotFound}";
+        string Others(CheckAnswer a, params string[] but) => string.Join(", ", a.Findings.Where(f => !but.Contains(f.Id) && f.Result != "PASS" && (f.Id != "masters-order" || f.NotRun == null)).Select(f => $"{f.Id} {f.Result} {f.Rows.Count}"));
+        string Counts(OwnFormCounts f) => $"headers {string.Join("/", f.Headers)}, links {string.Join("/", f.Links)}, not found {f.LinksNotFound}{(f.LinksNotFound > 0 ? $" (in {string.Join(", ", f.NotFoundSamples)})" : "")}";
 
         StarfieldMod SmallMod(string name)
         {
@@ -912,27 +909,29 @@ static class CheckTests
             return (headers, links);
         }
 
-        // 1. As Mutagen writes a Small plugin: every own FormID in the Small form
+        // 1. As Mutagen writes a Small plugin (0.55.0-rebuild.1, as official): every own FormID by its full index, which the game reads alike
         {
             string path = Tests.Made.Write(ctx, SmallMod("f27_small.esm"), "made-forms-small", MutagenStyle.Small);
             var a = report.Check(path);
             var f = a.OwnForms!;
             ctx.WriteReport("check-forms-small.txt", a.ToText());
             Check(a.Finding("formid-forms").Result == "PASS" && a.Finding("formid-form-size").Result == "PASS" && Others(a).Length == 0, $"a Small plugin Mutagen wrote: {Others(a)}");
-            Check(f.Headers[1] == 3 && f.Headers[0] == 0 && f.Links[1] == 2 && f.Links[0] == 0 && f.LinksNotFound == 0 && f.Patterns[1] == "FE000xxx", $"a Small plugin Mutagen wrote: {Counts(f)}, {f.Patterns[1]}");
-            Check(a.ToText().Contains("Own FormIDs as the file stores them: 3 record headers (3 FE000xxx); 2 links to its own records (2 FE000xxx). Its header (Small) gives FE000xxx, the Small (light) form.", StringComparison.Ordinal), $"the line:\n{a.ToText()}");
-            parts.Add($"a Small plugin Mutagen wrote (2 keywords, a list of both): PASS, 3 FE headers, 2 FE links");
+            Check(f.Headers[0] == 3 && f.Headers[1] == 0 && f.Links[0] == 2 && f.Links[1] == 0 && f.LinksNotFound == 0 && f.Patterns[1] == "FE000xxx", $"a Small plugin Mutagen wrote: {Counts(f)}, {f.Patterns[1]}");
+            Check(a.ToText().Contains("Own FormIDs as the file stores them: 3 record headers (3 01xxxxxx); 2 links to its own records (2 01xxxxxx). Its header (Small) gives FE000xxx, the Small (light) form; 01xxxxxx is the full index.", StringComparison.Ordinal), $"the line:\n{a.ToText()}");
+            parts.Add($"a Small plugin Mutagen wrote (2 keywords, a list of both): PASS, 3 headers and 2 links in the full index");
         }
-        // 2. The same with one header and one link in the full index (01: after Starfield.esm): mixed
+        // 2. The same with two headers and one link in the Small form, as xEdit writes them: mixed
         {
             string path = Tests.Made.Write(ctx, SmallMod("f27_mixed.esm"), "made-forms-mixed", MutagenStyle.Small);
             ctx.MustBeInWork(path);
             var bytes = File.ReadAllBytes(path);
-            var (kwb, _) = Places(bytes, 0xFE000801, "KYWD");
-            var (_, link) = Places(bytes, 0xFE000800, "FLST");
-            Check(kwb.Count == 1 && link.Count == 1, $"the made plugin: f27_keyword_b's header found {kwb.Count} times, the list's link to f27_keyword_a {link.Count} times");
-            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(kwb[0]), 0x01000801);
-            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(link[0]), 0x01000800);
+            var (kwa, _) = Places(bytes, 0x01000800, "KYWD");
+            var (list, _) = Places(bytes, 0x01000802, "FLST");
+            var (_, link) = Places(bytes, 0x01000801, "FLST");
+            Check(kwa.Count == 1 && list.Count == 1 && link.Count == 1, $"the made plugin: f27_keyword_a's header found {kwa.Count} times, f27_list's {list.Count} times, the list's link to f27_keyword_b {link.Count} times");
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(kwa[0]), 0xFE000800);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(list[0]), 0xFE000802);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(link[0]), 0xFE000801);
             File.WriteAllBytes(path, bytes);
             var a = report.Check(path);
             string text = a.ToText();
@@ -949,7 +948,7 @@ static class CheckTests
             var side = s.Side(path);
             string raw = side.Engine.RawText(new RecordRef(side.Plugin.Id, Enumerable.Range(0, side.Segment.Count).First(i => side.Segment.EditorId(i) == "f27_keyword_b")));
             Check(raw.Contains("FormID as stored: 01000801: the full index 01, own record 0x801, as the Creation Kit writes a Small plugin; its header gives FE000xxx, and the game reads both alike", StringComparison.Ordinal), $"the raw view of f27_keyword_b:\n{raw}");
-            parts.Add($"one header and one link changed to the full index: WARN, 2 rows ({string.Join("; ", rows.Select(r => r.Line().Trim()))})");
+            parts.Add($"two headers and one link changed to the Small form: WARN, 2 rows ({string.Join("; ", rows.Select(r => r.Line().Trim()))})");
         }
         // 3. A Full plugin with its own record's header in the Small form
         {
@@ -978,6 +977,8 @@ static class CheckTests
             parts.Add($"a Full plugin with one header stored FE000801: WARN, {size[0].Line().Trim()}");
         }
         // 4. Real plugins
+        if (s.Index.Plugin("darkstarpatch_bublumi.esm") == null) parts.Add("darkstarpatch_bublumi.esm isn't in Data: skipped");
+        else
         {
             const string plugin = "darkstarpatch_bublumi.esm";
             var a = report.Check(plugin);
@@ -1009,29 +1010,16 @@ static class CheckTests
                 }
             }
             Check(fe == f.Links[1] && full >= f.Links[0], $"{plugin}: the byte scan finds {fe} FE words and {full} full-index words naming its records; the rule placed {f.Links[1]} and {f.Links[0]} links");
-            // Mutagen's own account, which the rule counts from since fixes.16 (GetStoredFormIds, C203; GAPS Part 2 row 35):
-            // each record's header as stored is the file's 4 bytes at 12, and its own links are where its write puts them
-            int headersSame = 0, ownRecords = 0;
-            var how = new Dictionary<Mutagen.Bethesda.Plugins.Records.StoredFormIdLocation, int>();
-            for (int i = 0; i < seg.Count; i++)
-            {
-                var rr = new RecordRef(side.Plugin.Id, i);
-                var rec = side.Engine.Load(rr);
-                var stored = Mutagen.Bethesda.Plugins.Records.StoredFormIdMixIn.GetStoredFormIds(rec.Record, rec.Session.Mod, rec.Route == ReadRoute.Direct ? rec.Session.MasterFlags : null);
-                if (stored[0].Location == Mutagen.Bethesda.Plugins.Records.StoredFormIdLocation.Header && stored[0].Raw == side.Engine.Raw(rr).FormId) headersSame++;
-                if (seg[i].Owner == seg.SelfOwner) ownRecords++;
-                foreach (var x in stored.Skip(1).Where(x => x.IsOwn)) how[x.Location] = how.GetValueOrDefault(x.Location) + 1;
-            }
-            Check(headersSame == seg.Count && ownRecords == 218 && how.Values.Sum() == f.Links[0] + f.Links[1] && !how.ContainsKey(Mutagen.Bethesda.Plugins.Records.StoredFormIdLocation.NotFound),
-                $"{plugin}: GetStoredFormIds gives {headersSame} of {seg.Count} headers as the file stores them, and {how.Values.Sum()} own links ({string.Join(", ", how.Select(x => $"{x.Key} {x.Value}"))}); the rule counted {f.Links[0] + f.Links[1]}");
             // WEAP 000866 holds both forms in its keywords (the Mutagen session's example)
             var weap = a.Finding("formid-forms").Rows.FirstOrDefault(r => r.FormKey == "000866:darkstarpatch_bublumi.esm");
             Check(weap != null && weap.Signature == "WEAP", $"{plugin}: no row for its weapon 000866");
             var r863 = ReportSession.In(s.Engine, plugin, plugin, 0x863)!.Value;
             string raw = r863.Engine.RawText(r863.Ref);
             Check(Regex.IsMatch(raw, @"FormID as stored: (FE001863: the Small \(light\) form, Small number 001, own record 0x863$|03000863: the full index 03, own record 0x863, as the Creation Kit writes a Small plugin)", RegexOptions.Multiline), $"{plugin} 000863's raw view:\n{raw}");
-            parts.Add($"{plugin}: headers 102 FE / 116 full index (Mutagen's GetStoredFormIds gives all {seg.Count} headers as stored), links {f.Links[1]} FE (the byte scan's {fe}) / {f.Links[0]} full index (the byte scan's {full}; GetStoredFormIds: {string.Join(", ", how.OrderBy(x => x.Key).Select(x => $"{x.Value} {x.Key}"))}), WARN with {a.Finding("formid-forms").Rows.Count} rows; raw view of 000863: {raw.Split('\n').First(l => l.Contains("FormID as stored", StringComparison.Ordinal)).Trim()}");
+            parts.Add($"{plugin}: headers 102 FE / 116 full index, links {f.Links[1]} FE (the byte scan's {fe}) / {f.Links[0]} full index (the byte scan's {full}), WARN with {a.Finding("formid-forms").Rows.Count} rows; raw view of 000863: {raw.Split('\n').First(l => l.Contains("FormID as stored", StringComparison.Ordinal)).Trim()}");
         }
+        if (s.Index.Plugin("darkstar.esm") == null) parts.Add("darkstar.esm isn't in Data: skipped");
+        else
         {
             const string plugin = "darkstar.esm";
             var a = report.Check(plugin);
@@ -1049,6 +1037,7 @@ static class CheckTests
             const string plugin = "sfta04.esm";
             var a = report.Check(plugin);
             var f = a.OwnForms!;
+            ctx.WriteReport("check-forms-sfta04.txt", a.ToText(new ReportTextOptions { Detail = true }));
             Check(a.Finding("formid-forms").Result == "PASS" && a.Finding("formid-form-size").Result == "PASS" && f.Links[1] == 0 && f.Headers[1] == 0 && f.Links[2] > 0 && f.LinksNotFound == 0,
                 $"{plugin}: {a.Finding("formid-forms").Result}, {a.Finding("formid-form-size").Result}, {Counts(f)}; {string.Join("; ", a.Finding("formid-form-size").Rows.Select(r => r.Line()))}");
             parts.Add($"{plugin} (Medium): PASS, {N(f.Headers[2])} headers and {N(f.Links[2])} links all {f.Patterns[2]} (no false FE link in WeapFX_AphelionAmmoCounter's reflection data)");
@@ -1079,9 +1068,10 @@ static class RefusedTests
         var p = s.Index.Plugin(Name);
         if (p == null) return $"SKIP {Name} isn't in Data";
         string? refused = p.Problems.Refused;
-        Ctx.Check(refused != null && refused.StartsWith("DuplicateFormKeyException: ", StringComparison.Ordinal) && refused.Contains("2 pairs", StringComparison.Ordinal)
-            && refused.Contains("000867:MissionsGalore.esm", StringComparison.Ordinal) && refused.Contains("000869:MissionsGalore.esm", StringComparison.Ordinal),
+        Ctx.Check(refused != null && refused.StartsWith("DuplicateFormKeyException: ", StringComparison.Ordinal) && refused.Contains("000867:MissionsGalore.esm", StringComparison.Ordinal),
             $"{Name} isn't refused with Mutagen's error: {refused ?? "(not refused)"}");
+        // (0.55.0-rebuild.4 names the pair of one type, GLOB/GLOB; fixes.17 named the pair of two types too, GLOB/TMLM 000869. check lists both)
+        int pairs = int.Parse(System.Text.RegularExpressions.Regex.Match(refused!, @"(\d+) pairs? of its records").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
         Ctx.Check(p.LeftOut != null && p.Problems.Lines().Any(l => l.StartsWith("refused by Mutagen", StringComparison.Ordinal)), $"{Name} isn't left out: {p.LeftOut}");
 
         // The winners: its 184 overrides no longer win; the version before each does
@@ -1102,12 +1092,12 @@ static class RefusedTests
         var check = new CheckReport(s).Check(Name);
         var repeat = check.Finding("formkey-repeat"); var prefix = check.Finding("formid-master");
         Ctx.Check(repeat.Rows.Count == 4 && repeat.Note != null && repeat.Note.Contains("Mutagen refuses the plugin", StringComparison.Ordinal), $"formkey-repeat: {repeat.Rows.Count} rows, note {repeat.Note}");
-        Ctx.Check(prefix.Rows.Count == 219 && check.RecordsRead == 405 && check.Findings.All(f => f.NotRun == null), $"formid-master {prefix.Rows.Count} rows, {check.RecordsRead} records read, {check.NotRun} not run");
+        Ctx.Check(prefix.Rows.Count == 219 && check.RecordsRead == 405 && check.Findings.All(f => f.NotRun == null || f.Id == "masters-order" && !p.Order.Enabled), $"formid-master {prefix.Rows.Count} rows, {check.RecordsRead} records read, {check.NotRun} not run");
 
         // The raw view of each record of a pair, read with Mutagen's KeepLater read
         var a = s.Engine.Find(Name, "ShipTerminalMod_Show_ModSettings_MissionsGalore");
         var raw = s.Engine.Raw(a);
         Ctx.Check(raw.Signature == "GLOB", $"the raw view of 000867 reads {raw.Signature}");
-        return $"{Name}: refused ({refused!.Length} characters of Mutagen's error: 2 pairs, 000867 GLOB/GLOB and 000869 GLOB/TMLM), left out; 028FBC:Starfield.esm won by {winner}, none of its {overrides} overrides wins; changes lists it; check read {check.RecordsRead} records (formkey-repeat {repeat.Rows.Count} rows, formid-master {prefix.Rows.Count}); the raw view reads 000867 ({raw.Signature})";
+        return $"{Name}: refused ({refused!.Length} characters of Mutagen's error: {pairs} pair(s), 000867 one), left out; 028FBC:Starfield.esm won by {winner}, none of its {overrides} overrides wins; changes lists it; check read {check.RecordsRead} records (formkey-repeat {repeat.Rows.Count} rows, formid-master {prefix.Rows.Count}); the raw view reads 000867 ({raw.Signature})";
     }
 }

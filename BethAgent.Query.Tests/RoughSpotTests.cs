@@ -31,6 +31,12 @@ static class RoughSpotTests
         var plain = c.Ok("SELECT edid(FormKey) FROM Weapon ORDER BY 1 LIMIT 1", KGC);
         Check(!plain.Notes.Any(n => n.Contains("built into the game", StringComparison.Ordinal)), "no such note where none was asked");
 
+        // S267: a count(*) of a type beside a subquery over the same type that names its Json (the guide's own example)
+        var counts = c.Ok("SELECT (SELECT count(*) FROM Weapon), (SELECT count(*) FROM Weapon WHERE Json ->> '$.EditorID' LIKE '%a%')", KGC);
+        var alone = c.Ok("SELECT count(*) FROM Weapon WHERE Json ->> '$.EditorID' LIKE '%a%'", KGC);
+        Check(Convert.ToInt64(counts.Rows[0][0]) > 0 && Convert.ToInt64(counts.Rows[0][1]) > 0 && Equals(counts.Rows[0][1], alone.Rows[0][0]),
+            $"count(*) beside a count over Json: {counts.Rows[0][0]}, {counts.Rows[0][1]}, and alone {alone.Rows[0][0]}");
+
         // S211
         string? Nowhere(QueryAnswer a) => a.Notes.FirstOrDefault(n => n.Contains("names no field", StringComparison.Ordinal));
         var old = c.Ok("SELECT count(Json ->> '$.Model.File.GivenPath') FROM Weapon", KGC);

@@ -458,7 +458,7 @@ public static partial class ArchiveGrep
                 using var stream = Open(plan, plan.Items[i]);
                 n = stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
             }
-            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or NotImplementedException or ArgumentException or OverflowException or ObjectDisposedException) { continue; }
+            catch (Exception e) when (ArchiveStore.ReadFault(e)) { continue; }
             Encoding.Latin1.GetChars(bytes.AsSpan(0, n), chars);
             // Read as text only where the search would: the sampled MB holds the text's ASCII anchor (a piece is 4 MB)
             clock.Start();
@@ -1118,7 +1118,7 @@ public static partial class ArchiveGrep
                 scanFrom = before - carryFrom;
             }
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or NotImplementedException or ArgumentException or OverflowException or ObjectDisposedException)
+        catch (Exception e) when (ArchiveStore.ReadFault(e))
         {
             lock (errors) errors.Add($"{it.Path} ({where}): {e.Message.Split('\n')[0].TrimEnd('.')}");
         }
@@ -1405,10 +1405,10 @@ public sealed partial class ArchiveReport
                     r = Archive.CreateDisposableReader(GameInfo.Release, stamps[k].Path);
                     lists[k] = (r.EnumerateFilePaths().Select(ArchiveStore.Normalize).ToList(), null, r);
                 }
-                catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or NotImplementedException or ArgumentException or OverflowException)
+                catch (Exception e) when (ArchiveStore.ReadFault(e))
                 {
                     r?.Dispose();
-                    lists[k] = (null, e.Message, null);
+                    lists[k] = (null, ArchiveStore.WhyUnread(stamps[k].Path, e), null);
                 }
             });
             var archived = new List<GrepPlan.Item>();
@@ -1429,10 +1429,15 @@ public sealed partial class ArchiveReport
                 // are, how many there are on disk and whether they are compressed: Mutagen's GetStorage() (fixes.18, C42),
                 // from the file record, no read (GAPS S68)
                 var stretches = new List<(long Offset, long Length)>();
+                // An archive that is cut short lists files it ends before: they aren't searched, and said (GAPS S279)
+                var cut = ArchiveStore.CutOf(src.Path, src.Length);
+                if (cut != null)
+                    plan.Notes.Add(cut.Note(src.Name) + (cut.Files.Count(p => ArchiveGrep.InScope(plan, p, out _)) is var lost && lost > 0 ? $" {Plural(lost, "file")} of the scope {(lost == 1 ? "wasn't" : "weren't")} {(encoding ? "read" : "searched")} for that." : ""));
                 foreach (var f in reader!.Files)
                 {
-                    src.Inflated += f.Size;
                     string p = ArchiveStore.Normalize(f.Path);
+                    if (cut?.Has(p) == true) continue;
+                    src.Inflated += f.Size;
                     if (!ArchiveGrep.InScope(plan, p, out _)) continue;
                     long reads = encoding ? ArchiveGrep.EncodingReads(p, f.Size) : f.Size;
                     var storage = f.GetStorage();

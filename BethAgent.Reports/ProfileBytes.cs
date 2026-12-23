@@ -88,8 +88,8 @@ public sealed partial class ProfileReport
     /// stats, then the samples' records through Mutagen.</summary>
     void RunBytes(ProfilePlan plan, ProfileAnswer answer, List<FieldStats> fields, List<ByteField> route, Walker walker, ReadScope scope)
     {
-        var index = session.Index;
-        var engine = session.Engine;
+        var index = plan.Set.Index;
+        var engine = plan.Set.Engine;
         var sigs = plan.Targets.Select(t => t.Signature).ToHashSet(StringComparer.Ordinal);
         using var walkers = new ThreadLocal<LinkByteWalker>(() => new LinkByteWalker(session.Schema));
         var seeds = plan.Targets.Select(t => Walker.Seed(t.Name)).ToArray();
@@ -116,6 +116,7 @@ public sealed partial class ProfileReport
             Array.Sort(arr.Select(e => seg[e].Offset).ToArray(), arr);
             bool localized = p.Header is { } h && (h.Flags & 0x80) != 0;
             var sigOf = TypeStatsReport.SigOf(index, p);
+            var inList = FormIdForms.InList(p.FormIds);
             var types = route.Select(r => r.Target.Signature).ToArray();
             var accs = route.Select(_ => new ByteAcc()).ToArray();
             var keys = new Dictionary<uint, (FormKey Key, string Text)?>();
@@ -136,7 +137,7 @@ public sealed partial class ProfileReport
             {
                 if (rec.Problem != PipelineProblem.None) return;
                 string sig = rec.Plugin.Segment!.SignatureOf(rec.Header);
-                var values = ValuesOf(route, sig, rec.Head, rec.Data, localized, sigOf, walkers, lostIn);
+                var values = ValuesOf(route, sig, rec.Head, rec.Data, localized, sigOf, inList, walkers, lostIn);
                 var mnz = new ulong[route.Count]; var mz = new ulong[route.Count];
                 string? formKey = null;
                 for (int i = 0; i < route.Count; i++)
@@ -211,10 +212,11 @@ public sealed partial class ProfileReport
         foreach (var g in sampled)
         {
             var p = index.Plugins[g.Key];
+            if (NoMaster(answer, plan, p, "is counted, and none of its records is a sample")) continue;
             scope.Touch(engine, p.Name);
             var arr = g.Select(x => x.Entry).ToArray();
             Array.Sort(arr.Select(e => p.Segment![e].Offset).ToArray(), arr);
-            var res = walker.Batch(engine, index, new PluginCtx(p, plan.Set.WinnersOnly), arr, 0, arr.Length);
+            var res = walker.Batch(engine, index, new PluginCtx(p, plan.Set), arr, 0, arr.Length);
             read += arr.Length;
             foreach (var (i, acc) in res.Fields)
             {
@@ -243,7 +245,7 @@ public sealed partial class ProfileReport
     }
 
     /// <summary>One record's values of each field (null: none in this record), from its bytes.</summary>
-    static List<uint>?[] ValuesOf(List<ByteField> route, string sig, ReadOnlySpan<byte> head, ReadOnlySpan<byte> body, bool localized, Func<uint, string?> sigOf, ThreadLocal<LinkByteWalker> walkers, long[] lostIn)
+    static List<uint>?[] ValuesOf(List<ByteField> route, string sig, ReadOnlySpan<byte> head, ReadOnlySpan<byte> body, bool localized, Func<uint, string?> sigOf, Func<uint, bool> inList, ThreadLocal<LinkByteWalker> walkers, long[] lostIn)
     {
         var values = new List<uint>?[route.Count];
         // Fixed places: the record's subrecords outside components
@@ -306,7 +308,7 @@ public sealed partial class ProfileReport
             if (walk)
             {
                 var walker = walkers.Value!;
-                foreach (var l in walker.Walk(plan.Fields!, RawRecord.FromInflated(head, body), localized, sigOf))
+                foreach (var l in walker.Walk(plan.Fields!, RawRecord.FromInflated(head, body), localized, sigOf, inList))
                     for (int f = 0; f < route.Count; f++)
                         if (route[f].Walked == l.Field && route[f].Target.Signature == sig) (values[f] ??= new List<uint>()).Add(l.Raw);
                 // A part of the record the walk couldn't follow: the field's values there are missing

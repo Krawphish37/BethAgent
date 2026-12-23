@@ -37,6 +37,13 @@ namespace BethAgent
                     Console.Write(Call(new Request { Op = "status" }).Out);
                     break;
                 case "config":
+                    // While the service runs, its own values: its environment is not this command's (GAPS S279)
+                    if (Wire.RunningService(Home.EngineDir) != null)
+                    {
+                        var now = Call(new Request { Op = "config" });
+                        if (now.Error == null && now.Out.Length > 0) { Console.Write(now.Out); break; }
+                        Console.WriteLine("The running service didn't give its values (it may be of an older version): these are this command's own. 'Service restart' starts it with them.");
+                    }
                     Console.WriteLine(ServiceConfig.Describe(Home.EngineDir, Home.SettingsOutsideFile()));
                     break;
                 default:
@@ -169,8 +176,9 @@ namespace BethAgent
                 {
                     try
                     {
-                        Wire.CallAsync(Home.EngineDir, new Request { Op = "ping" }, 2000, CancellationToken.None).GetAwaiter().GetResult();
-                        Console.WriteLine($"Service started (process {started.Id}). Every BethAgent command now goes to it until 'Service stop'. Plugins are read live; working files are in the scratch folder, which was emptied now.");
+                        // The service itself says which scratch folder is meant and what became of the files in it (GAPS S279)
+                        var ping = Wire.CallAsync(Home.EngineDir, new Request { Op = "ping" }, 2000, CancellationToken.None).GetAwaiter().GetResult();
+                        Console.WriteLine($"Service started (process {started.Id}). Every BethAgent command now goes to it until 'Service stop'. Plugins are read live. Working files are in the scratch folder: {ping.State ?? Home.ScratchFolder(Home.EngineDir)}.");
                         return;
                     }
                     catch (Exception e) when (e is IOException or TimeoutException) { }
@@ -185,6 +193,7 @@ namespace BethAgent
         {
             req.Cwd ??= Home.CallerCwd;
             req.Agent ??= Environment.GetEnvironmentVariable("BETHAGENT_AGENT") ?? "cli";
+            if (req.Op is "run" or "config") req.Env ??= Wire.CallerEnv();
             try { return Wire.CallAsync(Home.EngineDir, req, 30000, CancellationToken.None).GetAwaiter().GetResult(); }
             catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException)
             {
@@ -196,6 +205,17 @@ namespace BethAgent
         public static int Client(string[] args, string? game = null)
         {
             var list = args.ToList();
+            bool json = list.Any(a => a.Equals("--json", StringComparison.OrdinalIgnoreCase));
+            // job <number> --cancel goes to the service itself, not through a worker: all of them may be busy, with what is to
+            // be canceled among it (GAPS S279)
+            if (!json && list[0].Equals("job", StringComparison.OrdinalIgnoreCase) && list.Any(a => a.Equals("--cancel", StringComparison.OrdinalIgnoreCase))
+                && list.FirstOrDefault(a => System.Text.RegularExpressions.Regex.IsMatch(a, @"^j[0-9a-f]+-\d+$")) is { } number)
+            {
+                var c = Call(new Request { Op = "cancel", Job = number });
+                Console.WriteLine(c.Error == null ? c.Out.TrimEnd()
+                    : c.Error.StartsWith("No job", StringComparison.Ordinal) ? $"Error: there is no job {number}. Fix: 'Service status' lists the commands that run and wait, with their job numbers." : c.Error);
+                return c.Error == null ? 0 : 2;
+            }
             // --stdin: the service can't read this console, so the text goes in a file
             int si = list.FindIndex(a => a.Equals("--stdin", StringComparison.OrdinalIgnoreCase));
             string? tmp = null;
@@ -226,7 +246,12 @@ namespace BethAgent
                     if (Wire.RunningService(Home.EngineDir) != null) r = Call(new Request { Op = "run", Args = list.ToArray(), WaitMs = -1, Key = key, Game = game });
                 }
                 try { Console.OutputEncoding = new UTF8Encoding(false); } catch (IOException) { }
-                if (r.Error != null) { Console.Error.WriteLine(r.Error); return r.Code == 0 ? 2 : r.Code; }
+                if (r.Error != null)
+                {
+                    // Asked for as JSON, it is one JSON object too (GAPS S279)
+                    if (json) Console.Out.Write(Wire.RenderJson(Wire.Failed(r.Error))); else Console.Error.WriteLine(r.Error);
+                    return r.Code == 0 ? 2 : r.Code;
+                }
                 Console.Out.Write(r.Out);
                 Console.Error.Write(r.Err);
                 return r.Code;

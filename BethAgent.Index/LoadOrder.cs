@@ -10,6 +10,8 @@ public sealed class LoadOrderEntry
     public int Position { get; init; } = -1;
     /// <summary>Listed as enabled, and its file is there.</summary>
     public bool Enabled { get; internal set; }
+    /// <summary>Listed as enabled, whether or not its file could be read.</summary>
+    public bool Marked { get; init; }
     public bool InData { get; internal set; }
     public MasterStyle Size { get; internal set; }
     /// <summary>The runtime prefix of the plugin's own records: "0A", "FD:03", "FE:09A". Empty when it isn't loaded.</summary>
@@ -36,7 +38,9 @@ public static class LoadOrder
         "Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm", "_ResourcePack.esl", "SkyrimVR.esm",
     };
     // The editions that are folders of their own: the program in the game folder, its name here, its folder in AppData
-    static readonly (string Exe, string Edition, string AppFolder)[] Editions = { ("SkyrimVR.exe", "SkyrimVR", "Skyrim VR"), ("TESV.exe", "SkyrimLE", "Skyrim") };
+    static readonly (string Exe, string Edition, string AppFolder)[] Editions = { ("SkyrimVR.exe", "SkyrimVR", "Skyrim VR"), ("TESV.exe", "SkyrimLE", "Skyrim"),
+        // (GOG's, known by GOG's own library beside the game, as LOOT and Vortex know it: its plugins.txt is in a folder of its own)
+        ("Galaxy64.dll", "SkyrimSEGog", "Skyrim Special Edition GOG") };
     const bool ByDate = false;
 #elif GAME_FALLOUT4
     const string AppFolder = "Fallout4", CccName = "Fallout4.ccc";
@@ -93,7 +97,9 @@ public static class LoadOrder
     public static string Edition(string? dataFolder) => EditionOf(dataFolder).Edition ?? "";
 
     static (string Exe, string Edition, string AppFolder) EditionOf(string? dataFolder) =>
-        string.IsNullOrEmpty(dataFolder) ? default : Editions.FirstOrDefault(e => File.Exists(Path.Combine(GameFolder(dataFolder), e.Exe)));
+        // (GOG's library with Steam's beside it is no GOG edition)
+        string.IsNullOrEmpty(dataFolder) ? default : Editions.FirstOrDefault(e => File.Exists(Path.Combine(GameFolder(dataFolder), e.Exe))
+            && (e.Exe != "Galaxy64.dll" || !File.Exists(Path.Combine(GameFolder(dataFolder), "steam_api64.dll"))));
 
     /// <summary>The game's own plugins.txt: %LOCALAPPDATA%\&lt;the game&gt;\Plugins.txt, of the edition the Data folder is of.</summary>
     public static string DefaultPluginsTxt(string? dataFolder) =>
@@ -143,22 +149,27 @@ public static class LoadOrder
     /// <param name="inData">Every plugin file that is there: its name, size style and length.</param>
     /// <param name="dataFolder">The Data folder, for its edition and (New Vegas) its .nam files.</param>
     /// <param name="dates">A plugin's master flag and file date, for the games that load by date.</param>
+    /// <param name="unread">The plugin files that are there and whose header can't be read.</param>
     /// <param name="blueprint">Starfield: the plugins whose header has the Blueprint flag (<see cref="PluginHeader.BlueprintFlag"/>).</param>
     public static List<LoadOrderEntry> Build(IReadOnlyDictionary<string, (MasterStyle Size, long Length)> inData, IEnumerable<string>? pluginsTxtLines, IEnumerable<string>? cccLines, List<string>? badLines = null,
-        string? dataFolder = null, Func<string, (bool Master, long Written)>? dates = null, IReadOnlySet<string>? blueprint = null)
+        string? dataFolder = null, Func<string, (bool Master, long Written)>? dates = null, IReadOnlySet<string>? blueprint = null, IReadOnlySet<string>? unread = null)
     {
+        // A plugin the game loads without plugins.txt naming it (an official one, Creation Club, a .nam file's) that is there and
+        // can't be read: in its place, marked, so that the answers name it (GAPS S282)
+        bool There(string name) => inData.ContainsKey(name) || unread != null && unread.Contains(name);
+
         var plugins = pluginsTxtLines == null ? new List<(string Name, bool Enabled)>() : ParsePluginsTxt(pluginsTxtLines, badLines, starred: !ByDate && Edition(dataFolder) != "SkyrimLE");
         var listed = new List<(string Name, bool Enabled)>();
-        foreach (var name in Implicit) if (inData.ContainsKey(name)) listed.Add((name, true));
+        foreach (var name in Implicit) if (There(name)) listed.Add((name, true));
         if (cccLines != null)
         {
             // Creation Club plugins that are in Data: in plugins.txt's order where it names them, masters first
-            var ccc = cccLines.Select(l => l.Trim()).Where(l => IsPluginFileName(l) && inData.ContainsKey(l))
+            var ccc = cccLines.Select(l => l.Trim()).Where(l => IsPluginFileName(l) && There(l))
                 .Select((l, i) => (Name: l, Index: plugins.FindIndex(p => p.Name.Equals(l, StringComparison.OrdinalIgnoreCase)), I: i))
                 .OrderBy(x => TypeRank(x.Name)).ThenBy(x => x.Index).ThenBy(x => x.I);
             foreach (var c in ccc) listed.Add((c.Name, true));
         }
-        foreach (var name in AlwaysOn(dataFolder)) if (inData.ContainsKey(name) && !plugins.Exists(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) plugins.Add((name, true));
+        foreach (var name in AlwaysOn(dataFolder)) if (There(name) && !plugins.Exists(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) plugins.Add((name, true));
         listed.AddRange(ByDate && dates != null
             ? plugins.Select(p => (Plugin: p, There: inData.ContainsKey(p.Name))).Select(p => (p.Plugin, p.There, File: p.There ? dates(p.Plugin.Name) : default))
                 .OrderBy(p => p.There ? 0 : 1).ThenBy(p => p.File.Master ? 0 : 1).ThenBy(p => p.File.Written).Select(p => p.Plugin)
@@ -184,7 +195,7 @@ public static class LoadOrder
         foreach (var (name, enabled) in listed)
         {
             if (!seen.Add(name)) continue;
-            result.Add(new LoadOrderEntry { Name = spelled.GetValueOrDefault(name, name), Position = pos++, Enabled = enabled });
+            result.Add(new LoadOrderEntry { Name = spelled.GetValueOrDefault(name, name), Position = pos++, Enabled = enabled, Marked = enabled });
         }
         foreach (var name in inData.Keys.OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
             if (seen.Add(name)) result.Add(new LoadOrderEntry { Name = name, Position = -1, Enabled = false });

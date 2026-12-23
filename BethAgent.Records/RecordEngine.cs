@@ -1,10 +1,10 @@
 // The records layer in one place: find a record through the header index, read it through Mutagen, give it as JSON,
 // as a card, as raw subrecords, as evidence for a field, and verify it against the file's bytes.
 using System.Text.Json.Nodes;
+using BethAgent.Index;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Strings;
-using BethAgent.Index;
 
 namespace BethAgent.Records;
 
@@ -30,6 +30,14 @@ public sealed class LoadedRecord
     public required PluginSession Session { get; init; }
     /// <summary>Records nested in this one, when it was read with its children as stubs.</summary>
     public int Children { get; init; }
+    /// <summary>Set when this is the record the game has after a partial form: what it was laid over (<see cref="RecordEngine.LoadAsGame(RecordRef)"/>).</summary>
+    public PartialChain? Partial { get; init; }
+    /// <summary>Set when this is a winning partial form that couldn't be laid over the version under it, as written: Why says the reason.</summary>
+    public PartialChain? NotLaid { get; init; }
+    /// <summary>The versions a merged record was made from, the partial form that wins first (<see cref="RecordEngine.HomeOf"/>).</summary>
+    internal IReadOnlyList<LoadedRecord>? Pieces { get; init; }
+    /// <summary>The fields of the merged record and of its pieces, once a text's plugin was asked for.</summary>
+    internal (JsonObject Merged, List<JsonObject> Of)? PieceFields;
     public string Label => Info.Label;
 }
 
@@ -184,7 +192,7 @@ public sealed partial class RecordEngine : IDisposable
             if (!done.Add((r.Plugin, e.Signature))) continue;
             var session = Sessions.Get(p.Name);
             var info = Index.Describe(r);
-            if (Schema.TypesOf(info.Signature).Count == 0 || IsDirect(info) || (alone || PreferDirect) && Schema.TypesOf(info.Signature).Count == 1) continue;
+            if (Schema.TypesOf(info.Signature).Count == 0 || IsDirect(info) || session.Localized || (alone || PreferDirect) && Schema.TypesOf(info.Signature).Count == 1) continue;
             // The group's record cache is made at its first use: made here, not by several threads at once
             if (session.TopLevelGroup(TypeFor(info.Signature)) is { } group) _ = group.RecordCache.Count;
         }
@@ -199,7 +207,9 @@ public sealed partial class RecordEngine : IDisposable
         var session = Sessions.Get(info.Plugin);
         if (HeavyNote(r) is { } heavy) throw new RecordException(heavy);
         string type = TypeFor(info.Signature);
-        if (!IsDirect(info) && !((PreferDirect || direct) && Schema.TypesOf(info.Signature).Count == 1))
+        // (a localized plugin's records from their own bytes, always: Mutagen's overlay of a plugin makes a strings lookup of its own, which
+        // one broken strings file stops, while the reader of one record asks the session's: PluginStrings.cs, GAPS S282)
+        if (!IsDirect(info) && !session.Localized && !((PreferDirect || direct) && Schema.TypesOf(info.Signature).Count == 1))
         {
             var group = session.TopLevelGroup(type);
             if (group != null)
@@ -216,7 +226,10 @@ public sealed partial class RecordEngine : IDisposable
                 throw new RecordException($"{info.Label} is a {info.Signature} at 0x{info.Offset:X} of {info.Plugin}, but Mutagen's {type} group doesn't give it (the plugin may hold the FormKey twice). Its raw subrecords can still be shown.");
         }
         bool holder = Schema.HoldsRecords(type);
-        var obj = (IMajorRecordGetter)session.ReadDirect(type, info.Offset, holder && childStubs, out int stubs);
+        // A signature of several types: the reader tells which by the record itself, and the schema has to know it
+        var types = Schema.TypesOf(info.Signature);
+        var obj = (IMajorRecordGetter)session.ReadDirect(types.Count == 1 ? type : null, info.Offset, holder && childStubs, out int stubs);
+        if (types.Count > 1 && !types.Contains(RecordSerializer.TypeName(obj))) throw new RecordException($"Mutagen read {info.Label} at 0x{info.Offset:X} of {info.Plugin} as a {RecordSerializer.TypeName(obj)}, which isn't one of {info.Signature}'s types ({string.Join(", ", types)}).");
         return new LoadedRecord { Ref = r, Info = info, Type = RecordSerializer.TypeName(obj), Record = obj, Route = ReadRoute.Direct, Session = session, Children = stubs };
     }
 
@@ -238,9 +251,15 @@ public sealed partial class RecordEngine : IDisposable
 
     /// <summary>The same for a record of this Mutagen type that no plugin holds as it is (a partial form merged over the
     /// version before it).</summary>
-    public JsonObject Json(IMajorRecordGetter record, string type)
+    public JsonObject Json(IMajorRecordGetter record, string type) => Json(record, type, RecordSerializer.ToUtf8(record));
+
+    /// <summary>The record's JSON as <see cref="RecordSerializer.FromJson"/> takes it back (what verify writes).</summary>
+    public JsonObject JsonToRebuild(LoadedRecord rec) => Json(rec.Record, rec.Type, RecordSerializer.ToUtf8Numbers(rec.Record));
+
+    JsonObject Json(IMajorRecordGetter record, string type, ReadOnlySpan<byte> utf8)
     {
-        var json = RecordSerializer.ToJsonObject(record);
+        // Each link's plugin as the file in Data spells it (GAPS S247)
+        var json = (JsonObject)JsonNode.Parse(PluginSpelling.Fix(utf8))!;
         // Only a record that holds others has anything to split out
         if (Schema.HoldsRecords(type)) RecordSplit.Split(json, null);
         return json;
@@ -278,8 +297,7 @@ public sealed partial class RecordEngine : IDisposable
                 ? $"{(id == 0x14 ? "PlayerRef " : id == 0x7 ? "Player " : "")}[built into the game] ({shown})"
                 : $"(no such record) ({shown})";
         var pick = v.Winner >= 0 ? v.Holders[v.Winner] : v.Holders[0];
-        var seg = Index.Plugins[pick.Plugin].Segment!;
-        return $"{seg.EditorId(pick.Entry) ?? "(no EditorID)"} ({shown})";
+        return $"{PartialForms.EditorIdOf(Index, Schema, pick) ?? "(no EditorID)"} ({shown})";
     }
 
     /// <summary>The same for a FormID as a plugin's file writes it.</summary>
@@ -305,7 +323,7 @@ public sealed partial class RecordEngine : IDisposable
         json ??= Json(rec);
         // A plugin that isn't localized but ships strings tables: each tagged text with what its tables hold for it
         // (GAPS S190, TagTexts.cs), for the card and the fields view
-        if (!rec.Session.Localized) TagTexts.AddTables(json, () => rec.Session.TagTexts);
+        AddTables(rec, json);
         var info = rec.Info;
         var builder = new CardBuilder(Schema, Label, info.Signature, Sessions.Language.ToString(), () => Raw(rec.Ref),
             key => key != "Null" && HeaderIndex.TryParseFormKey(key, out var plugin, out var id) ? rec.Session.FormIds.Raw(plugin, id) : key == "Null" ? 0u : null);
@@ -322,7 +340,7 @@ public sealed partial class RecordEngine : IDisposable
             card.Notes.Add($"This {info.Signature} overrides a record of another type in its master: {info.Plugin} was probably built for an older version of that master.");
         if (problems.OverridesOfNothing.Contains(rec.Ref.Entry))
             card.Notes.Add($"This record's FormKey belongs to a master that has no such record: {info.Plugin} adds it under that master's IDs (injected), or was built for another version of the master.");
-        if (withDefaults) CardDefaults.Add(Schema, rec.Type, card);
+        if (withDefaults) { CardDefaults.Add(Schema, rec.Type, card); CardDefaults.AddToConditions(Schema, card.Fields); }
         return card;
     }
 
@@ -333,6 +351,29 @@ public sealed partial class RecordEngine : IDisposable
     /// record with strings files. A text of a localized plugin with no text in the language asked is named too.
     /// </summary>
     public List<string> TextNotes(LoadedRecord rec, IEnumerable<JsonNode?> values)
+    {
+        if (rec.Partial == null) return TextNotesOf(rec, values);
+        // A merged record's texts are of several plugins: each is spoken of as its own plugin's (GAPS S286)
+        var by = new List<(LoadedRecord Home, List<JsonNode?> Values)>();
+        void Take(string? field, JsonNode? v)
+        {
+            var home = field == null ? rec : HomeOf(rec, field);
+            if (by.FirstOrDefault(x => x.Home.Ref == home.Ref).Values is not { } list) by.Add((home, list = new()));
+            list.Add(v);
+        }
+        foreach (var v in values)
+            if (v is JsonObject whole && whole.Parent == null && whole.ContainsKey("FormKey")) foreach (var (name, child) in whole) Take(name, child);
+            else Take(FieldOf(v), v);
+        return by.SelectMany(x => TextNotesOf(x.Home, x.Values)).Distinct().ToList();
+
+        static string? FieldOf(JsonNode? v)
+        {
+            while (v?.Parent is { } up) { if (up.Parent == null) return up is JsonObject ? v.GetPropertyName() : null; v = up; }
+            return null;
+        }
+    }
+
+    List<string> TextNotesOf(LoadedRecord rec, IEnumerable<JsonNode?> values)
     {
         string language = Sessions.Language.ToString();
         var census = new TextCensus();
@@ -355,6 +396,8 @@ public sealed partial class RecordEngine : IDisposable
                     : $" {string.Join(", ", localized)}, which also hold this record, are localized: ask for one of their versions (plugin {localized[^1]}, the last loaded) for its {language} text.";
             notes.Add(note);
         }
+        if (census.NoText > 0)
+            notes.Add($"{(census.NoText == 1 ? "1 text" : $"{census.NoText:N0} texts")} here {(census.NoText == 1 ? "has" : "have")} only an ID ({(census.NoText == 1 ? "" : "one: ")}{census.FirstId:X8}) that gives no text, so {(census.NoText == 1 ? "it reads" : "they read")} as empty: {rec.Session.StringsLookup?.WhyNone() ?? $"{plugin}'s strings files don't hold it"}.");
         if (census.Missing > 0)
             notes.Add($"{(census.Missing == 1 ? "1 text" : $"{census.Missing:N0} texts")} here {(census.Missing == 1 ? "has" : "have")} no {language} text in {plugin}'s strings files: {(census.Missing == 1 ? "it holds" : "they hold")} {string.Join(", ", census.Held)}.");
         return notes;
@@ -400,7 +443,12 @@ public sealed partial class RecordEngine : IDisposable
     }
 
     /// <summary>"Fields" mode: the named fields. A field the JSON leaves out gives its default where the schema says the field is always there.</summary>
-    public List<FieldValue> Fields(LoadedRecord rec, IEnumerable<string> names) => FieldLookup.Fields(Schema, Card(rec), names);
+    public List<FieldValue> Fields(LoadedRecord rec, IEnumerable<string> names)
+    {
+        var card = Card(rec);
+        CardDefaults.AddToConditions(Schema, card.Fields);
+        return FieldLookup.Fields(Schema, card, names);
+    }
 
     /// <summary>Evidence for one field: the raw subrecord bytes, the field's slice, the Mutagen field, the xEdit path.</summary>
     public Evidence Evidence(LoadedRecord rec, string field) =>

@@ -358,6 +358,21 @@ public sealed class MaterialsReport
     readonly ReportSession _s;
     readonly PathWalker _walker;
 
+    /// <summary>Why this game has nothing for this report, or null where it has (GAPS S279): only Starfield has .mat files and
+    /// the compiled databases of them. It answered "none, 0 missing" in the other games.</summary>
+    public static string? NotInThisGame =>
+#if GAME_STARFIELD
+        null;
+#elif GAME_FALLOUT4
+        "materials reads Starfield's .mat files and the databases compiled from them. Fallout 4's own material files (.bgsm, .bgem) aren't read yet, so nothing was checked";
+#else
+        $"materials reads Starfield's .mat files and the databases compiled from them. {GameInfo.Name} has no material files (its meshes name their textures themselves), so there is nothing to check";
+#endif
+    internal const string NotInThisGameFix = "ask assets (assets <plugin>, or check <plugin> --what assets) for the files a plugin's records name: its meshes, its texture sets' textures and more";
+
+    /// <summary>Ends a question about materials in a game that has none, with the reason.</summary>
+    internal static void NeedMaterials() { if (NotInThisGame is { } why) throw new ReportException(why, NotInThisGameFix); }
+
     public MaterialsReport(ReportSession session)
     {
         _s = session;
@@ -528,6 +543,7 @@ public sealed class MaterialsReport
 
     public MaterialsAnswer Materials(string plugin, MaterialsOptions? options = null)
     {
+        NeedMaterials();
         options ??= new MaterialsOptions();
         return _s.Run(scope =>
         {
@@ -608,7 +624,7 @@ public sealed class MaterialsReport
                         bool loose = store.IsLoose(f.Path);
                         byte[] bytes;
                         try { bytes = loose ? File.ReadAllBytes(Path.Combine(store.DataFolder, f.Path)) : f.Bytes(); }
-                        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { answer.Notes.Add($"{f.Path} couldn't be read from {(loose ? "its loose file" : a.Name)}: {e.Message}."); continue; }
+                        catch (Exception e) when (ArchiveStore.ReadFault(e)) { answer.Notes.Add($"{f.Path} couldn't be read from {(loose ? "its loose file" : a.Name)}: {e.Message}."); continue; }
                         if (loose) answer.MeshesLooseOverOwn++;
                         FromMesh(bytes, loose ? $"{f.Path} (loose)" : f.Path, true);
                     }
@@ -630,7 +646,7 @@ public sealed class MaterialsReport
                 if (hit.Origin == FileOrigin.Own || !readOutside.Add(hit.FoundAs!)) continue; // read above, or already
                 byte[] bytes;
                 try { bytes = finder.Read(hit); }
-                catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { answer.Notes.Add($"{hit.FoundAs} couldn't be read from {hit.Where}: {e.Message}."); continue; }
+                catch (Exception e) when (ArchiveStore.ReadFault(e)) { answer.Notes.Add($"{hit.FoundAs} couldn't be read from {hit.Where}: {e.Message}."); continue; } // (GAPS S282: Mutagen's archive exceptions too, here and below)
                 if (hit.Origin == FileOrigin.Loose) answer.MeshesLoose++;
                 else if (hit.Origin == FileOrigin.Master) answer.MeshesMasters++;
                 else answer.MeshesOther++;
@@ -677,7 +693,7 @@ public sealed class MaterialsReport
                 if (read[i] is { } have) return have;
                 MaterialDatabase db;
                 try { db = store.Database(archive, path); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+                catch (Exception e) when (ArchiveStore.ReadFault(e))
                 {
                     db = MaterialDatabase.Failed(path, archive == null ? "loose" : Path.GetFileName(archive), archive ?? Path.Combine(store.DataFolder, path), e.Message);
                 }
@@ -729,7 +745,7 @@ public sealed class MaterialsReport
                 var at = finder.Find(path);
                 if (at.Origin != FileOrigin.None) // one only in an archive the game doesn't load is read, as a material's own file is
                     try { file = MaterialFile.Read(JsonNode.Parse(finder.Read(at), documentOptions: jsonOptions), path); }
-                    catch (Exception e) when (e is JsonException or IOException or InvalidDataException or UnauthorizedAccessException) { }
+                    catch (Exception e) when (e is JsonException || ArchiveStore.ReadFault(e)) { }
                 return matFiles[path] = file;
             }
             var fileWalk = new MaterialFileWalk(LoadFile, GameContents, OtherContents);
@@ -746,7 +762,7 @@ public sealed class MaterialsReport
                 JsonNode? json;
                 try { json = JsonNode.Parse(finder.Read(hit), documentOptions: jsonOptions); }
                 catch (JsonException) { m.Problem = "not readable as a material (bad JSON)"; continue; }
-                catch (IOException e) { m.Problem = "couldn't be read: " + e.Message; continue; }
+                catch (Exception e) when (ArchiveStore.ReadFault(e)) { m.Problem = "couldn't be read: " + e.Message; continue; }
                 if (!matFiles.TryGetValue(m.Path, out var file) || file == null) matFiles[m.Path] = file = MaterialFile.Read(json, m.Path);
                 if (file?.Root == null)
                 {

@@ -75,7 +75,10 @@ public sealed class Evidence
     public bool IsDefault { get; init; }
     public required string RecordSignature { get; init; }
     public string? Subrecord { get; init; }
-    public int? Offset { get; init; }
+    /// <summary>For a field whose own subrecord the record hasn't: the one a hand-written step fills it from (a Fallout 4 image
+    /// space of form version 15 or less has its HNAM, CNAM and TNAM values in ENAM). Null otherwise.</summary>
+    public string? FilledFrom { get; init; }
+    public int? Offset { get; internal set; }
     public int? Size { get; init; }
     public string? XEdit { get; init; }
     public string? Readable { get; init; }
@@ -89,7 +92,7 @@ public sealed class Evidence
     /// (GAPS S102). Null: every one.</summary>
     public int? Candidates { get; set; }
     /// <summary>For a field inside a list item: where the item and the field were found, or why they couldn't be.</summary>
-    public ItemPlace? Item { get; init; }
+    public ItemPlace? Item { get; internal set; }
     public List<string> Notes { get; } = new();
     /// <summary>The field is in the record's 24-byte header, not in a subrecord (its flags, FormID, versions: GAPS S88).</summary>
     public bool InHeader { get; init; }
@@ -101,7 +104,7 @@ public sealed class Evidence
         string address = InHeader ? $"{RecordSignature} record header" : Subrecord == null ? $"{RecordSignature}: the schema doesn't know which subrecord holds it" : $"{RecordSignature}/{Subrecord}";
         if (Offset != null) address += $", offset {Offset}";
         if (Size != null) address += $", {Size} byte{(Size == 1 ? "" : "s")}";
-        if (Slices.Count == 0) sb.Append("  file     ").Append(address).Append(Subrecord == null ? "" : Occurrences > 0 && Candidates == 0 ? $": none of the record's {Subrecord} subrecords is this field's" : $": the record has no {Subrecord} subrecord").Append('\n');
+        if (Slices.Count == 0) sb.Append("  file     ").Append(address).Append(Subrecord == null ? "" : Occurrences > 0 && Candidates == 0 ? $": none of the record's {Subrecord} subrecords is this field's" : $": the record has no {Subrecord} subrecord").Append(FilledFrom == null ? "" : $"; {FilledFrom}").Append('\n');
         foreach (var s in Slices)
         {
             string which = Occurrences > 1 ? $" (the {Ordinal(s.Occurrence + 1)} of {Occurrences.ToString("N0", CultureInfo.InvariantCulture)} {Subrecord} subrecords)" : "";
@@ -560,6 +563,8 @@ public static class FieldLookup
             Unknown = row.Def.Unknown, UnknownEvidence = row.Def.Unknown ? schema.Evidence(card.Signature, row.Def.Object, row.Def.Name) : null,
             Compressed = raw.Compressed,
             Occurrences = subrecord == null ? 0 : raw.Subrecords.Count(s => s.Signature == subrecord),
+            FilledFrom = row.Def.FilledBy is { } step && row.Def.Kind != "CustomLogic" && !raw.Subrecords.Any(s => s.Signature == subrecord)
+                && row.Def.CustomSubrecordList.FirstOrDefault(c => c != subrecord && raw.Subrecords.Any(s => s.Signature == c)) is { } from ? $"Mutagen's hand-written code ({step}) fills it from {from}" : null,
         };
         if (subrecord == null) return ev;
         if (place is { Located: true })

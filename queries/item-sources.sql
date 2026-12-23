@@ -3,12 +3,13 @@
 -- It follows leveled lists upwards: a list that holds the item, a list that holds that list, and so on, and then
 -- every container, NPC inventory and outfit that holds the item or one of those lists.
 -- It reads the load order as the game uses it (the winning copy of every record).
+-- What the dead drop (an NPC's death item) and what a plant gives is followed the same way.
 -- Not covered: items placed by hand in the world (see "placed"), and items a script gives. A vendor shows as the
 -- chest it sells from, a container; which vendor owns which chest is a placed reference and is not followed here.
 -- param: record | text | needed | The item, by EditorID or FormKey.
 -- param: plugin | text | optional | With the plugins scope: the plugins to look in, instead of the load order.
 -- scope: winners
--- column: Source | Leveled list, Recipe, Container, NPC or Outfit.
+-- column: Source | Leveled list, Recipe, Container, NPC, Outfit, "Drops when killed" (the NPC whose death item it is) or Plant (what harvesting it gives).
 -- column: Steps | How many leveled lists lie between the item and this source. 0: the source holds or makes the item itself.
 -- column: EditorID | The source's EditorID.
 -- column: FormKey | The source's FormKey.
@@ -42,4 +43,10 @@ FROM Npc_Items i JOIN reach r ON r.Node = i.Item_Item COLLATE NOCASE
 UNION ALL
 SELECT 'Outfit', r.Depth, i.EditorID, i.FormKey, edid(i.Value), NULL, 1, i.Plugin
 FROM Outfit_Items i JOIN reach r ON r.Node = i.Value COLLATE NOCASE
+UNION ALL
+SELECT 'Drops when killed', r.Depth, i.EditorID, i.FormKey, edid(i.DeathItem), NULL, 1, i.Plugin
+FROM Npc i JOIN reach r ON r.Node = i.DeathItem COLLATE NOCASE
+UNION ALL
+SELECT 'Plant', r.Depth, i.EditorID, i.FormKey, edid(i.Ingredient), NULL, 1, i.Plugin
+FROM Flora i JOIN reach r ON r.Node = i.Ingredient COLLATE NOCASE
 ORDER BY Steps, Source, EditorID, FormKey, Level;

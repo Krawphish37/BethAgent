@@ -74,6 +74,7 @@ static class JsonDefaultNotes
         var notes = new List<string>();
         var nowhere = new List<string>();
         var look = For(schema);
+        bool makes = toks.Any(t => t.Is("json_object") || t.Is("json_array") || t.Is("json_group_object") || t.Is("json_group_array"));
         List<string>? named = null; // the record types the SQL names, found on the first path that needs them
         var found = new List<(string Name, List<string> Defaults)>();
         for (int i = 0; i < toks.Count; i++)
@@ -85,7 +86,8 @@ static class JsonDefaultNotes
             if (Enclosed(toks, i)) continue;
 
             bool ofRecord = FromRecordJson(toks, i);
-            named ??= toks.Where(k => k.IsName && look.RecordTypes.ContainsKey(k.Text)).Select(k => look.RecordTypes[k.Text]).Distinct(StringComparer.Ordinal).ToList();
+            named ??= toks.Where(k => k.IsName && look.RecordTypes.ContainsKey(k.Text)).Select(k => look.RecordTypes[k.Text]).Distinct(StringComparer.Ordinal)
+                .Concat(toks.Where(k => k.IsName && k.Text.Contains('_')).SelectMany(k => ListItem(schema, look, k.Text))).Distinct(StringComparer.Ordinal).ToList();
             var ends = new List<FieldDef>();
             var seen = new HashSet<(string, int)>();
             bool strict = !ofRecord || named.Count == 0;
@@ -99,6 +101,10 @@ static class JsonDefaultNotes
                     var stops = named.Select(root => Follow(schema, root, path, 0, new HashSet<(string, int)>())).ToList();
                     if (stops.All(st => !st.Ok && st.Reason != null)) nowhere.Add($"'{t.Text}': {stops[0].Reason}");
                 }
+                // A path out of some other JSON (an item of json_each): its first field is one that nothing has (GAPS S278)
+                // (not where the SQL makes JSON of its own: its fields are the query's names, GAPS S282)
+                else if (strict && !makes && !look.Owners.ContainsKey(path[0]) && !NotInSchema.Contains(path[0]) && nowhere.Count < 4 && !nowhere.Any(n => n.StartsWith("'" + t.Text + "'", StringComparison.Ordinal)))
+                    nowhere.Add($"'{t.Text}': nothing in {GameInfo.Name} has a field {path[0]}");
                 continue;
             }
             var defaults = ends.Select(e => LeftOutDefault(schema, e)).ToList();
@@ -114,6 +120,30 @@ static class JsonDefaultNotes
         notes.Add($"A record's JSON leaves out a field that holds its default, so reading it from the JSON gives NULL there, not the default: {list}. "
              + "A NULL is the default, not \"nothing there\": write coalesce(<the read>, <the default>), or read the type's column of that name (or the Conditions table), which gives the default.");
         return notes;
+    }
+
+    /// <summary>First parts of a path that the JSON has and the schema's objects don't: an object's kind, a translated text's
+    /// parts, a dictionary's, the halves of a gendered value, a color's and a point's.</summary>
+    static readonly HashSet<string> NotInSchema = new(StringComparer.OrdinalIgnoreCase)
+        { "MutagenObjectType", "Value", "Key", "Values", "Language", "String", "StringsKey", "StringsSource", "StringsPlugin", "Tables", "TargetLanguage", "Male", "Female", "R", "G", "B", "A", "X", "Y", "Z", "W" };
+
+    /// <summary>What a list view's own Json is of: the object of one item of the list its name says (GAPS S278: a path that
+    /// names no field said nothing there). DialogResponses_Responses is a response, Quest_Stages_LogEntries a log entry.</summary>
+    static IEnumerable<string> ListItem(RecordSchema schema, Lookups look, string view)
+    {
+        var parts = view.Split('_');
+        if (!look.RecordTypes.TryGetValue(parts[0], out var root)) yield break;
+        var now = new List<string> { root };
+        foreach (string part in parts.Skip(1))
+        {
+            var next = new List<string>();
+            foreach (string obj in now)
+                foreach (string kind in new[] { obj }.Concat(schema.Model.Variants(obj)))
+                    if (schema.Model.Objects.ContainsKey(kind) && schema.Props(kind).FirstOrDefault(x => x.Name.Equals(part, StringComparison.OrdinalIgnoreCase)) is { } p)
+                        next.AddRange(new[] { p.Item?.RefObject, p.Main.RefObject }.OfType<string>());
+            now = next.Distinct(StringComparer.Ordinal).ToList();
+        }
+        foreach (string o in now) yield return o;
     }
 
     // Kinds that are one value in the JSON: nothing is below them

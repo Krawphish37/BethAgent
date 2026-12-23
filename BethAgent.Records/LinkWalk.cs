@@ -84,6 +84,9 @@ public sealed class LinkFields
     public bool ComponentsOnly { get; init; }
     /// <summary>For each field: the subrecords a record must hold to hold it (its reader's).</summary>
     public required IReadOnlyList<IReadOnlySet<string>> TriggersOf { get; init; }
+    /// <summary>The fields whose stored FFFFFFFF is no link (FieldDef.MaxIsNone: Mutagen reads it as null, a Fallout 4
+    /// response's Emotion; GAPS S252).</summary>
+    public IReadOnlySet<int> MaxIsNone { get; init; } = new HashSet<int>();
 
     readonly Dictionary<string, int> _index = new(StringComparer.Ordinal);
     readonly Dictionary<string, int> _unmarked = new(StringComparer.Ordinal);
@@ -103,6 +106,9 @@ public sealed class LinkFields
     /// <summary>Whether a link field is at or below a path (its kinds of object left out).</summary>
     public bool HasLinksUnder(string path) => _under.GetOrAdd(LinkByteWalker.Unmarked(path), p =>
         Paths.Any(x => LinkByteWalker.Unmarked(x) is var u && (u == p || u.StartsWith(p + ".", StringComparison.Ordinal) || u.StartsWith(p + "[", StringComparison.Ordinal))));
+
+    /// <summary>Whether a link field of the type may sit in this subrecord: one the schema places there, or one it places in none.</summary>
+    public bool MayHold(string subrecord) => Subrecords.Any(s => s == null || s == subrecord);
 
     /// <summary>The field a path names: exactly, or (a path without its kinds of object) the one field it can be.</summary>
     public int IndexOf(string path)
@@ -174,6 +180,9 @@ public sealed class LinkByteWalker
         return found;
     }
 
+    /// <summary>The link fields under a script struct's member (a script entry): an object property's, an object list's.</summary>
+    static readonly string[] StructMemberLinks = { ".Properties[*]{ScriptObjectProperty}.Object", ".Properties[*]{ScriptObjectListProperty}.Objects[*].Object" };
+
     static LinkFields MakeFields(RecordSchema schema, string type)
     {
         var m = schema.Model;
@@ -191,23 +200,30 @@ public sealed class LinkByteWalker
             paths.InsertRange(at, path);
             subs.InsertRange(at, path.Select(_ => (string?)"CTDA"));
         }
+        // A script struct's members (GAPS S250): each is a script entry again, which the schema's expansion doesn't open
+        // a second time, so their links (an object property's, an object list's) are added here, in the VMAD's layout
+        foreach (var r in rows.Where(r => !Nested(r) && r.Path.EndsWith("{ScriptStructProperty}.Members[*]", StringComparison.Ordinal)).DistinctBy(r => r.Path))
+            foreach (string tail in StructMemberLinks)
+                if (!paths.Contains(r.Path + tail)) { paths.Add(r.Path + tail); subs.Add(r.Subrecord); }
         var by = new string?[paths.Count];
         var left = new string?[paths.Count];
-        string? bulkySig = Enumerable.Range(0, WorldBytes.Paths.Length).Where(i => WorldBytes.NamesOf(i).Any(paths.Contains)).Select(i => BulkyOf(sig, i)).FirstOrDefault(x => x != null);
-        var f = new LinkFields { Bulky = bulkySig, ComponentsOnly = HeldBack.TryGetValue(sig, out var whole) && whole.Paths.Length == 0, Type = type, Paths = paths, Subrecords = subs, Left = left, By = by, Triggers = new HashSet<string>(StringComparer.Ordinal), TriggersOf = paths.Select(_ => (IReadOnlySet<string>)new HashSet<string>(StringComparer.Ordinal)).ToList() };
+        string? bulkySig = Enumerable.Range(0, WorldBytes.Paths.Length).Where(i => WorldBytes.NamesOf(i).Any(paths.Contains)).Select(i => BulkyOf(m, sig, i)).FirstOrDefault(x => x != null);
+        var maxIsNone = new HashSet<int>();
+        for (int i = 0; i < links.Count; i++) if (links[i].Def.MaxIsNone && paths.IndexOf(links[i].Path) is int at && at >= 0) maxIsNone.Add(at);
+        var f = new LinkFields { MaxIsNone = maxIsNone, Bulky = bulkySig, ComponentsOnly = HeldBack.TryGetValue(sig, out var whole) && whole.Paths.Length == 0, Type = type, Paths = paths, Subrecords = subs, Left = left, By = by, Triggers = new HashSet<string>(StringComparer.Ordinal), TriggersOf = paths.Select(_ => (IReadOnlySet<string>)new HashSet<string>(StringComparer.Ordinal)).ToList() };
         f.MakeIndex();
         var triggers = (HashSet<string>)f.Triggers;
         // The bulky subrecords' readers
         foreach (var (field, path) in Enumerable.Range(0, WorldBytes.Paths.Length).SelectMany(i => WorldBytes.NamesOf(i).Select(p => (i, p))))
         {
-            if (BulkyOf(sig, field) is not { } bulky) continue;
+            if (BulkyOf(m, sig, field) is not { } bulky) continue;
             int i = f.IndexOf(path);
             if (i >= 0) { by[i] = $"{bulky}'s byte reader (WorldBytes)"; triggers.Add(bulky); ((HashSet<string>)f.TriggersOf[i]).Add(bulky); }
         }
         // The hand-read layouts that apply to the type
         foreach (var h in m.HandLayouts.Where(h => h.Kind == "Record" && h.Sig == sig || h.Kind == "AnyRecord"))
         {
-            if (h.Kind == "Record" && SkipLayout(sig)) continue;
+            if (h.Kind == "Record" && SkipLayout(m, sig)) continue;
             foreach (var (path, subsOf) in LayoutLinks(m, h))
             {
                 int i = f.IndexOf(path);
@@ -361,12 +377,14 @@ public sealed class LinkByteWalker
 
     /// <summary>The bulky subrecord whose byte reader gives a WorldBytes field in a record of this signature (when the type
     /// has the field).</summary>
-    static string? BulkyOf(string sig, int field) => (sig, field) switch
+    static string? BulkyOf(SchemaModel m, string sig, int field) => BulkySubOf(sig, field) is { } b && WorldBytes.CanRead(m, b) ? b : null;
+
+    static string? BulkySubOf(string sig, int field) => (sig, field) switch
     {
         ("CELL" or "REFR", WorldBytes.Traversal) => "XTV2",
         (_, >= WorldBytes.NavWorldParent and <= WorldBytes.NavDoor) => "NVNM", // a navmesh, and a generic base form that holds one
         ("SFTR", WorldBytes.Patterns or WorldBytes.Patterns2) => "FNAM",
-        ("NAVI", >= WorldBytes.MiMesh and <= WorldBytes.MiDynamicDoor) => "NVMI",
+        ("NAVI", >= WorldBytes.MiMesh and <= WorldBytes.MiCell) => "NVMI",
         _ => null,
     };
 
@@ -379,7 +397,16 @@ public sealed class LinkByteWalker
 
     /// <summary>A record type whose own hand-read layout lays out only what a bulky reader reads (CELL's traversals,
     /// NAVI's map infos): its layout isn't walked.</summary>
-    internal static bool SkipLayout(string sig) => sig is "CELL" or "NAVI";
+    internal static bool SkipLayout(SchemaModel m, string sig) => sig is "CELL" or "NAVI" && Skips.GetOrAdd((m, sig), k =>
+    {
+        // Only where a bulky reader reads it: Starfield's XTV2 and NVMI. Fallout 3's and New Vegas's NAVI have no such
+        // reader, and their layout is the only reading of the map infos (GAPS S252)
+        var type = k.Item1.RecordTypes.FirstOrDefault(t => t.Sig == k.Item2)?.Name;
+        if (type == null) return false;
+        var paths = k.Item1.Expand(type).Select(r => r.Path).ToHashSet(StringComparer.Ordinal);
+        return Enumerable.Range(0, WorldBytes.Paths.Length).Any(i => BulkyOf(k.Item1, k.Item2, i) != null && WorldBytes.NamesOf(i).Any(paths.Contains));
+    });
+    static readonly ConcurrentDictionary<(SchemaModel, string), bool> Skips = new();
 
     /// <summary>Every FormID a hand-read layout names, as a schema path with the kinds its Cases pick, with the
     /// subrecords the layout reads.</summary>
@@ -465,10 +492,20 @@ public sealed class LinkByteWalker
     /// <param name="sigOf">The record type of the record a stored FormID names in the plugin read (null: none, or not
     /// known): an owner in a container entry's COED is a faction's, an NPC's or neither by it, as Mutagen's reader asks
     /// its record cache.</param>
-    public List<FoundLink> Walk(LinkFields fields, ReadOnlySpan<byte> head, ReadOnlySpan<byte> data, bool localized, Func<uint, string?>? sigOf = null)
-        => Walk(fields, RawRecord.FromInflated(head, data), localized, sigOf);
+    public List<FoundLink> Walk(LinkFields fields, ReadOnlySpan<byte> head, ReadOnlySpan<byte> data, bool localized, Func<uint, string?>? sigOf = null, Func<uint, bool>? inList = null)
+        => Walk(fields, RawRecord.FromInflated(head, data), localized, sigOf, inList);
 
-    public List<FoundLink> Walk(LinkFields fields, RawRecord raw, bool localized, Func<uint, string?>? sigOf = null) => Walk(fields, raw, localized, sigOf, null, null);
+    /// <param name="inList">Whether a stored FormID's first byte is a place in the plugin's master list
+    /// (<see cref="FormIdForms.InList"/>): with it, a condition parameter flagged as an index that holds a FormID all the
+    /// same is given as the link Mutagen says it is (<see cref="HeldLinks"/>).</param>
+    public List<FoundLink> Walk(LinkFields fields, RawRecord raw, bool localized, Func<uint, string?>? sigOf = null, Func<uint, bool>? inList = null)
+    {
+        _inList = inList;
+        try { return Walk(fields, raw, localized, sigOf, null, null); }
+        finally { _inList = null; }
+    }
+
+    Func<uint, bool>? _inList;
 
     /// <summary>
     /// Every value of the record's fields the generated layout reads, from its bytes (GAPS S153): the same walk as
@@ -485,17 +522,26 @@ public sealed class LinkByteWalker
     public void WalkValues(LinkFields fields, RawRecord raw, bool localized, IRecordValueSink sink, Func<uint, string?>? sigOf = null, Func<string, bool>? want = null, Func<int, object?>? component = null)
         => Walk(fields, raw, localized, sigOf, sink, want, component);
 
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(RecordSchema, string), bool> SharedUnevenly = new();
+    /// <summary>Several record types share the signature, and some have link fields and some none.</summary>
+    static bool SomeHaveNone(RecordSchema schema, string sig) => SharedUnevenly.GetOrAdd((schema, sig), k =>
+        k.Item1.TypesOf(k.Item2) is { Count: > 1 } types && types.Select(t => FieldsOf(k.Item1, t).Paths.Count).ToList() is var n && n.Contains(0) && n.Any(x => x > 0));
+
     List<FoundLink> Walk(LinkFields fields, RawRecord raw, bool localized, Func<uint, string?>? sigOf, IRecordValueSink? values, Func<string, bool>? want, Func<int, object?>? component = null)
     {
         Problems.Clear(); ProblemPaths.Clear();
         var found = new List<FoundLink>();
         var seen = new HashSet<(int, int)>();
         string sig = raw.Signature;
+        // A signature several record types share, asked for as one of them where the record's bytes say it is another that
+        // has no link field (an old Fallout 4 damage type: numbers, not links): it has none (GAPS S255)
+        if (values == null && SomeHaveNone(_schema, sig) && RecordClasses.For(_schema, sig)?.Invoke(raw) is { } own && own != fields.Type && FieldsOf(_schema, own).Paths.Count == 0) return found;
         void Add(string path, uint value, int sub, int offset)
         {
             int f = fields.IndexOf(path);
             if (f < 0) return;
             if (sub >= 0 && !seen.Add((sub, offset))) return;
+            if (value == uint.MaxValue && fields.MaxIsNone.Contains(f)) value = 0;
             found.Add(new FoundLink(f, value, sub, offset));
         }
         // The bulky subrecords, outside components
@@ -569,12 +615,22 @@ public sealed class LinkByteWalker
                     if (fields.IndexOf(p) >= 0) { Add(p, BinaryPrimitives.ReadUInt32LittleEndian(c[v.Offset..]), v.Sub, v.Offset); break; }
             }
             foreach (var p in hand.Problems) Problems.Add(p);
+            // A subrecord of a list the layout took only in part (GAPS S277): the walk hasn't all of the field's links
+            if (values == null && !SkipLayout(model, sig))
+                foreach (var (field, i) in ItemLocator.LeftAtTop(model, raw, hand, model.HandLayouts.Where(h => h.Kind == "Record" && h.Sig == sig)))
+                    // (one the layout gives no field, and that holds no link of the type: a Skyrim weather's RNAM, cloud speeds)
+                    if (field.Length == 0 && fields.MayHold(raw.Subrecords[i].Signature) || field.Length > 0 && (fields.HasLinksUnder(field) || fields.HasLinksUnder(field + "[*]")))
+                    {
+                        Problems.Add($"{field}: a {raw.Subrecords[i].Signature} that the hand-read layout doesn't take where it stands (subrecord {i})");
+                        ProblemPaths.Add(field.Length == 0 || fields.IndexOf(field) >= 0 ? field : field + "[*]");
+                        break;
+                    }
             // What a layout read is the layout's: the generated walk doesn't read it again
             bulkyAt.UnionWith(hand.Read);
         }
         // The generated layout
         if (values != null) { ItemLocator.Values(_schema, raw, _tables, fields.Type, localized, bulkyAt, sigOf, values, Problems, runs, want, walked, cutSet); return found; }
-        ItemLocator.Links(_schema, raw, _tables, fields.Type, localized, bulkyAt, fields.HasLinksUnder, sigOf, Add, Problems, ProblemPaths, fields.ComponentsOnly, runs, marks);
+        ItemLocator.Links(_schema, raw, _tables, fields.Type, localized, bulkyAt, fields.HasLinksUnder, sigOf, Add, Problems, ProblemPaths, fields.ComponentsOnly, runs, marks, _inList);
         found.Sort((a, b) => a.Subrecord != b.Subrecord ? a.Subrecord.CompareTo(b.Subrecord) : a.Offset.CompareTo(b.Offset));
         return found;
     }
@@ -601,7 +657,7 @@ public sealed class LinkByteWalker
             foreach (var key in reach.Keys.ToList())
                 if (Unmarked(key) is var u && held.Any(h => u == h || u.StartsWith(h + ".", StringComparison.Ordinal) || u.StartsWith(h + "[", StringComparison.Ordinal))) reach[key] = $"{bulky}'s byte reader's";
         }
-        if (!SkipLayout(sig))
+        if (!SkipLayout(m, sig))
         {
             // The runs the type's own layout cuts (a quest's aliases, a perk's ranks and effects …): each walked as the
             // object Mutagen's generated reader makes of it
@@ -617,14 +673,14 @@ public sealed class LinkByteWalker
         // components' BFCB): the value walk gives it from the layout where the generated walk comes to the field (GAPS
         // S164); where the walk can't come to it, it says the part above unread. Not what a bulky subrecord's byte
         // reader holds.
-        foreach (var h in m.HandLayouts.Where(h => h.Kind == "Record" && h.Sig == sig && !SkipLayout(sig) || h.Kind == "AnyRecord"))
+        foreach (var h in m.HandLayouts.Where(h => h.Kind == "Record" && h.Sig == sig && !SkipLayout(m, sig) || h.Kind == "AnyRecord"))
             foreach (var p in HandLaidOut.Paths(m, h))
                 if (!held.Any(x => p == x || p.StartsWith(x + ".", StringComparison.Ordinal) || p.StartsWith(x + "[", StringComparison.Ordinal))) reach[p] = null;
         // A list of subrecords the type's own layout cuts under a name no object of the type has (0.55.0-plain.8's QUST
         // StoryManagerConditions, the old fork's name, where Quest has UnusedConditions): the layout takes those
         // subrecords, and the object's list that holds them would read as empty (Quest_UnusedConditions gave no rows of
         // Starfield.esm's 1,007, 1.0.6 too). Every field in them, and the lists above it, is Mutagen's to give.
-        if (!SkipLayout(sig) && OutOfStepLists(k.Item1, k.Item2) is { Count: > 0 } outOfStep)
+        if (!SkipLayout(m, sig) && OutOfStepLists(k.Item1, k.Item2) is { Count: > 0 } outOfStep)
             foreach (var r in m.Expand(k.Item2))
             {
                 if (r.Subrecord == null || !outOfStep.TryGetValue(r.Subrecord, out var list)) continue;
@@ -635,7 +691,7 @@ public sealed class LinkByteWalker
             }
         // A list whose file holds only its first entries (a package's value blocks, which its template's input names
         // extend) isn't known from the bytes
-        if (!SkipLayout(sig))
+        if (!SkipLayout(m, sig))
             foreach (var list in PrefixLists(m, sig))
                 foreach (var key in reach.Keys.ToList())
                     if (Unmarked(key) is var u && (u == list + "[*]" || u.StartsWith(list + "[", StringComparison.Ordinal))) reach[key] = "the file holds only its first entries (a hand-read layout's prefix list)";
@@ -681,7 +737,7 @@ public sealed class LinkByteWalker
     {
         var m = schema.Model;
         string sig = m.Objects.TryGetValue(type, out var od) ? od.Sig ?? "" : "";
-        if (SkipLayout(sig)) return false;
+        if (SkipLayout(schema.Model, sig)) return false;
         foreach (var h in m.HandLayouts.Where(h => h.Kind == "Record" && h.Sig == sig || h.Kind == "AnyRecord"))
             if (HandLaidOut.Paths(m, h).Contains(plainPath)) return true;
         return false;
@@ -693,7 +749,7 @@ public sealed class LinkByteWalker
     {
         var m = schema.Model;
         string sig = m.Objects.TryGetValue(type, out var od) ? od.Sig ?? "" : "";
-        if (SkipLayout(sig)) return false;
+        if (SkipLayout(schema.Model, sig)) return false;
         foreach (var h in m.HandLayouts.Where(h => h.Kind == "Record" && h.Sig == sig || h.Kind == "AnyRecord"))
             if (HandLaidOut.Paths(m, h).Any(p => p == plainPath || p.StartsWith(plainPath + ".", StringComparison.Ordinal) || p.StartsWith(plainPath + "[", StringComparison.Ordinal))) return true;
         return false;
@@ -763,7 +819,7 @@ public sealed class LinkByteWalker
     /// subrecord (an AnyRecord's).</summary>
     bool Applies(HandLayout h, RawRecord raw)
     {
-        if (h.Kind == "Record" && h.Sig == raw.Signature && !SkipLayout(raw.Signature))
+        if (h.Kind == "Record" && h.Sig == raw.Signature && !SkipLayout(_schema.Model, raw.Signature))
         {
             var subs = LayoutSubs(_schema.Model, h);
             foreach (var s in raw.Subrecords) if (subs.Contains(s.Signature)) return true;
@@ -849,6 +905,7 @@ internal sealed partial class ItemLocator
     HashSet<int>? _linkSkip;
     Func<string, bool>? _linksUnder;
     Func<uint, string?>? _sigOf;
+    Func<uint, bool>? _inList;
     List<string>? _problemPaths;
     bool _componentsOnly;
     HashSet<int>? _hidden;
@@ -931,7 +988,7 @@ internal sealed partial class ItemLocator
     {
         var l = new ItemLocator(schema, raw, null, _ => "", null, tables) { _link = (_, _, _, _) => { }, _linkProblems = problems, _linkLocalized = localized, _linkSkip = skip, _linksUnder = _ => true, _sigOf = sigOf, _problemPaths = new List<string>(), _values = sink, _want = want, _hand = hand, _cuts = cuts };
         string ownSig = schema.Model.Objects.TryGetValue(type, out var typeDef) ? typeDef.Sig ?? "" : "";
-        var own = LinkByteWalker.SkipLayout(ownSig) ? new List<HandLayout>() : schema.Model.HandLayouts.Where(h => h.Kind == "Record" && h.Sig == ownSig).ToList();
+        var own = LinkByteWalker.SkipLayout(schema.Model, ownSig) ? new List<HandLayout>() : schema.Model.HandLayouts.Where(h => h.Kind == "Record" && h.Sig == ownSig).ToList();
         if (own.Count > 0)
         {
             l._laidOutTop = name => own.Any(h => HandLaidOut.Paths(schema.Model, h).Any(p => p == name || p.StartsWith(name + ".", StringComparison.Ordinal) || p.StartsWith(name + "[", StringComparison.Ordinal)));
@@ -954,29 +1011,8 @@ internal sealed partial class ItemLocator
             // its top), which no layout read: Mutagen's hand-written code may take it (a topic's QSTI after a QSTR, which
             // Mutagen's reader adds to the same list, where a SubRepeat's run ended), so what the layout names there
             // isn't known from the bytes
-            foreach (var h in own)
-            {
-                if (!hand.Used.Contains(HandLayoutWalk.NameOf(h))) continue;
-                var top = TopSubs(schema.Model, h);
-                if (top.Count == 0) continue;
-                int depth = 0;
-                for (int i = 0; i < raw.Subrecords.Count; i++)
-                {
-                    string s = raw.Subrecords[i].Signature;
-                    if (s == "BFCB") { depth++; continue; }
-                    if (s == "BFCE") { if (depth > 0) depth--; continue; }
-                    if (depth > 0 || hand.Read.Contains(i) || !top.TryGetValue(s, out var field)) continue;
-                    // (not one in a run the layout gives to Mutagen's generated reader: a region's land block's ICON, where
-                    // the region's own ICON is laid out at the record's top)
-                    // (nor one the layout passed over where it stood as the generated reader's: a patrol's INAM, where a
-                    // placed object's image space INAM is laid out after XRMR. Before this every Fallout 4 REFR with a
-                    // patrol went to Mutagen, and Skyrim's image space INAM was left out of the layout for it)
-                    bool inRun = hand.Passed.Contains(i);
-                    foreach (var run in hand.Runs.Values) if (i >= run.S && i < run.E) { inRun = true; break; }
-                    if (inRun) continue;
-                    sink.Unread(field, $"a {s} that Mutagen's hand-read layout doesn't take where it stands (subrecord {i})");
-                }
-            }
+            foreach (var (field, i) in LeftAtTop(schema.Model, raw, hand, own))
+                sink.Unread(field, $"a {raw.Subrecords[i].Signature} that Mutagen's hand-read layout doesn't take where it stands (subrecord {i})");
         }
         if (runs != null)
         {
@@ -1001,6 +1037,35 @@ internal sealed partial class ItemLocator
         }
         l._hidden = null;
         l._inRun = false;
+    }
+
+    /// <summary>The subrecords at the record's level of a signature the type's own layouts take there (<see cref="TopSubs"/>)
+    /// that no layout read, each with the field it is named there ("": the whole record): Mutagen's hand-written code may
+    /// take it (a topic's QSTI after a QSTR), so what the bytes give of the field isn't all.</summary>
+    internal static IEnumerable<(string Field, int At)> LeftAtTop(SchemaModel m, RawRecord raw, HandLayoutWalk hand, IEnumerable<HandLayout> own)
+    {
+        foreach (var h in own)
+        {
+            if (!hand.Used.Contains(HandLayoutWalk.NameOf(h))) continue;
+            var top = TopSubs(m, h);
+            if (top.Count == 0) continue;
+            int depth = 0;
+            for (int i = 0; i < raw.Subrecords.Count; i++)
+            {
+                string s = raw.Subrecords[i].Signature;
+                if (s == "BFCB") { depth++; continue; }
+                if (s == "BFCE") { if (depth > 0) depth--; continue; }
+                if (depth > 0 || hand.Read.Contains(i) || !top.TryGetValue(s, out var field)) continue;
+                // (not one in a run the layout gives to Mutagen's generated reader: a region's land block's ICON, where
+                // the region's own ICON is laid out at the record's top)
+                // (nor one the layout passed over where it stood as the generated reader's: a patrol's INAM, where a
+                // placed object's image space INAM is laid out after XRMR. Before this every Fallout 4 REFR with a
+                // patrol went to Mutagen, and Skyrim's image space INAM was left out of the layout for it)
+                bool inRun = hand.Passed.Contains(i);
+                foreach (var run in hand.Runs.Values) if (i >= run.S && i < run.E) { inRun = true; break; }
+                if (!inRun) yield return (field, i);
+            }
+        }
     }
 
     sealed class NotFollowed(string why) : Exception(why);
@@ -1040,9 +1105,9 @@ internal sealed partial class ItemLocator
     /// subrecords and its generated reader of the item's class reads each. <paramref name="marks"/>: the class the
     /// layout picked at a path.</param>
     internal static void Links(RecordSchema schema, RawRecord raw, Tables tables, string type, bool localized, HashSet<int> skip, Func<string, bool> linksUnder, Func<uint, string?>? sigOf, Action<string, uint, int, int> link, List<string> problems, List<string> problemPaths, bool componentsOnly = false,
-        List<(int S, int E, string Path)>? runs = null, IReadOnlyDictionary<string, string>? marks = null)
+        List<(int S, int E, string Path)>? runs = null, IReadOnlyDictionary<string, string>? marks = null, Func<uint, bool>? inList = null)
     {
-        var l = new ItemLocator(schema, raw, null, _ => "", null, tables) { _link = link, _linkProblems = problems, _linkLocalized = localized, _linkSkip = skip, _linksUnder = linksUnder, _sigOf = sigOf, _problemPaths = problemPaths, _componentsOnly = componentsOnly };
+        var l = new ItemLocator(schema, raw, null, _ => "", null, tables) { _inList = inList, _link = link, _linkProblems = problems, _linkLocalized = localized, _linkSkip = skip, _linksUnder = linksUnder, _sigOf = sigOf, _problemPaths = problemPaths, _componentsOnly = componentsOnly };
         if (runs != null)
         {
             // The record's own fields never see a run's subrecords: Mutagen's hand-written code took them
@@ -1165,8 +1230,33 @@ internal sealed partial class ItemLocator
             if (_componentsOnly && prefix.Length == 0 && g.Name != "Components") continue;
             // A value walk passes over what it isn't asked for
             if (wanted != null && !wanted[gi]) continue;
+            // A field with bytes of its own that a hand-written step sets again from another subrecord (a Fallout 4
+            // response's InterruptPercentage, from TRDA and then from a TNAM): where that one is there, Mutagen's value
+            if (_values != null && !g.Main.Custom && g.Own != null && g.Main.FilledBy is { } again && groups.FindIndex(o => o.Main.Kind == "CustomLogic" && o.Name == again) is >= 0 and var step
+                && groups[step].Own is { } stepSig && stepSig != g.Own && Enumerable.Range(from, Math.Max(0, to - from)).Any(x => Sig(x) == stepSig && (claims[x - from] == step || claims[x - from] < 0)))
+            {
+                Unread(PathOf(prefix, g.Name), $"set again from {stepSig} by Mutagen's hand-written code");
+                continue;
+            }
             // A field one of Mutagen's hand-read layouts names here: its values are the layout's (GAPS S164)
-            if (_values != null && HandNames(prefix) is { } named && named.Contains(g.Name)) { HandGroup(prefix, obj, gen, g); continue; }
+            if (_values != null && HandNames(prefix) is { } named && named.Contains(g.Name))
+            {
+                HandGroup(prefix, obj, gen, g);
+                // A field of the same subrecord that the layout passes over without naming it: not read, and said so. (An
+                // image space adapter's RadialBlurCenter among the named fields of DNAM was given as absent, 0, 0, when it
+                // was asked for beside one of them: GAPS S266)
+                if (g.Own != null && Enumerable.Range(from, Math.Max(0, to - from)).FirstOrDefault(x => claims[x - from] == gi && Sig(x) == g.Own && _linkSkip!.Contains(x), -1) >= 0)
+                    foreach (var b in groups)
+                        if (b != g && b.Own == g.Own && !named.Contains(b.Name) && b.Main.Kind is not ("CustomLogic" or "Break") && !claimedBy.ContainsKey(groups.IndexOf(b))
+                            && !(_cuts != null && _cuts.Contains(General(PathOf(prefix, b.Name)))))
+                            Unread(PathOf(prefix, b.Name), $"{g.Own} is a hand-read layout's, which doesn't name this field");
+                continue;
+            }
+            // A plain value the schema places in no subrecord and no layout names: hand-written code gives it, and nothing here
+            // says what. Unread, and said so. (A Skyrim perk effect's ActorValue, a number stored as a float that the layout
+            // steps over, was given as absent, the first actor value, Aggression: GAPS S269)
+            if (_values != null && g.Own == null && g.Kind == GroupKind.Single && g.Halves == null && g.Main.RefObject == null && !NoBytes(g.Main) && Unplaced(obj, g.Main))
+            { Unread(PathOf(prefix, g.Name), "the schema places it in no subrecord, and no hand-read layout names it"); continue; }
             // An object whose kind a subrecord of this object picks (PickedBySubrecord): the kind as Mutagen's hand-written
             // reader picks it, then its fields from the field's own subrecord as the kind's generated reader reads them
             if (_values != null && PickedBySubrecord(g.Main) is { } pick && groups.Count(o => o.Main.Subrecord == g.Main.Subrecord && !NoBytes(o.Main)) == 1)
@@ -1264,10 +1354,14 @@ internal sealed partial class ItemLocator
                                 continue;
                             }
                             // The subrecord's data block: this field, and the fields after it that share its subrecord
-                            // and took none of their own (a counted list after other values, a second list in STRD)
+                            // and took none of their own (a counted list after other values, a second list in STRD); not one
+                            // of the optional fields that each take a whole subrecord of the signature (a scene action's
+                            // PlayerPositiveSubtype and DialogueSubtype, both VENC, GAPS S252): the others are simply
+                            // absent here
                             var block = new List<Group> { g };
-                            for (int gj = 0; gj < groups.Count; gj++)
-                                if (gj != gi && groups[gj].Own == g.Own && groups[gj].Kind is GroupKind.Single or GroupKind.StructObj or GroupKind.GenderedOne or GroupKind.ListArray
+                            bool wholeEach = g.Main.Nullable && RepeatedSigs(groups).Contains(g.Own!);
+                            if (!ApartSigs(groups).Contains(g.Own!)) for (int gj = 0; gj < groups.Count; gj++)
+                                if (gj != gi && !(wholeEach && groups[gj].Main.Nullable) && groups[gj].Own == g.Own && groups[gj].Kind is GroupKind.Single or GroupKind.StructObj or GroupKind.GenderedOne or GroupKind.ListArray
                                     && !claimedBy.ContainsKey(gj) && !StepList(groups[gj].Main) && !StepList(g.Main)) block.Add(groups[gj]);
                             block.Sort((a, b) => groups.IndexOf(a).CompareTo(groups.IndexOf(b)));
                             Block(x, block, map, gen, prefix);
@@ -1323,7 +1417,7 @@ internal sealed partial class ItemLocator
                             // first subrecord a layout describes inside the item the generated reader reads (an object
                             // template that starts at its OBTS: the value walk takes the layout's values there)
                             if (_linkSkip!.Contains(s) && !(_hand != null && _hand.SubAt.TryGetValue(s, out var described) && described.Path == path)) { Unread(path, $"{Sig(s)} is a hand-read layout's"); continue; }
-                            string kind = Pick(item.RefObject!, s, e);
+                            string kind = Pick(item.RefObject!, s, e, itemMap);
                             LinkObject(kind, itemMap, item.GenericArg == "T" ? gen : item.GenericArg ?? gen, s, e, path + MarkOf(item.RefObject!, kind));
                         }
                         break;
@@ -1336,7 +1430,7 @@ internal sealed partial class ItemLocator
                             if (claims[x - from] != gi) continue;
                             int e = x;
                             while (e < to && claims[e - from] == gi) e++;
-                            string kind = Selectable(g.Main) ? Selected(g.Main.RefObject!, g.Main, obj, -1, default, 0, from, to) : Pick(g.Main.RefObject!, x, e);
+                            string kind = Selectable(g.Main) ? Selected(g.Main.RefObject!, g.Main, obj, -1, default, 0, from, to) : Pick(g.Main.RefObject!, x, e, g.Main.SigMap ?? g.Map);
                             LinkObject(kind, g.Main.SigMap ?? g.Map, g.Main.GenericArg == "T" ? gen : g.Main.GenericArg ?? gen, x, e, PathOf(prefix, g.Name) + MarkOf(g.Main.RefObject!, kind));
                             x = e - 1;
                         }
@@ -1573,7 +1667,12 @@ internal sealed partial class ItemLocator
             }
             if (f.Offset is int o && !f.OffsetRel) p = o + shift;
             // (a yes/no that is its subrecord's presence, Mutagen's boolAsMarker, is there with no bytes: a template's OBTF)
-            if (p >= content.Length && !(f.Kind == "Bool" && f.Size == 0 && content.Length == 0)) break;
+            // (so is a text alone in its subrecord: with no bytes Mutagen holds an empty text, not none: an animation graph's ENAM)
+            // (and bytes alone in their subrecord: Mutagen's generated ByteArray parse holds an empty array, not none: a scene
+            // phase's SPMV on rebuild.2)
+            if (p >= content.Length && !(content.Length == 0 && (f.Kind == "Bool" && f.Size == 0
+                || f.Kind == "String" && f.Subrecord != null && block.Count == 1 && !f.Translated && f.TextForm is null or "NullTerminate" or "NullTerminateIfNotEmpty"
+                || f.Kind == "ByteArray" && f.Size == null && f.Subrecord != null && block.Count == 1))) break;
             // A step Mutagen's hand-written code reads (a component's BFCB text): nothing after it in the subrecord to find
             if ((f.Kind == "CustomLogic" || f.Custom && !StepList(f) && !PlacedFill(f)) && !Selectable(f) && !(_inRun && f.Custom && RunGenerated(f)) && i == block.Count - 1) { Unread(PathOf(prefix, f.Name), "read by Mutagen's hand-written code"); passed = true; break; }
             // A value Mutagen reads by hand, when the schema places the next field: the walk goes on there
@@ -1702,6 +1801,13 @@ internal sealed partial class ItemLocator
 
     /// <summary>A property Mutagen adds beyond its XML (Versioning, a data block's DataTypeState …): no bytes of its own,
     /// except a region data's DataType.</summary>
+    static readonly HashSet<string> PlainKinds = new(StringComparer.Ordinal) { "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float", "Double", "Half", "Percent",
+        "Enum", "String", "FormLink", "FormLinkOrIndex", "ByteArray", "Color", "AssetLink", "P2Float", "P3Float", "P2Int16", "P3Int16", "P2Int32", "Bool" };
+
+    /// <summary>A plain value of an object that is no struct, with no subrecord, no place, and no step known to fill it.</summary>
+    bool Unplaced(string obj, FieldDef f) => PlainKinds.Contains(f.Kind) && f.Subrecord == null && f.Offset == null && f.FilledBy == null && f.CustomSubrecordList.Count == 0
+        && f.LayoutOffsetNumber == null && f.MaleMarker == null && f.FemaleMarker == null && !(_m.Objects.TryGetValue(f.Object, out var o) && o.Struct);
+
     static bool NoBytes(FieldDef f) => f.Source != null && !(f.Object == "RegionData" && f.Name == "DataType") || f.Kind is "Break" or "Marker";
 
     /// <summary>Reads one field of an object from <paramref name="p"/> in a subrecord's content and gives where it ends.</summary>
@@ -1710,6 +1816,14 @@ internal sealed partial class ItemLocator
         if (NoBytes(f)) return p;
         string path = PathOf(prefix, f.Name);
         if (f.Custom && Selectable(f)) return SelectedObject(x, content, p, f, map, gen, path);
+        // A hand-written field or step of a proven fixed size in place (HandFills.ProvenSizes: a race's Flags and Flags2):
+        // its bytes are passed over; a value walk leaves its value to Mutagen's code
+        if (f.CustomSize is int stepSize)
+        {
+            if (_values != null && f.Kind != "CustomLogic") Unread(path, "read by Mutagen's hand-written code");
+            if (p + stepSize > content.Length) throw new NotFollowed($"{f.Name}: {stepSize} bytes at offset {p} run past the end of its subrecord");
+            return p + stepSize;
+        }
         // Inside a run, hand-written code may hand an object's subrecord to the object's generated reader (RunGenerated)
         if ((f.Kind == "CustomLogic" || f.Custom && !StepList(f) && !PlacedFill(f)) && !(f.Custom && _inRun && RunGenerated(f))) throw new NotFollowed($"{f.Name} is read by hand-written Mutagen code, so where it and the fields after it stand isn't known");
         switch (f.Kind)
@@ -1728,12 +1842,16 @@ internal sealed partial class ItemLocator
                 }
                 else if (f.Note != null && Regex.Match(f.Note, @"always (\d+) items") is { Success: true } fixedCount) n = int.Parse(fixedCount.Groups[1].Value, CultureInfo.InvariantCulture);
                 else if (f.Size is int whole && item.Size is int each && each > 0) n = whole / each;
-                for (long k = 0; n < 0 ? p < content.Length : k < n; k++)
+                // Texts one after another to the subrecord's end, with one zero byte more after the last (a creature's
+                // NIFZ and KFFZ): Mutagen's ParseTrimNullEnding reads while more than one byte is left, so that byte is
+                // no text (GAPS S261: it was an empty last entry)
+                int rest = n < 0 && item is { Kind: "String", RefObject: null } && (item.TextForm ?? "NullTerminate") == "NullTerminate" ? 1 : 0;
+                for (long k = 0; n < 0 ? p < content.Length - rest : k < n; k++)
                 {
                     if (p > content.Length) throw new NotFollowed($"{f.Name}: its entries run past the end of {Sig(x)}");
                     p = Item(x, content, p, item, g.Map ?? map, gen, Each(path, k));
                 }
-                return p;
+                return rest > 0 ? content.Length : p;
             }
             case "Object":
             {
@@ -1782,7 +1900,7 @@ internal sealed partial class ItemLocator
     /// stands (here:Int32: a magic effect's archetype, a location target), the bits of another field (field:Flags:bit=0,2,4:
     /// what a book teaches), another field's value (field:TypeParse:UInt16: a terminal menu item's target), or the record
     /// type of the record the FormID where it stands names (linkTarget: a container entry's owner).</summary>
-    bool Selectable(FieldDef f) => f.RefObject is { } ro && TargetsOf(ro).Count > 1 && f.SelectedBy is { } s && (s is "here:Int32" or "linkTarget" || s.StartsWith("field:", StringComparison.Ordinal));
+    bool Selectable(FieldDef f) => f.RefObject is { } ro && TargetsOf(ro).Count > 1 && f.SelectedBy is { } s && (s is "here:Int32" || s.StartsWith("linkTarget", StringComparison.Ordinal) || s.StartsWith("field:", StringComparison.Ordinal));
 
     /// <summary>
     /// The kind a selector picks (<see cref="Selectable"/>), as Mutagen's hand-written reader picks it: a kind's
@@ -1797,12 +1915,15 @@ internal sealed partial class ItemLocator
         var targets = TargetsOf(ro);
         string sel = f.SelectedBy!;
         long v;
-        if (sel == "linkTarget")
+        if (sel.StartsWith("linkTarget", StringComparison.Ordinal))
         {
             if (x < 0 || p + 4 > content.Length) throw new NotFollowed($"{f.Name}: the FormID that picks its kind isn't in {(x < 0 ? "a subrecord" : Sig(x))}");
             if (_sigOf == null) throw new NotFollowed($"{f.Name}: its kind is the record type of the record its FormID names, which this read can't look up");
             uint id = BinaryPrimitives.ReadUInt32LittleEndian(content[p..]);
             string? sig = id == 0 ? null : _sigOf(id);
+            // (linkTarget:FFFFFFFF=FACT: a named record of no kind's type, and the four bytes after it these: that kind)
+            if (sel.Length > 10 && !targets.Any(t => sig != null && _m.Objects[t.Name].SelectorValue == sig) && p + 8 <= content.Length
+                && BinaryPrimitives.ReadUInt32LittleEndian(content[(p + 4)..]) == uint.Parse(sel.AsSpan(11, 8), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture)) sig = sel[20..];
             return targets.FirstOrDefault(t => sig != null && _m.Objects[t.Name].SelectorValue == sig)?.Name
                 ?? targets.FirstOrDefault(t => _m.Objects[t.Name].SelectorValue == "*")?.Name
                 ?? throw new NotFollowed($"{f.Name}: no kind of {ro} for a link to {sig ?? "nothing"}");
@@ -2249,7 +2370,7 @@ internal sealed partial class ItemLocator
         string links = PathOf(prefix, "ConfigurationLinks");
         bool ascii = text.IndexOfAnyInRange((byte)0x80, (byte)0xFF) < 0;
         var stream = ascii ? ActivityStream(text)
-            : ActivityStream(System.Text.Encoding.UTF8.GetBytes(Mutagen.Bethesda.Plugins.Meta.GameConstants.Get(GameInfo.Release).Encodings.NonTranslated.GetString(text)));
+            : ActivityStream(System.Text.Encoding.UTF8.GetBytes(TextEncodings.NonTranslated.GetString(text)));
         var item = _values == null ? null : _m.Objects["Activity"].Fields.FirstOrDefault(d => d.Path == "ConfigurationLinks[*]");
         if (_values != null && (!ascii || item == null)) Unread(links, ascii ? "a perk activity's links, which the schema names otherwise" : "a perk activity's text that isn't plain ASCII: Mutagen finds its FormIDs in the text it decoded, not at their bytes");
         long k = 0;
@@ -2377,7 +2498,7 @@ internal sealed partial class ItemLocator
 
     /// <summary>The kind of an object that is a run of subrecords: a component's by its BFCB text, a condition's by its
     /// CTDA flags, else the one kind the schema has.</summary>
-    string Pick(string refObj, int s, int e)
+    string Pick(string refObj, int s, int e, string? map = null)
     {
         var targets = TargetsOf(refObj);
         if (targets.Count == 1) return targets[0].Name;
@@ -2385,6 +2506,9 @@ internal sealed partial class ItemLocator
         if (od.SelectedBy == "subrecord:BFCB:string" && s < e && Sig(s) == "BFCB")
             return Selectors.ComponentKind(_m, _raw.Content(_raw.Subrecords[s])) ?? throw new NotFollowed($"BFCB \"{System.Text.Encoding.Latin1.GetString(_raw.Content(_raw.Subrecords[s])).TrimEnd('\0')}\" names no component kind the schema has");
         if (IsCondition(refObj) && s < e && Sig(s) == "CTDA") return ConditionKind(s);
+        // Kinds that each start with a subrecord of their own (a script's references, an SCRO or an SCRV): the item's first
+        // subrecord picks the kind, as Mutagen's generated reader switches on it (GAPS S252)
+        if (s < e && od.SelectedBy == null && KindByFirstSubrecord(refObj, map, Sig(s)) is { } one) return one;
         throw new NotFollowed($"{refObj} has {targets.Count} kinds, and the bytes don't say which (its selector: {od.SelectedBy ?? "none in the schema"})");
     }
 
@@ -2407,8 +2531,16 @@ internal sealed partial class ItemLocator
     {
         var content = _raw.Content(_raw.Subrecords[s]);
         if (content.Length == 0) throw new NotFollowed("an empty CTDA");
+        // A game with one kind of condition (Fallout 3, New Vegas, Oblivion: Mutagen's Condition, no ConditionFloat and
+        // ConditionGlobal) has it whatever the flags say (GAPS S252)
+        if (_m.Variants("Condition").Count == 0 && _m.Objects.TryGetValue("Condition", out var only) && !only.Abstract) return "Condition";
         string bit = (content[0] & 4) != 0 ? "1" : "0";
         foreach (var v in _m.Variants("Condition")) if (_m.Objects[v].SelectorValue == bit) return v;
+        // Skyrim's and Fallout 4's XML mark no selector: Mutagen's hand-written reader picks the kind by the same bit
+        // Starfield's XML names (field:Flags:bit=2): ConditionGlobal when it is set, else ConditionFloat (GAPS S252)
+        if (_m.Variants("Condition").All(v => _m.Objects[v].SelectorValue == null)
+            && _m.Objects.ContainsKey("ConditionGlobal") && _m.Objects.ContainsKey("ConditionFloat"))
+            return bit == "1" ? "ConditionGlobal" : "ConditionFloat";
         throw new NotFollowed($"no kind of condition has the selector value {bit}");
     }
 
@@ -2419,6 +2551,26 @@ internal sealed partial class ItemLocator
         var content = _raw.Content(_raw.Subrecords[s]);
         string kind = ConditionKind(s);
         string at = path + MarkOf(refObj, kind);
+        // Skyrim and Fallout 4: no field of a condition placed by their XML; Mutagen's hand-written reader followed by
+        // ConditionParameters.HandLinks (GAPS S252)
+        if (!_m.Ancestry(kind).Any(o => o.Fields.Any(f => f.LayoutOffsetNumber != null))
+            && ConditionParameters.HandLinks(_m, content, (name, v, lo) => _link!(at + ".Data" + (name.StartsWith('{') ? "" : ".") + name, v, s, lo), _inList))
+        {
+            // A global condition's global: the FormID at 4, after the flags byte and Unknown1 (Skyrim's
+            // FillBinaryFunctionParseCustom; Fallout 4's ConditionGlobal reader after the condition's own structs)
+            if (_m.Objects[kind].Fields.FirstOrDefault(f => f.Name == "ComparisonValue") is { Kind: "FormLink" } && content.Length >= 8)
+                _link!(at + ".ComparisonValue", BinaryPrimitives.ReadUInt32LittleEndian(content[4..]), s, 4);
+            return;
+        }
+        // A game whose XML lays out no condition (Fallout 3, New Vegas, Oblivion) has BethAgent's own layout of Mutagen's
+        // hand-written reader (inputs\<game>\HandReadLayouts.xml, Define Condition): its FormIDs (GAPS S252)
+        if (!_m.Ancestry(kind).Any(o => o.Fields.Any(f => f.LayoutOffsetNumber != null))
+            && HandLayoutWalk.DefineLinks(_m, _raw, s, "Condition") is { } laid)
+        {
+            foreach (var (field, lo) in laid)
+                if (lo + 4 <= content.Length) _link!(at + "." + field, BinaryPrimitives.ReadUInt32LittleEndian(content[lo..]), s, lo);
+            return;
+        }
         foreach (var o in _m.Ancestry(kind))
             foreach (var f in o.Fields)
                 if (f.LayoutOffsetNumber is int lo && f.Path == f.Name && (f.Kind is "FormLink" || f.LinkTo != null) && lo + 4 <= content.Length)
@@ -2437,7 +2589,7 @@ internal sealed partial class ItemLocator
                 _link!(at + ".Data." + f.Name, v, s, lo);
             }
         // The function's parameters (GAPS S156): the kind its index picks, its link fields from byte 12
-        ConditionParameters.Links(_m, content, (name, v, lo) => _link!(at + ".Data." + name, v, s, lo));
+        ConditionParameters.Links(_m, content, (name, v, lo) => _link!(at + ".Data." + name, v, s, lo), _inList);
     }
 
     /// <summary>A field of a condition or of its data that the record XML places in the CTDA: at its layoutOffset (a
@@ -2492,6 +2644,8 @@ internal sealed partial class ItemLocator
             Unread(dataPath, "a condition whose function no kind of ConditionData takes");
             return;
         }
+        // Skyrim's GetVATSValue: its kind is picked by Mutagen's own code, from a value at byte 12 (GAPS S252)
+        if (_m.Objects[dataKind].Abstract) { Unread(dataPath, "its kind is picked by Mutagen's own code (GetVATSValue's value function)"); return; }
         int at = _m.Objects["Condition"].Fields.FirstOrDefault(f => f.Name == "Data")?.LayoutOffsetNumber ?? 12;
         var own = new List<(FieldDef Field, int Sub, int At, int End)>();
         foreach (var f in _m.Objects[dataKind].Fields.OrderBy(f => f.Ord))
@@ -2525,7 +2679,11 @@ internal sealed partial class ItemLocator
         }
         _values.Object(dataPath, KindName(dataKind, null));
         foreach (var f in data) Give(dataPath, f);
-        foreach (var (f, sub, lo, hi) in own) _values.Value(PathOf(dataPath, f.Name), f, sub, lo, hi);
+        bool flagged = (ctda[0] & ConditionParameters.IndexFlags) != 0;
+        foreach (var (f, sub, lo, hi) in own)
+            // (a flagged parameter whose number may be a FormID all the same: a link by Mutagen, by the master list)
+            if (flagged && f.Kind == "FormLinkOrIndex" && hi - lo == 4 && HeldLinks.MayHold(BinaryPrimitives.ReadUInt32LittleEndian(ctda.AsSpan(lo)))) Unread(PathOf(dataPath, f.Name), "a FormID where the condition's flags say an index");
+            else _values.Value(PathOf(dataPath, f.Name), f, sub, lo, hi);
     }
 
     /// <summary>The schema's side of <see cref="ConditionValues"/>: a condition at <paramref name="at"/> reached, and each

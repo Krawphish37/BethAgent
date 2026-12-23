@@ -31,6 +31,8 @@ public sealed class BuildResult
     public PairStats Pairs = null!;
     public List<PairRow> PairRows = new();
     public int RecordRootChecked, RecordRootMissing, EvidenceRows, EvidenceMatched, Annotations;
+    /// <summary>Evidence rows left out though their own field is of the same kind: its subrecord was cut anew.</summary>
+    public List<string> EvidenceDropped = new();
     /// <summary>Record types with xEdit's name for them (GAPS S98).</summary>
     public int RecordTypesNamed;
     public int Objects, ObjectFields, UnknownFields, Paths, Leaves, LeavesWithSubrecord;
@@ -127,6 +129,15 @@ public static class Generator
 
         // 4. xEdit names
         res.PairRows = Inputs.ReadPairs(o.PairsFile);
+        // Paths the rebuilt Mutagen renamed, read as their new names (pair-renames.tsv beside the pairs)
+        string renames = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(o.PairsFile))!, "pair-renames.tsv");
+        if (File.Exists(renames))
+        {
+            var map = File.ReadLines(renames).Where(l => l.Length > 0 && !l.StartsWith('#')).Select(l => l.Split('\t'))
+                .ToDictionary(c => (c[0], c[1]), c => c[2]);
+            foreach (var p in res.PairRows)
+                if (map.TryGetValue((p.Sig, p.MutagenPath), out var renamed)) p.MutagenPath = renamed;
+        }
         res.Pairs = PairMatcher.Match(model, res.PairRows);
         // 4a. xEdit's record type names (GAPS S98)
         var recordNames = Inputs.ReadRecordNames(o.RecordNamesFile);
@@ -136,7 +147,16 @@ public static class Generator
         // 5. Evidence for unknown fields
         var evidence = Inputs.ReadEvidence(o.EvidenceFile);
         foreach (var e in evidence)
-            e.Matched = model.Objects.TryGetValue(e.Object, out var eo) && eo.Fields.Any(f => f.Name == e.Field && f.Path == f.Name);
+            // (of the same kind: a field of another kind under the name is other bytes, cut another way since)
+            e.Matched = model.Objects.TryGetValue(e.Object, out var eo) && eo.Fields.Any(f => f.Name == e.Field && f.Path == f.Name && SameKind(e.XmlType, f));
+        // (and none of a subrecord's fields when one of them is another kind now: the bytes were cut anew, and a name that
+        // stayed may be other bytes too. A biome object's Unknown2 and Unknown4 showed "1 x49855" and hold 0 everywhere;
+        // the 1s are its Unknown5 and Unknown13)
+        foreach (var g in evidence.GroupBy(e => (e.Object, e.Subrecord)).Where(g => g.Any(e => model.Objects.TryGetValue(e.Object, out var eo) && eo.Fields.FirstOrDefault(f => f.Name == e.Field && f.Path == f.Name) is { } f && !SameKind(e.XmlType, f))))
+        {
+            res.EvidenceDropped.AddRange(g.Where(e => e.Matched).Select(e => $"{e.Object}.{e.Field}"));
+            foreach (var e in g) e.Matched = false;
+        }
         res.EvidenceRows = evidence.Count; res.EvidenceMatched = evidence.Count(e => e.Matched);
 
         // 6. Hand-kept units and remarks
@@ -146,6 +166,11 @@ public static class Generator
             var f = model.Objects.TryGetValue(a.Object, out var ao) ? ao.Fields.FirstOrDefault(x => x.Path == a.Field) : null;
             if (f == null) throw new SchemaException($"{o.AnnotationsFile}: there is no field {a.Object}.{a.Field} in this Mutagen version. Fix or remove the row.");
             if (a.Unit.Length > 0) f.Unit = a.Unit;
+            if (a.XEdit.Length > 0)
+            {
+                if (f.Enum != null || f.XEdit != null) throw new SchemaException($"{o.AnnotationsFile}: {a.Object}.{a.Field} has {(f.Enum != null ? $"the names of {f.Enum}" : $"xEdit's name \"{f.XEdit}\"")} in this Mutagen version. Take the row's xEdit name out.");
+                f.XEdit = a.XEdit; f.Readable = PairMatcher.ReadableName(a.XEdit, f.Name);
+            }
             if (a.Remark.Length > 0) f.Note = f.Note == null ? a.Remark : f.Note + "; " + a.Remark;
         }
         res.Annotations = annotations.Count;
@@ -255,6 +280,7 @@ public static class Generator
             Say($"  the Creation Kit's names ({model.Ck.Source}): {ck.Classes} classes ({ck.TypeNames} named), {ck.Enums} enums; {ck.Fields} fields ({ck.FieldNames} named, {ck.Ranges} with a range), {ck.Members} enum members ({ck.MemberNames} named); {ck.Hidden} hidden, {ck.ToolTips} tooltips; Mutagen objects {ck.MutagenObjects}, fields {ck.MutagenFields}, enum members {ck.MutagenEnumMembers}");
         else Say("  the Creation Kit's names: not read (--ck-names none: the schema is built without them)");
         Say($"  record types with xEdit's name {res.RecordTypesNamed} of {model.RecordTypes.Count}; objects and lists of record types named after the xEdit element their fields sit in: {res.Pairs.Containers.Count} paths, {res.Pairs.ContainerFieldsNamed} container fields");
+        if (res.EvidenceDropped.Count > 0) Say($"  evidence left out, its subrecord was cut anew: {string.Join(", ", res.EvidenceDropped)}");
         Say($"  fields with an xEdit name {res.Pairs.FieldsNamed} ({res.Pairs.FlagFieldsNamed} sets of flags named after the element their flags sit in), enum members with one {res.Pairs.EnumMembersNamed}; evidence rows {res.EvidenceMatched} of {res.EvidenceRows} matched; annotations {res.Annotations}");
         return res;
     }
@@ -289,14 +315,14 @@ public static class Generator
         CREATE TABLE Meta (Key TEXT PRIMARY KEY, Value TEXT) WITHOUT ROWID;
         CREATE TABLE RecordTypes (Sig TEXT NOT NULL, Type TEXT PRIMARY KEY, File TEXT, Fields INTEGER, Paths INTEGER, Unknown INTEGER, Named INTEGER, XEdit TEXT) WITHOUT ROWID;
         CREATE TABLE Objects (Name TEXT PRIMARY KEY, Base TEXT, Abstract INTEGER, Sig TEXT, ObjType TEXT, Struct INTEGER, FixedSize INTEGER, Variants INTEGER, File TEXT,
-            Marker TEXT, EndMarker TEXT, Contains TEXT, HandRead TEXT, SelectedBy TEXT, SelectorValue TEXT, ConditionFunction TEXT, CkClass TEXT, CkName TEXT, ShortCircuit TEXT, SelectorEnum TEXT) WITHOUT ROWID;
+            Marker TEXT, EndMarker TEXT, Contains TEXT, HandRead TEXT, SelectedBy TEXT, SelectorValue TEXT, ConditionFunction TEXT, CkClass TEXT, CkName TEXT, ShortCircuit TEXT, SelectorEnum TEXT, BaseSigMap TEXT) WITHOUT ROWID;
         CREATE TABLE ObjectFields (Object TEXT NOT NULL, Ord INTEGER NOT NULL, Path TEXT NOT NULL, Name TEXT NOT NULL, Kind TEXT NOT NULL, Subrecord TEXT,
             Offset INTEGER, OffsetRel INTEGER, Size INTEGER, StartsSubrecord INTEGER, Nullable INTEGER, InList INTEGER, RefObject TEXT, LinkTo TEXT, Enum TEXT,
             DefaultValue TEXT, Translated INTEGER, Unknown INTEGER, Custom INTEGER, Property INTEGER, SigMap TEXT, GenericArg TEXT, ClrType TEXT,
             Readable TEXT, XEdit TEXT, XEditPairs INTEGER, Unit TEXT, Note TEXT, Marker TEXT, EndMarker TEXT, StringsTable TEXT, CounterLength INTEGER, TextForm TEXT,
             LayoutOffset TEXT, LayoutBits TEXT, LayoutSubrecord TEXT, LayoutEncoding TEXT, LayoutDroppedBits TEXT, LayoutPresentWhen TEXT, LayoutGroup TEXT, SelectedBy TEXT,
             LayoutMap TEXT, Source TEXT, ReadOnly INTEGER, CkName TEXT, CkField TEXT, CustomSubrecords TEXT, CustomFills TEXT, FilledBy TEXT, SelectorEnum TEXT, GenderRecord TEXT, MaleMarker TEXT, FemaleMarker TEXT, MaxIsNone INTEGER, ItemMarker TEXT, ItemEndMarker TEXT,
-            IntegerType TEXT, Multiplier TEXT, Divisor TEXT, BelowFormVersion INTEGER, OldBytes TEXT, FromFormVersion INTEGER, LayoutSize INTEGER, NoneValue INTEGER, PRIMARY KEY (Object, Ord)) WITHOUT ROWID;
+            IntegerType TEXT, Multiplier TEXT, Divisor TEXT, BelowFormVersion INTEGER, OldBytes TEXT, FromFormVersion INTEGER, LayoutSize INTEGER, NoneValue INTEGER, CustomSize INTEGER, PRIMARY KEY (Object, Ord)) WITHOUT ROWID;
         CREATE TABLE HandLayouts (Ord INTEGER PRIMARY KEY, Kind TEXT NOT NULL, Sig TEXT, Object TEXT, Name TEXT, Xml TEXT NOT NULL);
         CREATE TABLE ObjectAncestors (Object TEXT NOT NULL, Level INTEGER NOT NULL, Ancestor TEXT NOT NULL, PRIMARY KEY (Object, Level)) WITHOUT ROWID;
         CREATE TABLE ObjectTargets (Ref TEXT NOT NULL, Idx INTEGER NOT NULL, Target TEXT NOT NULL, Marker TEXT NOT NULL, PRIMARY KEY (Ref, Idx)) WITHOUT ROWID;
@@ -338,9 +364,10 @@ public static class Generator
             CASE WHEN f.StartsSubrecord THEN 0 WHEN f.OffsetRel THEN {BASE} + f.Offset ELSE f.Offset END,
             {DEPTH}, {STACK}, {SORT} || (9 - a.Level) || printf('%04d', f.Ord) || '.', ({INLIST} OR f.InList), f.RefObject";
         string Fill(string sig, string type, string p, string q, string ctx, string map, string gen, string bas, string depth, string stack, string sort, string inlist)
-            => row.Replace("{SIG}", sig).Replace("{TYPE}", type).Replace("{P}", p).Replace("{Q}", q).Replace("{CTX}", ctx).Replace("{MAP}", map).Replace("{GEN}", gen)
+            => row.Replace("{SIG}", sig).Replace("{TYPE}", type).Replace("{P}", p).Replace("{Q}", q).Replace("{CTX}", ctx).Replace("{MAP}", $"(CASE WHEN a.Level > 0 AND oo.BaseSigMap IS NOT NULL THEN oo.BaseSigMap || coalesce(',' || ({map}), '') ELSE ({map}) END)").Replace("{GEN}", gen)
                   .Replace("{BASE}", bas).Replace("{DEPTH}", depth).Replace("{STACK}", stack).Replace("{SORT}", sort).Replace("{INLIST}", inlist);
         const string joins = @"
+              JOIN Objects oo ON oo.Name = a.Object -- a field inherited through BaseRecordTypeOverrides (S252)
               JOIN ObjectFields f ON f.Object = a.Ancestor
               JOIN Objects o ON o.Name = f.Object
               LEFT JOIN Objects ro ON ro.Name = f.RefObject";
@@ -374,6 +401,16 @@ public static class Generator
             ? def.Name
             : path.Split('.')[^1].Replace("[*]", "");
 
+    /// <summary>Whether evidence taken of a field of the XML type <paramref name="xml"/> (ByteArray[3], RefDirect) is about
+    /// the bytes <paramref name="f"/> reads today: the same kind, whole numbers by their size.</summary>
+    static bool SameKind(string xml, FieldDef f)
+    {
+        string kind = xml.Split('[')[0];
+        static string Plain(string k) => k switch { "RefDirect" => "Object", "RefList" or "Array" => "List", "UInt8" or "Int8" => "8", "UInt16" or "Int16" => "16", "UInt32" or "Int32" => "32", "UInt64" or "Int64" => "64", _ => k };
+        if (Plain(kind) != Plain(f.Kind)) return false;
+        return !(xml.Contains('[') && f.Size is int size && int.TryParse(xml[(xml.IndexOf('[') + 1)..].TrimEnd(']'), out int was) && was != size);
+    }
+
     static void Write(string outDb, SchemaModel model, List<PairRow> pairs, List<PairMatcher.ContainerName> containers, List<EvidenceRow> evidence,
         Dictionary<string, (int Fields, int Paths, int Unknown, int Named)> typeStats, List<(string, string)> meta)
     {
@@ -393,7 +430,7 @@ public static class Generator
             foreach (var o in model.Objects.Values.OrderBy(o => o.Name, StringComparer.Ordinal))
             {
                 Insert(con, "Objects", o.Name, o.Base, o.Abstract, o.Sig, o.ObjType, o.Struct, o.FixedSize, model.Variants(o.Name).Count, o.File,
-                    o.Marker, o.EndMarker, o.Contains.Count > 0 ? string.Join(",", o.Contains) : null, o.HandRead, o.SelectedBy, o.SelectorValue, o.ConditionFunction, o.CkClass, o.CkName, o.ShortCircuit, o.SelectorEnum);
+                    o.Marker, o.EndMarker, o.Contains.Count > 0 ? string.Join(",", o.Contains) : null, o.HandRead, o.SelectedBy, o.SelectorValue, o.ConditionFunction, o.CkClass, o.CkName, o.ShortCircuit, o.SelectorEnum, o.BaseSigMap);
                 int level = 0;
                 foreach (var a in model.Ancestry(o.Name)) Insert(con, "ObjectAncestors", o.Name, level++, a.Name);
                 foreach (var t in model.Targets(o.Name)) Insert(con, "ObjectTargets", o.Name, t.Idx, t.Name, t.Marker);
@@ -405,7 +442,7 @@ public static class Generator
                         f.Readable, f.XEdit, f.XEditPairs, f.Unit, f.Note, f.Marker, f.EndMarker, f.StringsTable, f.CounterLength, f.TextForm,
                         f.LayoutOffset, f.LayoutBits, f.LayoutSubrecord, f.LayoutEncoding, f.LayoutDroppedBits, f.LayoutPresentWhen, f.LayoutGroup, f.SelectedBy, f.LayoutMap, f.Source, f.ReadOnly, f.CkName, f.CkField,
                         f.CustomSubrecords, f.CustomFills, f.FilledBy, f.SelectorEnum, f.GenderRecord, f.MaleMarker, f.FemaleMarker, f.MaxIsNone, f.ItemMarker, f.ItemEndMarker,
-                        f.IntegerType, f.Multiplier, f.Divisor, f.BelowFormVersion, f.OldBytes, f.FromFormVersion, f.LayoutSize, f.NoneValue);
+                        f.IntegerType, f.Multiplier, f.Divisor, f.BelowFormVersion, f.OldBytes, f.FromFormVersion, f.LayoutSize, f.NoneValue, f.CustomSize);
             }
             int hl = 0;
             foreach (var h in model.HandLayouts) Insert(con, "HandLayouts", ++hl, h.Kind, h.Sig, h.Object, h.Name, h.Xml);
@@ -440,7 +477,7 @@ public static class Generator
                     "whole value" => p.MutagenPath[..^(p.Part!.Length + (p.Part.StartsWith('#') ? 0 : 1))],
                     _ => null,
                 };
-                if (named != null && seen.Add((p.Sig, named)))
+                if (named != null && !p.ByKind && seen.Add((p.Sig, named)))
                     Insert(con, "PairNames", p.Sig, named, p.XEditPath, PairMatcher.ReadableName(PairMatcher.LastName(p.XEditPath), MutagenName(model, p, named)));
             }
             // A set of flags no pair names as a whole: the xEdit element all its flags sit in (PairMatcher.FlagParent)
@@ -456,7 +493,7 @@ public static class Generator
                     Insert(con, "PairNames", c.Sig, c.Path, c.XEditPath, PairMatcher.ReadableName(PairMatcher.LastName(c.XEditPath), c.Def.Name));
             var seenEv = new HashSet<(string, string, string)>();
             foreach (var e in evidence)
-                if (seenEv.Add((e.Sig, e.Object, e.Field)))
+                if (e.Matched && seenEv.Add((e.Sig, e.Object, e.Field)))
                     Insert(con, "UnknownEvidence", e.Sig, e.Object, e.Field, e.RecordClass, e.XmlType, e.Subrecord, e.Kinds, e.RecordsWithField, e.RecordsNonDefault, e.Instances,
                         e.InstancesNonDefault, e.DistinctValues, e.RecordsNonDefaultOfficial, e.NeverSet, e.Priority, e.Note, e.Evidence, e.TopValues, e.Matched);
 

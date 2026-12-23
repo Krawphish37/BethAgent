@@ -5,7 +5,8 @@
 // item 14; measured again in notes\fix-j82-sqlite-memory.md). So the statement's own connection looks at the process's
 // private bytes, the figure the service's limit is held against, every 1,000 steps of SQLite's machine, at most every
 // 10 ms, and stops the statement (as a cancel does) once they pass the limit less a small margin, before the service's
-// watchdog would stop the whole command. It also stops a statement whose temporary files pass what one statement may
+// watchdog would stop the whole command. One allocation too big for what is left is refused before it is made
+// (SqliteAllocator.cs, GAPS S111). It also stops a statement whose temporary files pass what one statement may
 // write (TempFilesLimit: 4 times the command's memory, 4 to 32 GB; GAPS S110), take half the free space of their drive,
 // or leave less than the engine keeps free (QueryOptions.ScratchSpareMB).
 using System.Diagnostics;
@@ -40,6 +41,7 @@ public sealed partial class QueryEngine
             // allow_heavy let a statement whose estimate passed the limit write its estimate and half again (Session.TempFiles.cs)
             _tempCapMB = Math.Max(TempFilesLimit(_e._options, _limitMB), _tempAllowedMB);
             _nextLook = _nextDiskLook = 0;
+            SqliteAllocator.Watch(_stopMB);
             if (_stopMB <= 0 && _diskAtStartMB < 0) return;
             _watch ??= _ => Look();
             raw.sqlite3_progress_handler(_con.Handle!, 1000, _watch, null);
@@ -47,6 +49,7 @@ public sealed partial class QueryEngine
 
         void WatchStop()
         {
+            SqliteAllocator.Done();
             try { if (_con.Handle is { } h) raw.sqlite3_progress_handler(h, 0, null, null); }
             catch (ObjectDisposedException) { }
         }
@@ -127,6 +130,8 @@ public sealed partial class QueryEngine
                     narrow + raise);
             if (_stoppedBy == "disk")
                 return new QueryException($"the query was stopped: its temporary files left {GB(_stoppedAtMB)} GB free on the drive of {_tempRoot}", narrow + "; or free some disk space there");
+            if (_stoppedBy == "allocation")
+                return new QueryException($"the query was stopped: one value or list of it would have taken this command to {GB(_stoppedAtMB)} GB of memory, and one command may use {GB(_limitMB)} GB", narrow + raise);
             if (outOfMemory)
                 return new QueryException(_limitMB > 0 ? $"SQLite ran out of memory for this query (this command may use {GB(_limitMB)} GB)" : "SQLite ran out of memory for this query", narrow + raise);
             return new QueryException($"the query was stopped: it took this command to {GB(_stoppedAtMB)} GB of memory, and one command may use {GB(_limitMB)} GB", narrow + raise);

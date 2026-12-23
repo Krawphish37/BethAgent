@@ -10,6 +10,8 @@
     <RootNamespace>BethAgent.Query</RootNamespace>
     <Version>0.1.0</Version>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- SqliteAllocator.cs: the functions SQLite calls for its memory -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,14 +19,15 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
     <InternalsVisibleTo Include="bethquery-tests" />
     <InternalsVisibleTo Include="bethquery" />
+    <InternalsVisibleTo Include="bethcolumns" />
   </ItemGroup>
 
   <!-- The shipped stored queries (milestone M10) travel with this library, in a folder queries\ beside the program.
        queries\ holds Starfield's, queries\<Game>\ those whose SQL differs in that game. Another game gets its own and,
        from queries\, the ones that use only fields it has. -->
   <PropertyGroup Condition="'$(Game)' != 'Starfield'">
-    <SharedQueries>broken-links;counts;find;links-to;multi-edits;new;overrides;placed</SharedQueries>
-    <SharedQueries Condition="'$(Game)' == 'Skyrim' Or '$(Game)' == 'Fallout4'">$(SharedQueries);keyword-users;kw;scripts-used;vmad</SharedQueries>
+    <SharedQueries>broken-links;counts;find;links-to;multi-edits;new;overrides</SharedQueries>
+    <SharedQueries Condition="'$(Game)' == 'Skyrim' Or '$(Game)' == 'Fallout4'">$(SharedQueries);keyword-users;kw;placed;scripts-used;vmad</SharedQueries>
     <SharedQueries Condition="'$(Game)' == 'Fallout4'">$(SharedQueries);appr;omod;omod-properties;templates</SharedQueries>
   </PropertyGroup>
   <ItemGroup>
@@ -32,7 +35,7 @@
     <StoredQuery Condition="'$(Game)' == 'Starfield'" Include="..\queries\*.sql" />
     <StoredQuery Condition="'$(Game)' != 'Starfield'" Include="@(SharedQuery->'..\queries\%(Identity).sql')" />
     <StoredQuery Condition="'$(Game)' != 'Starfield'" Include="..\queries\$(Game)\*.sql" />
-    <StoredQuery Condition="'$(Game)' == 'FalloutNV'" Include="..\queries\Fallout3\*.sql" />
+    <StoredQuery Condition="'$(Game)' == 'FalloutNV'" Include="..\queries\Fallout3\*.sql" Exclude="..\queries\Fallout3\items.sql" />
     <StoredQuery Condition="'$(Game)' != 'Starfield'" Include="..\queries\$(Game)\examples.tsv" />
     <None Include="@(StoredQuery)" Link="queries\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>

@@ -157,6 +157,8 @@ namespace BethAgent.Engine
             public List<string> Fields = new();
             public List<int> Unread = new();
             public List<(int Entry, string Name)> Names = new();
+            /// <summary>Another program held the plugin's strings files: its names may be missing.</summary>
+            public bool StringsHeld;
             public string? Why;
             public long Foreign;
         }
@@ -365,6 +367,7 @@ namespace BethAgent.Engine
                 }
             }
             result.Fields = sink.Paths.ToList();
+            result.StringsHeld = session.StringsLookup is { Held: true };
             return true;
         }
 
@@ -401,6 +404,8 @@ namespace BethAgent.Engine
             // Rule 5 of the design's section 6: a plugin that changed while it was walked isn't trusted
             QuickStamp now;
             try { now = QuickStamp.Read(p.Path); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { now = default; }
+            // (its names would be kept as missing, under a key that says nothing of it, GAPS S282)
+            if (job.Results.Any(r => r.StringsHeld)) { report.Changed++; report.Problems.Add($"{p.Name}'s strings files were held by another program while it was walked: it is walked again the next time"); return; }
             if (now != p.Stamp) { report.Changed++; report.Problems.Add($"{p.Name} changed while it was walked: it is walked again the next time"); return; }
 
             var fields = new List<string>();

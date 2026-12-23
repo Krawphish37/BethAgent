@@ -25,6 +25,8 @@ public sealed class VersionRow
     public RecordDiff? Diff { get; set; }
     /// <summary>For the third version on: the record's own fields that differ from the first version.</summary>
     public List<string>? FieldsAgainstFirst { get; set; }
+    /// <summary>A move against the first version, in words (the fields name it <see cref="RecordDiff.GroupParent"/>).</summary>
+    public string? MovedAgainstFirst { get; set; }
     public string? FirstPlugin { get; set; }
     /// <summary>Why this version couldn't be read or compared.</summary>
     public string? Problem { get; set; }
@@ -78,8 +80,9 @@ public sealed class VersionsAnswer : CompareAnswer
         foreach (var r in Loaded) body.Rows.Add(Row(r, o));
         if (NotLoaded.Count > 0)
         {
-            body.Rows.Add($"Not loaded ({N(NotLoaded.Count)}): in Data, not in the load order. They take no part in who wins.");
-            foreach (var r in NotLoaded) body.Rows.Add(Row(r, o));
+            // (the heading and the first version under it are one row, so the pages count versions: GAPS S279)
+            string heading = $"Not loaded ({N(NotLoaded.Count)}): in Data, not in the load order. They take no part in who wins.\n";
+            foreach (var r in NotLoaded) { body.Rows.Add(heading + Row(r, o)); heading = ""; }
         }
     }
 
@@ -88,7 +91,7 @@ public sealed class VersionsAnswer : CompareAnswer
         var lines = new List<string>();
         string where = r.Loaded ? $"load order {r.Position}{(r.Slot.Length > 0 ? ", slot " + r.Slot : "")}" : "not loaded";
         string role = (r.IsOwner ? "the record's own plugin" : "override") + (r.IsWinner ? ", WINNER" : "");
-        string head = $"- {r.Plugin} ({where}; {role}{(r.Merged != null ? "; a partial form, compared merged over the version before it" : "")})";
+        string head = $"- {r.Plugin} ({where}; {role}{(r.Merged != null ? "; a partial form, compared merged over the version before it in the load order" : "")})";
         if (r.Problem != null) lines.Add($"{head}: {r.Problem}");
         else if (r.Diff == null) lines.Add($"{head}: the first version.");
         else if (r.Diff.DifferentTypes) lines.Add($"{head}: a record of a different type than in {r.Against}.");
@@ -97,7 +100,7 @@ public sealed class VersionsAnswer : CompareAnswer
         if (r.Diff != null && !r.Diff.Same) lines.AddRange(FieldLines(r.Diff, o, "    "));
         else if (r.Diff != null && o.Detail) lines.AddRange(FieldLines(r.Diff, o, "    "));
         if (r.FieldsAgainstFirst != null)
-            lines.Add($"    against {r.FirstPlugin}, the first version: {(r.FieldsAgainstFirst.Count == 0 ? "nothing differs" : string.Join(", ", r.FieldsAgainstFirst))}");
+            lines.Add($"    against {r.FirstPlugin}, the first version: {(r.FieldsAgainstFirst.Count == 0 ? "nothing differs" : string.Join(", ", r.FieldsAgainstFirst.Select(f => f == RecordDiff.GroupParent ? r.MovedAgainstFirst ?? f : f)))}");
         return string.Join('\n', lines);
     }
 }
@@ -130,7 +133,7 @@ public sealed partial class Comparer
             foreach (var (r, p) in holders)
             {
                 var info = Index.Describe(r);
-                bool loaded = p.Order.Enabled;
+                bool loaded = p.InPlay;
                 var row = new VersionRow
                 {
                     Plugin = p.Name, Label = info.Label, Signature = info.Signature, Position = p.Order.Position, Slot = p.Order.Slot, Loaded = loaded,
@@ -155,6 +158,7 @@ public sealed partial class Comparer
                         var d = Diff(first, view, Options(label));
                         row.FirstPlugin = first.Plugin;
                         row.FieldsAgainstFirst = d.DifferentTypes ? new List<string> { "(another type)" } : d.TopFields;
+                        row.MovedAgainstFirst = d.Values.FirstOrDefault(x => x.Top == RecordDiff.GroupParent)?.Readable;
                     }
                 }
                 if (loaded) { previous = view; first ??= view; }

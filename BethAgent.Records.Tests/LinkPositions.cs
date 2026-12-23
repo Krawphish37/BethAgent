@@ -44,7 +44,7 @@ static partial class LinkPositions
                 {
                     var raw = e.Raw(new RecordRef(p.Id, entry));
                     if (raw.Data.Length > 16_000_000) return walker;
-                    var found = walker.Walk(fields, raw, session.Localized, id => null);
+                    var found = walker.Walk(fields, raw, session.Localized, id => null, FormIdForms.InList(p.FormIds));
                     RecordValuePositions pos;
                     try { pos = session.Positions(raw); }
                     catch (RecordException x) { problems.Add($"{plugin} {t.Sig} {raw.FormId:X8}: {x.Message}"); return walker; }
@@ -84,7 +84,7 @@ static partial class LinkPositions
                         uint value = BinaryPrimitives.ReadUInt32LittleEndian(raw.Content(raw.Subrecords[v.SubrecordIndex]).Slice(v.Offset, 4));
                         if (value == 0) continue;
                         Interlocked.Increment(ref mutagenLinks);
-                        if (!walked.Contains((v.SubrecordIndex, v.Offset)) && !IndexNotLink(schema, t.Name, v.Path, raw, v))
+                        if (!walked.Contains((v.SubrecordIndex, v.Offset)) && !(IndexNotLink(schema, t.Name, v.Path, raw, v) && !(HeldLinks.MayHold(value) && FormIdForms.InList(p.FormIds)(value))))
                             problems.Add($"{plugin} {t.Sig} {raw.FormId:X8}: Mutagen read the link {v.Path} ({value:X8}) at #{v.SubrecordIndex + 1} {v.Subrecord} offset {v.Offset}; the walk found none there");
                     }
                     Interlocked.Add(ref links, l1); Interlocked.Add(ref held, h1); Interlocked.Increment(ref records);

@@ -61,6 +61,8 @@ public sealed class RecordView
     /// <summary>Set when this is a partial form merged over the version before it (CompareSession.Merge): says so,
     /// as "SFBGS00D.esm's partial form merged over Starfield.esm". Null for a record as it is written.</summary>
     public string? Merged { get; init; }
+    /// <summary>Set when this is a winning partial form that couldn't be laid over the version under it, as written: says so, and why.</summary>
+    public string? NotLaid { get; init; }
     /// <summary>The plugins whose versions a merged record was made from, below this one.</summary>
     public IReadOnlyList<string> Through { get; init; } = Array.Empty<string>();
 }
@@ -228,7 +230,7 @@ public sealed partial class CompareSession : IDisposable
             files.Add(path);
             foreach (var mm in PluginHeader.Read(path)?.Masters ?? Array.Empty<string>()) queue.Enqueue(mm);
         }
-        var index = new HeaderIndex(PluginSource.FromFiles(files), new IndexOptions { ScratchFolder = Path.Combine(ScratchFolder, "index"), VersionText = VersionText, PluginsTxt = "", Ccc = "", StringFiles = new StringFiles(DataFolder), Refusals = new MutagenRefusals() });
+        var index = new HeaderIndex(PluginSource.FromFiles(files), new IndexOptions { ScratchFolder = Path.Combine(ScratchFolder, "index"), DataFolder = DataFolder, VersionText = VersionText, PluginsTxt = "", Ccc = "", StringFiles = new StringFiles(DataFolder), Refusals = new MutagenRefusals() });
         _open.Add(index);
         index.Refresh();
         if (index.Plugin(name) is not { Header: not null })
@@ -385,8 +387,9 @@ public sealed partial class CompareSession : IDisposable
     /// <summary>The load order the Data folder's index holds, as one line.</summary>
     public string LoadOrderLine()
     {
-        int enabled = Index.Plugins.Count(p => p.Order.Enabled);
-        string txt = LoadOrder.DefaultPluginsTxt(DataFolder);
+        // (the list the index was read by, which may be one of the user's own; and only the plugins the game can load)
+        int enabled = Index.Plugins.Count(p => p.Order.Enabled && !p.CantLoad);
+        string txt = Index.PluginsTxt;
         string when = File.Exists(txt) ? File.GetLastWriteTime(txt).ToString("yyyy-MM-dd HH:mm") : "(no plugins.txt)";
         return $"load order of {when} ({enabled} plugins loaded, {Index.Plugins.Count} in Data)";
     }

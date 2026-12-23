@@ -106,9 +106,10 @@ static class Threads
                     var r = list[round];
                     if (e.HeavyNote(r) != null) continue;
                     LoadedRecord rec;
-                    try { rec = e.Load(r); } catch (RecordException) { continue; }
+                    try { rec = e.Load(r); } catch (RecordException x) { Ctx.Check(false, $"a record Mutagen can't read, so nothing was checked of it: {x.Message}"); continue; }
                     byte[] kept = RecordSerializer.ToUtf8(rec.Record).ToArray();
-                    byte[] made = ToUtf8WithNewWriter(rec.Record);
+                    // (with a gendered text's absent half left out, as every read leaves it out: AbsentHalves, S254)
+                    byte[] made = AbsentHalves.Cut(ToUtf8WithNewWriter(rec.Record)).ToArray();
                     string text = RecordSerializer.ToJson(rec.Record);
                     records++; bytes += made.Length;
                     if (!kept.AsSpan().SequenceEqual(made) || !Encoding.UTF8.GetBytes(text).AsSpan().SequenceEqual(made))

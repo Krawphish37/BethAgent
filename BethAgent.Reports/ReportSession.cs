@@ -13,6 +13,9 @@ namespace BethAgent.Reports;
 /// <summary>One record of one plugin, with the engine that reads that plugin.</summary>
 public readonly record struct Hit(RecordEngine Engine, RecordRef Ref)
 {
+    /// <summary>It was asked for as the version the game uses: a partial form is read as the game has it, laid over the version before it
+    /// (GAPS S286). A version found in one plugin is read as that plugin wrote it.</summary>
+    public bool Won { get; init; }
     public IndexedPlugin Plugin => Engine.Index.Plugins[Ref.Plugin];
     public Entry Entry => Plugin.Segment![Ref.Entry];
     public string Signature => Plugin.Segment!.SignatureOf(Entry);
@@ -200,7 +203,7 @@ public sealed class ReportSession : IDisposable
     {
         var v = Index.Versions(owner, localId);
         if (v == null) return null;
-        return new Hit(Engine, v.Winner >= 0 ? v.Holders[v.Winner] : v.Holders[0]);
+        return new Hit(Engine, v.Winner >= 0 ? v.Holders[v.Winner] : v.Holders[0]) { Won = v.Winner >= 0 };
     }
 
     public Hit? Winner(string formKey) => HeaderIndex.TryParseFormKey(formKey, out var owner, out var id) ? Winner(owner, id) : null;
@@ -249,7 +252,12 @@ public sealed class ReportSession : IDisposable
     public RecordView View(ReadScope scope, Hit hit)
     {
         scope.Touch(hit.Engine, hit.Plugin.Name);
-        try { return Compare.View(hit.Engine, hit.Ref); }
+        try
+        {
+            if (!hit.Won) return Compare.View(hit.Engine, hit.Ref);
+            if (hit.Engine.PartialWinner(hit.Ref) is { Why: null } chain) foreach (var u in chain.Under) scope.Touch(hit.Engine, hit.Engine.Index.Plugins[u.Plugin].Name);
+            return Compare.AsGame(hit.Engine, hit.Ref);
+        }
         catch (CompareException e) { throw new ReportException(e.Message, e.Fix); }
     }
 

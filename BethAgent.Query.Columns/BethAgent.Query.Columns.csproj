@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Every column query reads from a record's own bytes, each alone, held against Mutagen's record (GAPS S261), for any
+       game. A developer's check, run by build/columns-check.sh; not part of a download. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>bethcolumns</AssemblyName>
+    <RootNamespace>BethAgent.Query.Columns</RootNamespace>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Runtime.TieredCompilation.CallCountingDelayMs" Value="0" />
+    <ProjectReference Include="..\BethAgent.Query\BethAgent.Query.csproj" />
+  </ItemGroup>
+
+</Project>

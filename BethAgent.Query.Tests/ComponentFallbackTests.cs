@@ -1,10 +1,11 @@
 // A component the byte readers don't read sends its record to Mutagen (GAPS S153).
 // No plugin of the Data folder this was written on holds an unknown component (one whose BFCB text names no kind the
 // schema has) or a block height adjustment's grid of surface blocks, so lists-all never meets one. Here a real
-// activator's bytes get such a component added after its last one. The unknown one's own column (X_Components.TypeName)
-// must then leave the record to Mutagen, and a reader that still answers must count the added component; the grid is
+// activator's bytes get such a component added after its last one. Mutagen refuses a record with an unknown component
+// (official's way; until 0.55.0-rebuild.1 it read one as an UnknownComponent), so the components' columns must leave such
+// a record to Mutagen, which says it can't be read; the grid is
 // read from the bytes (lists-all holds the real ones, of the surface patterns, against Mutagen's). As the file has the
-// record, they answer from the bytes: no type name, no grid row.
+// record, they answer from the bytes: no grid row.
 // A component put after the record's other subrecords is a second run of components, which Mutagen's reader reads in
 // the first one's place: every byte reader leaves such a record to Mutagen.
 using System.Buffers.Binary;
@@ -55,13 +56,11 @@ static class ComponentFallbackTests
         var catalog = c.Engine.Views.Catalog("Activator");
         var components = catalog.Lists["Activator_Components"];
         var grid = catalog.Lists["Activator_Components_SurfaceBlocks"];
-        var typeName = RawList.For(components, new[] { "ObjectType", "TypeName" }, c.Schema, catalog.Typed);
         var state = RawList.For(components, new[] { "ObjectType", "DAT2DataTypeState", "DAT2DataTypeStateRaw" }, c.Schema, catalog.Typed);
         var kinds = RawList.For(components, new[] { "ObjectType" }, c.Schema, catalog.Typed);
-        var together = RawList.For(components, new[] { "ObjectType", "TypeName", "DAT2DataTypeState" }, c.Schema, catalog.Typed);
         var value = RawList.For(grid, new[] { "Value" }, c.Schema, catalog.Typed);
-        Check(typeName != null && state != null && kinds != null && value != null && together != null,
-            $"a byte reader is missing: TypeName {typeName != null}, DAT2DataTypeState {state != null}, ObjectType {kinds != null}, the grid's Value {value != null}, TypeName with DAT2DataTypeState {together != null}");
+        Check(state != null && kinds != null && value != null,
+            $"a byte reader is missing: DAT2DataTypeState {state != null}, ObjectType {kinds != null}, the grid's Value {value != null}");
 
         // The first activators of Starfield.esm that have components
         var entries = p.Segment!.EntriesOf("ACTI").Take(400).ToArray();
@@ -74,18 +73,16 @@ static class ComponentFallbackTests
             var head = r.Head.ToArray();
             var data = r.Data.ToArray();
             var rows = new List<object?[]>();
-            // As the file has it: read from the bytes, no type name, no grid row
-            if (!typeName!.Read(head, data, plugin, rows)) { problems.Add("TypeName isn't read from the bytes of an activator as the file has it"); return; }
-            if (rows.Count == 0 || rows.Any(x => x[^1] != null)) { problems.Add($"an activator as the file has it: {rows.Count} components, a type name among them"); return; }
+            // As the file has it: read from the bytes, no grid row
+            if (!kinds!.Read(head, data, plugin, rows)) { problems.Add("ObjectType isn't read from the bytes of an activator as the file has it"); return; }
+            if (rows.Count == 0) { problems.Add("an activator as the file has it: no components"); return; }
             int had = rows.Count;
             rowsRead += had;
             rows.Clear();
             if (!value!.Read(head, data, plugin, rows) || rows.Count != 0) { problems.Add($"an activator as the file has it: the grid read {rows.Count} rows, or wasn't read from the bytes"); return; }
             tried++;
 
-            // With a component whose BFCB text names no kind (Mutagen's UnknownComponent): its type name is Mutagen's to
-            // read, so that column leaves the record to Mutagen; a reader that still answers gives the added component
-            // its row; the grid, which an unknown component doesn't have, still has no row
+            // With a component whose BFCB text names no kind: every reader leaves the record to Mutagen
             var unknown = WithComponent(data, Component("Made_NoSuch_Component", Sub("DATA", new byte[] { 1, 2, 3, 4 })));
             var cells = new byte[16 * 16 * 8];
             for (int k = 0; k < 256; k++) BinaryPrimitives.WriteSingleLittleEndian(cells.AsSpan(k * 8 + 4), float.MinValue);
@@ -93,19 +90,13 @@ static class ComponentFallbackTests
             var height = WithComponent(data, Component("BlockHeightAdjustment_Component", Sub("DAT2", cells)));
             if (unknown == null || height == null) return;
             rows.Clear();
-            if (typeName.Read(head, unknown, plugin, rows)) problems.Add($"with an unknown component added, TypeName was read from the bytes ({rows.Count} rows)");
-            rows.Clear();
-            if (together!.Read(head, unknown, plugin, rows)) problems.Add($"with an unknown component added, TypeName with DAT2DataTypeState was read from the bytes ({rows.Count} rows)");
-            rows.Clear();
-            if (!together.Read(head, data, plugin, rows) || rows.Count != had || rows.Any(x => x[2] != null)) problems.Add($"an activator as the file has it: TypeName with DAT2DataTypeState gave {rows.Count} rows of {had}, or a type name, or wasn't read from the bytes");
             foreach (var (reader, what) in new[] { (state!, "DAT2DataTypeState"), (kinds!, "ObjectType") })
             {
                 rows.Clear();
-                if (reader.Read(head, unknown, plugin, rows) && (rows.Count != had + 1 || !rows.Any(x => (string?)x[1] == "UnknownComponent")))
-                    problems.Add($"with an unknown component added, {what} was read from the bytes with {rows.Count} rows (expected {had + 1}, one an UnknownComponent)");
+                if (reader.Read(head, unknown, plugin, rows)) problems.Add($"with an unknown component added, {what} was read from the bytes ({rows.Count} rows)");
             }
             rows.Clear();
-            if (!value.Read(head, unknown, plugin, rows) || rows.Count != 0) problems.Add($"with an unknown component added, the grid: {rows.Count} rows, or not read from the bytes");
+            if (value.Read(head, unknown, plugin, rows)) problems.Add($"with an unknown component added, the grid was read from the bytes ({rows.Count} rows)");
 
             // With a block height adjustment (a 16 x 16 grid of two floats in DAT2: here every cell's water height the
             // lowest float, as the files have it, and one cell's terrain height 1.5): the grid's 16 rows, each the JSON
@@ -116,8 +107,8 @@ static class ComponentFallbackTests
                 || !((string?)rows[2][2] ?? "").StartsWith("[{\"WaterHeight\":-3.4028235E+38},{\"TerrainHeight\":1.5,\"WaterHeight\":-3.4028235E+38},", StringComparison.Ordinal))
                 problems.Add($"with a block height adjustment added, the grid: {rows.Count} rows{(rows.Count > 2 ? ", the third " + ((string?)rows[2][2] ?? "").Substring(0, Math.Min(120, ((string?)rows[2][2] ?? "").Length)) : "")}");
             rows.Clear();
-            if (!typeName.Read(head, height, plugin, rows) || rows.Count != had + 1 || rows.Any(x => x[^1] != null) || !rows.Any(x => (string?)x[1] == "BlockHeightAdjustmentComponent"))
-                problems.Add($"with a block height adjustment added, the components' own fields: {rows.Count} rows (expected {had + 1}, one a BlockHeightAdjustmentComponent, no type name)");
+            if (!kinds!.Read(head, height, plugin, rows) || rows.Count != had + 1 || !rows.Any(x => (string?)x[1] == "BlockHeightAdjustmentComponent"))
+                problems.Add($"with a block height adjustment added, the components' own fields: {rows.Count} rows (expected {had + 1}, one a BlockHeightAdjustmentComponent)");
 
             // A component after the record's other subrecords, a second run: Mutagen's reader sets the list to the run
             // it meets, so the second takes the first one's place. No byte reader follows that: each leaves the record
@@ -125,7 +116,7 @@ static class ComponentFallbackTests
             if (!data.AsSpan(data.Length - 6).StartsWith("BFCE"u8))
             {
                 var second = data.Concat(Component("BGSKeywordForm_Component")).ToArray();
-                foreach (var (reader, what) in new[] { (typeName, "TypeName"), (state!, "DAT2DataTypeState"), (kinds!, "ObjectType"), (value, "the grid") })
+                foreach (var (reader, what) in new[] { (state!, "DAT2DataTypeState"), (kinds!, "ObjectType"), (value, "the grid") })
                 {
                     rows.Clear();
                     if (reader.Read(head, second, plugin, rows)) problems.Add($"with a second run of components after the record's other subrecords, {what} was read from the bytes ({rows.Count} rows; the record has {had} components in its first run)");
@@ -136,6 +127,6 @@ static class ComponentFallbackTests
         }, new PipelineOptions { Data = PipelineData.Plain })) { }
         Check(tried >= 10 && added >= 10 && secondRuns >= 5, $"only {tried} activators with components were tried, {added} with a component added, {secondRuns} with a second run of components");
         Check(problems.Count == 0, $"{problems.Count} problems: {string.Join(" | ", problems.Distinct().Take(4))}");
-        return $"{tried} activators of Starfield.esm with components ({rowsRead} components): as the file has them, TypeName and the grid of surface blocks are read from the bytes (no type name, no grid row); with an unknown component added after the last, TypeName leaves the record to Mutagen, a reader that still answers counts the added component, and the grid still has no row; with a block height adjustment added, the grid's 16 rows are read from the bytes as its cells' own writer writes them and the components' own fields are still read; with a second run of components after the record's other subrecords ({secondRuns} records), every reader leaves the record to Mutagen";
+        return $"{tried} activators of Starfield.esm with components ({rowsRead} components): as the file has them, their kinds and the grid of surface blocks are read from the bytes (no grid row); with an unknown component added after the last, every reader leaves the record to Mutagen; with a block height adjustment added, the grid's 16 rows are read from the bytes as its cells' own writer writes them and the components' own fields are still read; with a second run of components after the record's other subrecords ({secondRuns} records), every reader leaves the record to Mutagen";
     }
 }

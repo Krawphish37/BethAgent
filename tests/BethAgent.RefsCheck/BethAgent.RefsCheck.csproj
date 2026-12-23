@@ -5,6 +5,8 @@
                                                      a record that holds others gives the same links read alone as with its children's stubs
        bethrefs-check drop <localIdHex> <owner>       every byte hit the schema rules out is really no link (the walk says so)
        bethrefs-check cells <plugin> [threads N]    every cell read through Mutagen on the pipeline: one thread against all
+       bethrefs-check gate <plugin> [cap]            what refs needs, held against Mutagen's list of links, in any game
+                                                     (build/refs-check.sh runs it for each game before a release)
        Reads the Data folder only (BETHAGENT_DATA, or the Steam default); scratch under %TEMP%\bethrefs-check. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>

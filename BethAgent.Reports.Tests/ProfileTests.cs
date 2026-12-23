@@ -30,14 +30,14 @@ static class ProfileTests
         string[] plugins = { "Starfield.esm", "ShatteredSpace.esm", "sfta01.esm" };
         var plan = report.Plan(new ProfileOptions
         {
-            Fields = new[] { "Static.LeafFrequency", "PNDT.OrbitalData.Unused", "Activator.Conditions[*]{ConditionFloat}.Unused1", "Activator.Conditions[*].Unused2" },
+            Fields = new[] { "Static.LeafFrequency", "PNDT.OrbitalData.Unknown1", "Activator.Conditions[*]{ConditionFloat}.Unknown1", "Activator.Conditions[*].Unknown2" },
             In = string.Join(",", plugins),
         });
         var names = plan.Targets.Select(t => t.Name).ToList();
         Check(names.SequenceEqual(new[]
         {
-            "Static.LeafFrequency", "Planet.OrbitalData.Unused", "Activator.Conditions[*]{ConditionFloat}.Unused1",
-            "Activator.Conditions[*]{ConditionFloat}.Unused2", "Activator.Conditions[*]{ConditionGlobal}.Unused2",
+            "Static.LeafFrequency", "Planet.OrbitalData.Unknown1", "Activator.Conditions[*]{ConditionFloat}.Unknown1",
+            "Activator.Conditions[*]{ConditionFloat}.Unknown2", "Activator.Conditions[*]{ConditionGlobal}.Unknown2",
         }), "the fields asked: " + string.Join(", ", names));
         var a = report.Run(plan, 3);
         ctx.WriteReport("profile-fields.txt", a.ToText(new ReportTextOptions { Detail = true }));
@@ -73,7 +73,7 @@ static class ProfileTests
             {
                 if (pl.OrbitalData is not { } od) continue;
                 bool any = false, nz = false;
-                Add("Planet.OrbitalData.Unused", p, pl.FormKey.ToString(), "OrbitalData.Unused", od.Unused.ToString(CultureInfo.InvariantCulture), od.Unused == 0, ref any, ref nz);
+                Add("Planet.OrbitalData.Unknown1", p, pl.FormKey.ToString(), "OrbitalData.Unknown1", od.Unknown1.ToString(CultureInfo.InvariantCulture), od.Unknown1 == 0, ref any, ref nz);
             }
             foreach (var ac in mod.Activators)
             {
@@ -84,12 +84,12 @@ static class ProfileTests
                     int at = i++;
                     if (c is IConditionFloatGetter cf)
                     {
-                        var b = cf.Unused1.Span;
-                        Add("Activator.Conditions[*]{ConditionFloat}.Unused1", p, ac.FormKey.ToString(), $"Conditions[{at}].Unused1", Hex(b), !b.ContainsAnyExcept((byte)0), ref any1, ref nz1);
-                        Add("Activator.Conditions[*]{ConditionFloat}.Unused2", p, ac.FormKey.ToString(), $"Conditions[{at}].Unused2", cf.Unused2.ToString(CultureInfo.InvariantCulture), cf.Unused2 == 0, ref any2, ref nz2);
+                        var b = cf.Unknown1.Span;
+                        Add("Activator.Conditions[*]{ConditionFloat}.Unknown1", p, ac.FormKey.ToString(), $"Conditions[{at}].Unknown1", Hex(b), !b.ContainsAnyExcept((byte)0), ref any1, ref nz1);
+                        Add("Activator.Conditions[*]{ConditionFloat}.Unknown2", p, ac.FormKey.ToString(), $"Conditions[{at}].Unknown2", cf.Unknown2.ToString(CultureInfo.InvariantCulture), cf.Unknown2 == 0, ref any2, ref nz2);
                     }
                     else if (c is IConditionGlobalGetter cg)
-                        Add("Activator.Conditions[*]{ConditionGlobal}.Unused2", p, ac.FormKey.ToString(), $"Conditions[{at}].Unused2", cg.Unused2.ToString(CultureInfo.InvariantCulture), cg.Unused2 == 0, ref any3, ref nz3);
+                        Add("Activator.Conditions[*]{ConditionGlobal}.Unknown2", p, ac.FormKey.ToString(), $"Conditions[{at}].Unknown2", cg.Unknown2.ToString(CultureInfo.InvariantCulture), cg.Unknown2 == 0, ref any3, ref nz3);
                 }
             }
         }
@@ -117,11 +117,11 @@ static class ProfileTests
             Check(f.Samples.Select(x => (x.Plugin, x.FormKey)).Distinct().Count() == f.Samples.Count, $"{name}: two samples of one record");
             parts.Add($"{name.Split('.')[0]}.{name.Split('.').Last()} {N(f.Values)} values, {f.Distinct} distinct, {f.Samples.Count} samples");
         }
-        // The FormID reads of OrbitalData.Unused: each value of 0x1000 or more that names a record its owner holds
+        // The FormID reads of OrbitalData.Unknown1: each value of 0x1000 or more that names a record its owner holds
         {
-            var f = F("Planet.OrbitalData.Unused");
+            var f = F("Planet.OrbitalData.Unknown1");
             long hits = 0, tested = 0;
-            foreach (var (repr, n) in values["Planet.OrbitalData.Unused"])
+            foreach (var (repr, n) in values["Planet.OrbitalData.Unknown1"])
             {
                 uint w = uint.Parse(repr, CultureInfo.InvariantCulture);
                 if (w == 0 || (w & 0xFFFFFF) < 0x1000) continue;
@@ -131,12 +131,12 @@ static class ProfileTests
             }
             var ws = f.Words[-1];
             Check(ws.Tested == tested && ws.FormIdHits == hits && hits > 0 && ws.FormIdTypes.Keys.SequenceEqual(new[] { "REFR" }),
-                $"OrbitalData.Unused's FormID reads: profile {ws.FormIdHits} of {ws.Tested} ({string.Join(", ", ws.FormIdTypes.Select(t => t.Key + " " + t.Value))}), expected {hits} of {tested}, all REFR");
-            parts.Add($"OrbitalData.Unused {hits} FormIDs (REFR)");
+                $"OrbitalData.Unknown1's FormID reads: profile {ws.FormIdHits} of {ws.Tested} ({string.Join(", ", ws.FormIdTypes.Select(t => t.Key + " " + t.Value))}), expected {hits} of {tested}, all REFR");
+            parts.Add($"OrbitalData.Unknown1 {hits} FormIDs (REFR)");
         }
         // The answer reads the same whatever the threads did: a second run gives the same text
-        var again = report.Run(report.Plan(new ProfileOptions { Fields = new[] { "Activator.Conditions[*]{ConditionFloat}.Unused1" }, In = string.Join(",", plugins) }), 3);
-        var first = a.Fields.Single(x => x.Target.Name == "Activator.Conditions[*]{ConditionFloat}.Unused1");
+        var again = report.Run(report.Plan(new ProfileOptions { Fields = new[] { "Activator.Conditions[*]{ConditionFloat}.Unknown1" }, In = string.Join(",", plugins) }), 3);
+        var first = a.Fields.Single(x => x.Target.Name == "Activator.Conditions[*]{ConditionFloat}.Unknown1");
         Check(again.Fields[0].Samples.Select(x => x.FormKey + x.Place).SequenceEqual(first.Samples.Select(x => x.FormKey + x.Place)), "the samples differ between two runs");
 
         // Wrong names say what is there
@@ -145,7 +145,7 @@ static class ProfileTests
         Fails(() => report.Plan(new ProfileOptions { Fields = new[] { "Weapon.AttackDamage" }, In = "@winners,kgcdoom.esm" }), "@winners can't be mixed", null);
         Fails(() => report.Plan(new ProfileOptions { Fields = new[] { "Weapon.AttackDamage" }, In = "@offical" }), "isn't a set of plugins", "@official");
         // @official is the game's own plugins and Bethesda's Creations
-        var off = PluginSet.Parse(s.Index, "@official");
+        var off = PluginSet.Parse(s, "@official");
         Check(off.Plugins.Count == 33 && off.Plugins[0].Name == "Starfield.esm" && off.Plugins.All(p => PluginSet.IsOfficial(p.Name)) && !PluginSet.IsOfficial("darkstar.esm"),
             $"@official: {off.Plugins.Count} plugins ({string.Join(", ", off.Plugins.Take(4).Select(p => p.Name))}, …)");
         // *.Path: the field in every record type that has it

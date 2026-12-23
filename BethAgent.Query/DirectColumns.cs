@@ -136,6 +136,7 @@ sealed class DirectColumn
     /// <summary>The column's value for one record: a long, a double, a text or null, as SQLite gives it from the JSON.</summary>
     public object? Read(object record)
     {
+        if (KeepDefaults && !_dynamic && _path.Length > 0 && AsHeld(record) is { } held) return held;
         if (_dynamic) return ReadDynamic(record);
         if (_path.Length == 0) return Convert(record);
         // A class without the path (an entry of another kind in a list of several): walked a step at a time
@@ -146,6 +147,20 @@ sealed class DirectColumn
         return Convert(raw);
     }
 
+    /// <summary>For the column check alone: a value is given as Mutagen's object holds it, also where it is the field's default
+    /// (which <see cref="OmitDefault"/> leaves to the column's own default, as the serializer does). The bytes, the JSON and
+    /// the object route all take a default from the column, so a wrong one agreed with itself (GAPS S266, plant 8).</summary>
+    [ThreadStatic] internal static bool KeepDefaults;
+
+    /// <summary>The field's value by plain reflection; null when it, or an object on the way, isn't there.</summary>
+    object? AsHeld(object record)
+    {
+        object? o = record;
+        foreach (string name in _path) { if (o == null || Find(o.GetType(), name) is not { } p) return null; o = p.GetValue(o); }
+        // (a color the record doesn't hold is .NET's empty one, never one read from the file: black read is FromArgb(0, 0, 0, 0))
+        return o == null || o is System.Drawing.Color { IsEmpty: true } ? null : Convert(o);
+    }
+
     /// <summary>The path walked by each object's own class. An object on the way that is absent, or has no property of
     /// the next name, is an absent object (NULL past a nullable one, else the default); the field itself absent is a
     /// null value (the default where the view has one); an object of a kind the guards don't take gives NULL.</summary>
@@ -154,7 +169,7 @@ sealed class DirectColumn
         // (a default for each kind of entry: the entry's own, GAPS S232)
         if (_kindDefaults != null)
         {
-            object? kd = _kindDefaults.TryGetValue(KindOf(record), out var d) ? d : null;
+            object? kd = _kindDefaults.TryGetValue(ObjectTypeOf(record), out var d) || _kindDefaults.TryGetValue(KindOf(record), out d) ? d : null;
             object? value = ReadDynamicIn(record);
             return value ?? kd;
         }
@@ -340,15 +355,15 @@ sealed class DirectColumn
                     // writes it, as "None": the JSON's value, so this column's)
                     IFormLinkGetter l => l.IsNull ? (l.FormKey == FormKey.None ? FormKey.NoneStr : null) : Key(l.FormKey),
                     FormKey k => k.IsNull ? (k == FormKey.None ? FormKey.NoneStr : null) : Key(k),
-                    _ => throw new InvalidOperationException($"a link column gave a {v.GetType().Name}"),
+                    _ => throw new NotStraightException($"a link column gave a {v.GetType().Name}"),
                 };
             case "Bool": return v is bool b ? (b ? 1L : 0L) : Plain(v);
             case "Float" or "Double" or "Percent" or "Half": return v is float or double or Half ? Real(v) : Plain(v);
             case "Enum" or "Flags": return v is Enum e ? EnumText(e) : Plain(v);
             // A flags value as its number (GAPS S168)
-            case FlagsRaw.Kind: return v is Enum f ? FlagsRaw.Number(f) : throw new InvalidOperationException($"a flags number column gave a {v.GetType().Name}");
+            case FlagsRaw.Kind: return v is Enum f ? FlagsRaw.Number(f) : throw new NotStraightException($"a flags number column gave a {v.GetType().Name}");
             case "String" when _language != null:
-                return v is ITranslatedStringGetter t ? Functions.Display(Text(t, _language)) ?? _default : throw new InvalidOperationException($"a translated text column gave a {v.GetType().Name}");
+                return v is ITranslatedStringGetter t ? Functions.Display(Text(t, _language)) ?? _default : throw new NotStraightException($"a translated text column gave a {v.GetType().Name}");
             case "Int8" or "Int16" or "Int32" or "Int64" or "UInt8" or "UInt16" or "UInt32":
                 return v switch
                 {
@@ -356,7 +371,7 @@ sealed class DirectColumn
                     bool x => x ? 1L : 0L,
                     float or double or Half => Real(v),
                     IConvertible c => c.ToInt64(CultureInfo.InvariantCulture),
-                    _ => throw new InvalidOperationException($"a number column gave a {v.GetType().Name}"),
+                    _ => throw new NotStraightException($"a number column gave a {v.GetType().Name}"),
                 };
             default: return Plain(v);
         }
@@ -371,14 +386,18 @@ sealed class DirectColumn
         bool b => b ? 1L : 0L,
         float or double or Half => Real(v),
         // (no link: the serializer leaves it out, and the JSON gives NULL: a condition's ComparisonValue with no global)
-        IFormLinkGetter l => l.IsNull ? null : l.FormKey.ToString(),
-        FormKey k => k.ToString(),
+        IFormLinkGetter l => l.IsNull ? null : Key(l.FormKey),
+        FormKey k => Key(k),
         Enum e => EnumText(e),
         P2Float or P3Float or P2Int16 or P3Int16 or P2Int or P3Int or P2UInt8 or P3UInt8 or P3UInt16 => Point(v),
         System.Drawing.Color c => c.ToHexString(),
         Guid g => g.ToString(),
         IAssetLinkGetter a => a.GivenPath,
-        RecordType rt => rt.TypeInt == RecordType.Null.TypeInt ? "null" : rt.Type,
+        // (the empty record type, four zero bytes: NULL, as the JSON gives it where the serializer leaves it out, a Skyrim
+        // default object's Use; before, the text "null" here and NULL there, GAPS S252)
+        RecordType rt => rt.TypeInt == RecordType.Null.TypeInt ? null : rt.Type,
+        // (an Oblivion effect names its magic effect by its four letters)
+        IEDIDLinkGetter l => l.EDID.TypeInt == RecordType.Null.TypeInt ? null : l.EDID.Type,
         ReadOnlyMemorySlice<byte> m => "0x" + System.Convert.ToHexString(m),
         MemorySlice<byte> m => "0x" + System.Convert.ToHexString(m),
         byte[] a => "0x" + System.Convert.ToHexString(a),
@@ -388,7 +407,7 @@ sealed class DirectColumn
         // A time of day as the serializer writes it (05:00:00.0000000)
         TimeOnly time => time.ToString("O", CultureInfo.InvariantCulture),
         IConvertible c => c.ToInt64(CultureInfo.InvariantCulture),
-        _ => throw new InvalidOperationException($"a column gave a {v.GetType().Name}, which isn't read straight from the record"),
+        _ => throw new NotStraightException($"a column gave a {v.GetType().Name}, which isn't read straight from the record"),
     };
 
     static readonly ConcurrentDictionary<Type, Func<Enum, object>> EnumWriters = new();
@@ -440,7 +459,8 @@ sealed class DirectColumn
         {
             // A plugin that isn't localized but ships strings tables: the language's table's text for a tagged text,
             // as the JSON's "Tables" give it (GAPS S190, TagTexts.cs)
-            string? own = t.String;
+            // (a localized plugin's text that one other language alone has: that text, GAPS S282)
+            string? own = t.String ?? t.Select(e => e.Value).FirstOrDefault(v => v != null);
             if (TextSession is { } session && own != null && own.StartsWith("<ID=", StringComparison.Ordinal) && !language.Equals("English", StringComparison.OrdinalIgnoreCase)
                 && Enum.TryParse<Mutagen.Bethesda.Strings.Language>(language, true, out var asked) && session.TagTexts?.Translate(own, asked) is { } fromTable) return fromTable;
             return own;
@@ -450,8 +470,9 @@ sealed class DirectColumn
         return null;
     }
 
-    /// <summary>A FormKey as the serializer writes it: six hex digits, a colon, the plugin's file name.</summary>
-    static string Key(FormKey k) => k.ToString();
+    /// <summary>A FormKey as the serializer writes it: six hex digits, a colon, the plugin's file name, spelled as the
+    /// file in Data (GAPS S247).</summary>
+    static string Key(FormKey k) => BethAgent.Index.PluginSpelling.Key(k.ToString());
 
     /// <summary>A float as the serializer writes it (its JSON token, JsonScalarText.Format, 1.38.6-fixes.5, C59 W14: the
     /// fewest digits that give it back, or a text for NaN, the infinities and a value no number holds), read back as SQLite
@@ -463,11 +484,11 @@ sealed class DirectColumn
             float f => Mutagen.Bethesda.Serialization.Newtonsoft.JsonScalarText.Format(f),
             double x => Mutagen.Bethesda.Serialization.Newtonsoft.JsonScalarText.Format(x),
             Half h => Mutagen.Bethesda.Serialization.Newtonsoft.JsonScalarText.Format(h),
-            _ => throw new InvalidOperationException($"a number column gave a {v.GetType().Name}"),
+            _ => throw new NotStraightException($"a number column gave a {v.GetType().Name}"),
         };
         if (token.Length >= 2 && token[0] == '"') return token[1..^1];
         return Mutagen.Bethesda.Serialization.Newtonsoft.JsonScalarText.TryParseDouble(token, out double d) ? d
-            : throw new InvalidOperationException($"the serializer's text of a number, {token}, reads as no number");
+            : throw new NotStraightException($"the serializer's text of a number, {token}, reads as no number");
     }
 
     /// <summary>A point as the serializer writes it: its numbers joined by ", ".</summary>
@@ -482,7 +503,7 @@ sealed class DirectColumn
         P2UInt8 p => FormattableString.Invariant($"{p.X}, {p.Y}"),
         P3UInt8 p => FormattableString.Invariant($"{p.X}, {p.Y}, {p.Z}"),
         P3UInt16 p => FormattableString.Invariant($"{p.X}, {p.Y}, {p.Z}"),
-        _ => throw new InvalidOperationException($"a point column gave a {v.GetType().Name}"),
+        _ => throw new NotStraightException($"a point column gave a {v.GetType().Name}"),
     };
 
 }
@@ -494,6 +515,11 @@ sealed class DirectColumn
 /// columns. Only when every named column can be read so and every list is a plain list, or a record's flags (a flags
 /// list view: its entries are the flags' names, as the flags' JSON list holds them).
 /// </summary>
+/// <summary>A value that isn't read straight from Mutagen's object (a kind of value the column's reader doesn't know, an
+/// empty place in an array): the record is read from its JSON instead (RecordReader.Finish), which says what it is. Before
+/// (GAPS S269) such a record was left out of the answer.</summary>
+sealed class NotStraightException(string what) : Exception(what);
+
 sealed class DirectList
 {
     readonly string[][] _levels;
@@ -567,6 +593,8 @@ sealed class DirectList
         foreach (var item in items)
         {
             idx[level] = i++;
+            // (an empty place at the last level, one of a weather's 29 cloud textures: the JSON says what stands there)
+            if (item == null && level + 1 == _levels.Length) throw new NotStraightException("an empty place in the list");
             if (item == null) continue;
             if (level + 1 < _levels.Length)
             {
@@ -588,7 +616,7 @@ sealed class DirectList
             if (_dictionary)
             {
                 var pair = Pairs.GetOrAdd(item.GetType(), t => (Getter(t, "Key"), Getter(t, "Value")));
-                if (pair.Key == null || pair.Value == null) throw new InvalidOperationException($"a dictionary's entry is a {item.GetType().Name}, which has no Key and Value");
+                if (pair.Key == null || pair.Value == null) throw new NotStraightException($"a dictionary's entry is a {item.GetType().Name}, which has no Key and Value");
                 // (a key that is a number stays one, as the record's JSON has it: a package data entry's, 92)
                 key = pair.Key(item) switch { null => null, sbyte or byte or short or ushort or int or uint or long => Convert.ToInt64(pair.Key(item), CultureInfo.InvariantCulture), var ko => Convert.ToString(ko, CultureInfo.InvariantCulture) };
                 if (pair.Value(item) is not { } vo) continue;
@@ -615,7 +643,7 @@ sealed class DirectList
             var w = Getter(t, "Width"); var h = Getter(t, "Height");
             var item = t.GetInterfaces().Prepend(t).SelectMany(i => i.GetMethods()).FirstOrDefault(m => m.Name == "get_Item" && m.GetParameters() is var ps && ps.Length == 2 && ps.All(x => x.ParameterType == typeof(int)));
             return w == null || h == null || item == null ? null : (w, h, item);
-        }) ?? throw new InvalidOperationException($"a grid column gave a {grid.GetType().Name}, which has no Width, Height and [x, y]");
+        }) ?? throw new NotStraightException($"a grid column gave a {grid.GetType().Name}, which has no Width, Height and [x, y]");
         int width = System.Convert.ToInt32(g.Width(grid)), height = System.Convert.ToInt32(g.Height(grid));
         var rows = new List<string>(height);
         var args = new object[2];
@@ -632,8 +660,8 @@ sealed class DirectList
                     {
                         // An object (a component's block adjustments): written by its own generated serializer, as the
                         // record's writer does, without the indenting (SQLite gives JSON text without it)
-                        case Loqui.ILoquiObject o: jw.WriteRawValue(Minified(BethAgent.Records.RecordSerializer.ToUtf8(o))); break;
-                        case IFormLinkGetter l: jw.WriteValue(l.FormKeyNullable is { } k ? k.ToString() : ""); break;
+                        case Loqui.ILoquiObject o: jw.WriteRawValue(Minified(BethAgent.Index.PluginSpelling.Fix(BethAgent.Records.RecordSerializer.ToUtf8(o)))); break;
+                        case IFormLinkGetter l: jw.WriteValue(l.FormKeyNullable is { } k ? BethAgent.Index.PluginSpelling.Key(k.ToString()) : ""); break;
                         case sbyte n: jw.WriteValue(n); break;
                         case byte n: jw.WriteValue(n); break;
                         case short n: jw.WriteValue(n); break;
@@ -644,7 +672,7 @@ sealed class DirectList
                         case bool n: jw.WriteValue(n); break;
                         // A point (a landscape's vertex normal or colour): as a point column gives it, "x, y, z"
                         case object pt when pt is P2Float or P3Float or P2Int16 or P3Int16 or P2Int or P3Int or P2UInt8 or P3UInt8 or P3UInt16: jw.WriteValue(DirectColumn.Point(pt)); break;
-                        case var other: throw new InvalidOperationException($"a grid's cell is a {other?.GetType().Name ?? "null"}, which isn't read straight from the record");
+                        case var other: throw new NotStraightException($"a grid's cell is a {other?.GetType().Name ?? "null"}, which isn't read straight from the record");
                     }
                 }
                 jw.WriteEndArray();

@@ -69,7 +69,7 @@ public static class RecordSerializer
     public static Type? ClassOf(string typeName) => Registry.TryGetClassType(typeName, out var t) ? t : null;
 
     /// <summary>The object's JSON as the serializer writes it (indented, fields in Mutagen's order).</summary>
-    public static string ToJson(object o) => Converter.ToJson(o);
+    public static string ToJson(object o) => System.Text.Encoding.UTF8.GetString(ToUtf8(o));
 
     /// <summary>The object's JSON, parsed. The text is never held as a string of its own.</summary>
     public static System.Text.Json.Nodes.JsonObject ToJsonObject(object o) =>
@@ -79,7 +79,14 @@ public static class RecordSerializer
     /// The object's JSON as UTF-8: the bytes <see cref="ToJson"/> gives as text. The memory is the calling thread's
     /// converter's, and its next call here writes over it: use it, or copy it, before that.
     /// </summary>
-    public static ReadOnlySpan<byte> ToUtf8(object o) => Converter.ToUtf8(o).Span;
+    public static ReadOnlySpan<byte> ToUtf8(object o) => HeldLinks.Put(ToUtf8Numbers(o), o);
+
+    /// <summary>The JSON a record can be made from again (<see cref="FromJson"/>): a condition parameter flagged as an
+    /// index as its stored number, also where that is a FormID (<see cref="HeldLinks"/>).</summary>
+    public static ReadOnlySpan<byte> ToUtf8Numbers(object o) => AbsentHalves.Cut(Converter.ToUtf8(o).Span);
+
+    /// <summary>The same as the serializer wrote it, a gendered text's absent half as {} (for the test).</summary>
+    internal static ReadOnlySpan<byte> ToUtf8Uncut(object o) => Converter.ToUtf8(o).Span;
 
     /// <summary>JSON back to a full Mutagen object of the named class.</summary>
     public static object FromJson(string json, string typeName)

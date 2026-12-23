@@ -6,8 +6,9 @@
 -- param: plugin | text | optional | With the plugins scope: the plugin whose copy to read.
 -- scope: winners
 -- column: List | The leveled list's EditorID.
--- column: ListType | LeveledItem or LeveledNpc.
+-- column: ListType | LeveledItem, LeveledNpc or LeveledSpell.
 -- column: ListChanceNone | The chance that the list gives nothing, as a part of 1 (0.15 is 15 in 100).
+-- column: ListGlobal | The EditorID of the global that gives the list's chance of nothing in place of ListChanceNone, if one does.
 -- column: Idx | The entry's place in the list, from 0.
 -- column: Level | The player level from which the entry counts.
 -- column: Item | The FormKey of what the entry gives.
@@ -16,9 +17,12 @@
 -- column: Count | How many it gives.
 -- column: Plugin | The plugin the list was read from: the one that wins it.
 -- example: record=LItemWeaponDagger
-SELECT e.EditorID AS List, 'LeveledItem' AS ListType, l.ChanceNone AS ListChanceNone, e.Idx, e.Data_Level AS Level, e.Data_Reference AS Item, edid(e.Data_Reference) AS ItemEditorID, type(e.Data_Reference) AS ItemType, e.Data_Count AS Count, e.Plugin
+SELECT e.EditorID AS List, 'LeveledItem' AS ListType, l.ChanceNone AS ListChanceNone, edid(l.Global) AS ListGlobal, e.Idx, e.Data_Level AS Level, e.Data_Reference AS Item, edid(e.Data_Reference) AS ItemEditorID, type(e.Data_Reference) AS ItemType, e.Data_Count AS Count, e.Plugin
 FROM LeveledItem_Entries e JOIN LeveledItem l ON l.FormKey = e.FormKey AND l.Plugin = e.Plugin WHERE e.FormKey = :record OR e.EditorID = :record
 UNION ALL
-SELECT e.EditorID AS List, 'LeveledNpc' AS ListType, l.ChanceNone AS ListChanceNone, e.Idx, e.Data_Level AS Level, e.Data_Reference AS Item, edid(e.Data_Reference) AS ItemEditorID, type(e.Data_Reference) AS ItemType, e.Data_Count AS Count, e.Plugin
+SELECT e.EditorID AS List, 'LeveledNpc' AS ListType, l.ChanceNone AS ListChanceNone, edid(l.Global) AS ListGlobal, e.Idx, e.Data_Level AS Level, e.Data_Reference AS Item, edid(e.Data_Reference) AS ItemEditorID, type(e.Data_Reference) AS ItemType, e.Data_Count AS Count, e.Plugin
 FROM LeveledNpc_Entries e JOIN LeveledNpc l ON l.FormKey = e.FormKey AND l.Plugin = e.Plugin WHERE e.FormKey = :record OR e.EditorID = :record
+UNION ALL
+SELECT e.EditorID AS List, 'LeveledSpell' AS ListType, l.ChanceNone AS ListChanceNone, NULL AS ListGlobal, e.Idx, e.Data_Level AS Level, e.Data_Reference AS Item, edid(e.Data_Reference) AS ItemEditorID, type(e.Data_Reference) AS ItemType, e.Data_Count AS Count, e.Plugin
+FROM LeveledSpell_Entries e JOIN LeveledSpell l ON l.FormKey = e.FormKey AND l.Plugin = e.Plugin WHERE e.FormKey = :record OR e.EditorID = :record
 ORDER BY ListType, e.Plugin, e.Idx;

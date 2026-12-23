@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -251,6 +252,46 @@ namespace BethAgent.Index
         enum Found : byte { Hit, NotInflated, NoLinkField }
 
         /// <summary>
+        /// Whether a number written in decimal digits in one of the record's activity texts (ATAV: a Starfield perk's or
+        /// challenge's activity, whose "Stream" lists the FormIDs it watches as "147489") is the FormID searched for. The
+        /// four bytes stand nowhere in such a record, and refs said nothing pointed at the target (GAPS S270).
+        /// </summary>
+        static bool InActivityText(ReadOnlySpan<byte> data, FormIdPattern pattern)
+        {
+            Span<byte> four = stackalloc byte[4];
+            for (int pos = 0; pos + 6 <= data.Length;)
+            {
+                int len = BinaryPrimitives.ReadUInt16LittleEndian(data[(pos + 4)..]);
+                bool text = data[pos..].StartsWith("ATAV"u8);
+                pos += 6;
+                if (pos + len > data.Length) return true;   // (not followed: Mutagen says)
+                if (data[(pos - 6)..].StartsWith("XXXX"u8) && len == 4)
+                {
+                    // the next subrecord's length is here
+                    long big = BinaryPrimitives.ReadUInt32LittleEndian(data[pos..]);
+                    text = data[(pos + 4)..].StartsWith("ATAV"u8); pos += 4 + 6;
+                    if (pos + big > data.Length) return true;
+                    len = (int)big;
+                }
+                if (text)
+                {
+                    var c = data.Slice(pos, len);
+                    for (int i = 0; i < c.Length;)
+                    {
+                        if (c[i] is < (byte)'0' or > (byte)'9') { i++; continue; }
+                        ulong n = 0; int from = i;
+                        for (; i < c.Length && c[i] is >= (byte)'0' and <= (byte)'9'; i++) if (i - from < 11) n = n * 10 + (ulong)(c[i] - '0');
+                        if (i - from > 10 || n > uint.MaxValue) continue;
+                        BinaryPrimitives.WriteUInt32LittleEndian(four, (uint)n);
+                        if (pattern.Matches(four)) return true;
+                    }
+                }
+                pos += len;
+            }
+            return false;
+        }
+
+        /// <summary>
         /// Many plugins searched at once: their records go through one <see cref="RecordPipeline"/> on all its threads, so
         /// a small plugin doesn't wait for a big one and a big one is split in pieces. Each job's result is the one
         /// <see cref="Search"/> gives for it alone. <paramref name="ms"/>: the time of the whole search.
@@ -277,9 +318,15 @@ namespace BethAgent.Index
                 if (r.Problem == PipelineProblem.NotInflated) { output.Add((r.Set, r.EntryIndex, Found.NotInflated)); return; }
                 if (r.Problem != PipelineProblem.None || r.Data.Length < 4) return;
                 var job = jobs[jobOf[r.Set]];
-                if (!job.Pattern.Matches(r.Data)) return;
+                if (!job.Pattern.Matches(r.Data))
+                {
+                    // (a link of a perk activity's text, written in decimal digits: read through Mutagen like any hit)
+                    if (PluginHeader.SeparatedMasters && r.Data.IndexOf("ATAV"u8) >= 0 && InActivityText(r.Data, job.Pattern)) output.Add((r.Set, r.EntryIndex, Found.Hit));
+                    return;
+                }
                 var noLink = job.NoLink?[r.Header.Signature];
-                output.Add((r.Set, r.EntryIndex, noLink == null || NoLinkSubrecords.AnyMayLink(r.Data, job.Pattern, noLink) ? Found.Hit : Found.NoLinkField));
+                output.Add((r.Set, r.EntryIndex, noLink == null || NoLinkSubrecords.AnyMayLink(r.Data, job.Pattern, noLink)
+                    || PluginHeader.SeparatedMasters && r.Data.IndexOf("ATAV"u8) >= 0 && InActivityText(r.Data, job.Pattern) ? Found.Hit : Found.NoLinkField));
             }, options))
             {
                 var res = results[jobOf[set]];

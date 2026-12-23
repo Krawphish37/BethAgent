@@ -56,6 +56,28 @@ public sealed partial class CompareSession
         return Under(engine, r, depth) is { } under ? Merge(view, under) : view;
     }
 
+    /// <summary>
+    /// The record the game has: a winning partial form laid over the versions before it in the load order (<see cref="PartialForms"/>,
+    /// GAPS S286). Any other record, and one with nothing under it that it can be laid over, as it is written.
+    /// (<see cref="Effective(RecordEngine, RecordRef)"/> speaks of what a plugin was built on, and takes its own masters.)
+    /// </summary>
+    public RecordView AsGame(RecordEngine engine, RecordRef r)
+    {
+        try
+        {
+            if (engine.PartialWinner(r) is not { Why: null } chain) return View(engine, r);
+            engine.OpenPartial(chain);
+            var rec = engine.LoadAsGame(r, chain);
+            if (rec.NotLaid != null) return new RecordView { Ref = r, Info = rec.Info, Type = rec.Type, Json = engine.Json(rec), Engine = engine, Record = rec.Record, NotLaid = BethAgent.Records.PartialForms.Say(engine.Index, rec.NotLaid) };
+            return new RecordView
+            {
+                Ref = r, Info = rec.Info, Type = rec.Type, Json = engine.Json(rec), Engine = engine, Record = rec.Record, Merged = BethAgent.Records.PartialForms.Say(engine.Index, chain),
+                Through = chain.Under.Select(u => engine.Index.Plugins[u.Plugin].Name).ToList(),
+            };
+        }
+        catch (RecordException e) { throw new CompareException(e.Message); }
+    }
+
     /// <summary>The version a plugin's record sits on: the last of the plugin's masters that holds it, as the game has it there.</summary>
     RecordView? Under(RecordEngine engine, RecordRef r, int depth)
     {

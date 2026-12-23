@@ -30,7 +30,7 @@ namespace BethAgent.Engine
             new("refs", "beth_refs", "what points at a record, and what it points at", RefsTool.Verb),
             new("compare", "beth_compare", "versions, records, plugin_vs_masters, plugins, patch_vs_reference", CompareTool.Verb),
             new("loadorder", "beth_loadorder", "the load order, one plugin, the problems the index found, what changed", LoadOrderTool.Verb),
-            new("check", "beth_check", "is a plugin built right: 19 checks, ITMs, assets, materials, the round trip", ReportTools.CheckVerb),
+            new("check", "beth_check", "is a plugin built right: up to 19 checks (by game), ITMs, assets, materials, the round trip", ReportTools.CheckVerb),
             new("leveled", null, "what a leveled list can give, with the lists under it", ReportTools.LeveledVerb),
             new("dialogue", null, "what a quest's (or one topic's) characters say", ReportTools.DialogueVerb),
             new("sources", null, "how the player gets each item a plugin adds", ReportTools.SourcesVerb),

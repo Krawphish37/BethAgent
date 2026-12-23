@@ -373,6 +373,7 @@ public sealed partial class RecordEngine
     /// </summary>
     public HeavyVerifyPage VerifyParts(HeavyLayout layout, int fromUnit)
     {
+        using var stored = TextEncodings.AsStored();
         var lists = layout.Fields.Where(f => f.Big && f.Paged).ToList();
         int units = Math.Max(1, lists.Sum(f => f.Items));
         if (fromUnit < 0 || fromUnit >= units) throw new RecordException($"The cursor points past the end ({units:N0} parts).");
@@ -392,7 +393,10 @@ public sealed partial class RecordEngine
                 foreach (var f in lists) { if (u < start + f.Items) { list = f; break; } start += f.Items; }
                 from = u - start;
                 long bytes = 0; n = 0;
-                while (from + n < list!.Items && (n == 0 || bytes + layout.ItemBytes(list, from + n) <= HeavyBatchBytes)) bytes += layout.ItemBytes(list, from + n++);
+                // (a list packed inside one subrecord: Mutagen writes each part back, and many of its lists only up to a
+                // subrecord's 16-bit size)
+                long most = list!.Packed != null ? Math.Min(HeavyBatchBytes, ushort.MaxValue) : HeavyBatchBytes;
+                while (from + n < list.Items && (n == 0 || bytes + layout.ItemBytes(list, from + n) <= most)) bytes += layout.ItemBytes(list, from + n++);
                 asked[list.Name] = Enumerable.Range(from, n).ToArray();
                 done += bytes;
             }
@@ -429,6 +433,8 @@ public sealed partial class RecordEngine
                 page.Shown.Add($"The {mine.Count:N0} subrecords of {f.Name} are one run in the file (subrecords {mine[0] + 1:N0} to {mine[^1] + 1:N0} of {raw.Subrecords.Count:N0}), and each part puts its items at that place among the other subrecords: the parts together are the record's bytes.");
             else
                 page.Limits.Add($"The subrecords of {f.Name} are not one run in the file (the first is subrecord {mine[0] + 1:N0}, the last {mine[^1] + 1:N0}, and {mine[^1] - mine[0] + 1 - mine.Count:N0} subrecords of other fields stand between them): each part shows its own bytes, not that Mutagen writes the list back in the file's order.");
+            if (f.Packed is { } packed && raw.Subrecords[packed.Subrecord].Length > ushort.MaxValue)
+                page.Limits.Add($"{f.Name} is inside one {raw.Subrecords[packed.Subrecord].Signature} subrecord of {raw.Subrecords[packed.Subrecord].Length:N0} bytes, and each part holds at most {ushort.MaxValue:N0} of them: the parts don't show that Mutagen can write a subrecord that long.");
             if (f.Counter >= 0)
                 page.Limits.Add($"The count of {f.Name} ({raw.Subrecords[f.Counter].Signature}) holds each part's count of items: the parts show it is written for the items there; the file's own count, {f.Items:N0}, is the number of items its subrecords cut into (checked when the record was laid out).");
         }
@@ -452,7 +458,7 @@ public sealed partial class Verifier
         var item = new Item { Ref = part.Layout.Ref, Info = info, Result = new VerifyResult { Ref = part.Layout.Ref, Label = info.Label, Signature = info.Signature, Type = part.Record.Type } };
         try
         {
-            var json = RecordSplit.WithoutChildren(_engine.Json(part.Record));
+            var json = RecordSplit.WithoutChildren(_engine.JsonToRebuild(part.Record));
             var rebuilt = (IMajorRecord)RecordSerializer.FromJson(json.ToJsonString(), part.Record.Type);
             item.File = part.PartRaw;
             item.RawFormId = item.File.FormId;

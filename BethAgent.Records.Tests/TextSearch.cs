@@ -102,7 +102,7 @@ static class TextSearch
     public static string Search(Ctx ctx)
     {
         var index = ctx.DataIndex; var schema = ctx.Schema;
-        var plugins = index.Plugins.Where(p => p.Segment != null && p.Header != null).ToList();
+        var plugins = index.Plugins.Where(p => p.Segment != null && p.Header != null && !p.CantLoad).ToList();   // (one whose master is missing has no records to read)
         var parts = new List<string>();
         var report = new List<string>();
 
@@ -188,8 +188,9 @@ static class TextSearch
         Check(texts == scannedTexts + typedHits, $"the search read {N(texts)} stored text fields ({typedHits} told by Mutagen's reading), the byte scan {N(scannedTexts)}");
         Check(onlySearch.Count == 0 && onlyScan.Count == 0, $"the search and the byte scan disagree: {onlySearch.Count} only in the search ({string.Join("; ", onlySearch.Take(3))}), {onlyScan.Count} only in the scan ({string.Join("; ", onlyScan.Take(3))})");
         // Every text field, compressed records and cells included, finds more plugins than the Python scan of fix-lang
-        // (names of uncompressed records only); that scan's part of the answer is its two plugins
-        Check(asBefore.SetEquals(new[] { "economy.esm", "apc_galaxysmartcontainers.esm" }), $"the names of uncompressed records outside ASCII are in {string.Join(", ", asBefore)}; fix-lang's scan found economy.esm and apc_galaxysmartcontainers.esm");
+        // (names of uncompressed records only); that scan's two plugins are among the answer's (a plugin added to Data
+        // since, such as smartcontainers.esm, adds its own)
+        Check(asBefore.IsSupersetOf(new[] { "economy.esm", "apc_galaxysmartcontainers.esm" }), $"the names of uncompressed records outside ASCII are in {string.Join(", ", asBefore)}; fix-lang's scan found economy.esm and apc_galaxysmartcontainers.esm");
         Check(foundPlugins.IsSupersetOf(asBefore), "the search misses a plugin of the names-only scan");
         Check(found.Any(f => f.StartsWith("economy.esm|", StringComparison.Ordinal) && f.EndsWith("|FULL|Samson’s Art", StringComparison.Ordinal)), "Samson’s Art isn't among the hits");
         Check(found.Count(f => f.StartsWith("apc_galaxysmartcontainers.esm|", StringComparison.Ordinal) && f.Contains('—')) >= 6, "the six Galaxy Handbook em dashes aren't among the hits");
@@ -293,7 +294,7 @@ static class TextSearch
     public static string Plain(Ctx ctx)
     {
         var index = ctx.DataIndex; var schema = ctx.Schema;
-        var plugins = index.Plugins.Where(p => p.Segment != null && p.Header != null).ToList();
+        var plugins = index.Plugins.Where(p => p.Segment != null && p.Header != null && !p.CantLoad).ToList();   // (one whose master is missing has no records to read)
         var parts = new List<string>();
         var report = new List<string>();
         var plainEncoding = RecordNames.EncodingOf(false, Language.English);
@@ -435,7 +436,7 @@ static class TextSearch
             var pattern = new Regex(@"^genericbehaviors\\genericrig\\characterassets\\skeleton\.rig$", RegexOptions.CultureInvariant);
             using var reader = RecordTexts.Reader(sf, Language.English, ctx.Data);
             var with = RecordTexts.Search(sf, mask, schema, pattern, Language.English, ctx.Data, RecordTexts.From.Both, reader.Read, plain: true);
-            var rig = with.Hits.Where(h => Indexed.Replace(h.Field, "[*]") == "Components[*].RigFile").ToList();
+            var rig = with.Hits.Where(h => Indexed.Replace(h.Field, "[*]") == "Components[*].BNAM").ToList();
             var labels = rig.Select(h => index.Describe(new RecordRef(sf.Id, h.Entry)).Label).ToList();
             Check(labels.Contains("Miniature_Stroud_Engine_01 (0013D7:Starfield.esm)") && rig.All(h => h.Plain), $"the rig file: {string.Join(", ", labels.Take(4))}");
             parts.Add($"component rig file (BNAM): {rig.Count} statics, {string.Join(", ", labels.Take(2))} among them ({with.TypedRead} records read through Mutagen)");
@@ -529,7 +530,10 @@ static class TextSearch
             parts.Add($"{sig} {path}: {searched.Count} texts, the same as Mutagen's reading of all {read} {sig} records ({typedRead} read by the search), e.g. {string.Join("; ", examples)}; {clock.Elapsed.TotalSeconds:F1} s");
         }
 
-        // A quest's log entry (QUST CNAM, left out before: the quest's own dialogue fills CNAM too in Mutagen's model)
+        // A quest's log entry (QUST CNAM, left out before: the quest's own dialogue fills CNAM too in Mutagen's model);
+        // the mod's plugin isn't always in Data (gone in the reinstall of 2026-12-21): then said, not checked
+        if (index.Plugin("stlazarusawakened.esm") == null) parts.Add("quest log entry: not checked, stlazarusawakened.esm isn't in Data");
+        else
         {
             var p = index.Plugin("stlazarusawakened.esm")!;
             var r = RecordTexts.Search(p, Searched(p.Segment!), schema, new Regex("There’s a slate on the desk", RegexOptions.CultureInvariant), Language.English, ctx.Data, RecordTexts.From.Both);

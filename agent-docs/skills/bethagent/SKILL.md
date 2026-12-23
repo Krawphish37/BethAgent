@@ -11,7 +11,7 @@ It never changes a plugin, and it holds a mod's or a patch's file only while a c
 
 **Which game.** Each game is a pack: `Starfield`, `Skyrim`, `Fallout4`, `FalloutNV`, `Fallout3`, `Oblivion` (`beth_status` names the ones on this PC). Ten of the twelve tools take `game` (`"game": "Skyrim"`); on the command line `--game Skyrim` comes before the verb. With no game named, the only pack is used, or Starfield's when there are several: so name the game on every call when you work on another one. Each game has its own record types and field names (`beth_describe`), its own indexes and its own stored queries. The examples in this guide are Starfield's; the tools, arguments and answer parts are the same for every game.
 
-**What differs in the older games (Oblivion, Fallout 3, New Vegas).** They have no Papyrus: `scripts` lists the scripts in the records (script records, and the ones inside quests, dialogue, packages and terminals), `scripts <plugin> --show <EditorID>` prints one and `--find <text>` searches them. Their plugins hold their own text, so `language` does nothing. A dialogue topic belongs to no quest; its lines name theirs, and `dialogue <quest>` gathers them. Plugins have no light or medium size. Oblivion's records have no form version. `check` with `what: roundtrip` says DIFFERENT for these games and Fallout 4 even when nothing is wrong. If `loadorder` notes that there is no `plugins.txt`, only the game's own plugin counts as loaded: name an add-on's plugin in the call (`query --plugins Anchorage.esm`), or the winners leave it out.
+**What differs in the older games (Oblivion, Fallout 3, New Vegas).** They have no Papyrus: `scripts` lists the scripts in the records (script records, and the ones inside quests, dialogue, packages and terminals), `scripts <plugin> --show <EditorID>` prints one and `--find <text>` searches them. Their plugins hold their own text, so `language` does nothing. A dialogue topic belongs to no quest; its lines name theirs, and `dialogue <quest>` gathers them. Plugins have no light or medium size. Oblivion's records have no form version. `check` with `what: roundtrip` says DIFFERENT for these games, Skyrim and Fallout 4 even when nothing is wrong. If `loadorder` notes that there is no `plugins.txt`, only the game's own plugin counts as loaded: name an add-on's plugin in the call (`query --plugins Anchorage.esm`), or the winners leave it out.
 
 ## Which tool answers which question
 Each example call was run as written. `references/research.md` shows what the tools print.
@@ -31,7 +31,7 @@ Each example call was run as written. `references/research.md` shows what the to
 | Prove a value from the file's bytes | `beth_record` | `{"record": "kgcDoom_WEAP_SuperShotgun", "view": "evidence", "fields": "AttackDamage"}` |
 | A plugin file outside Data (a backup, a test build, a downloaded mod) | `beth_record`, `beth_compare` | `{"record": "kgcDoom_WEAP_SuperShotgun", "plugin": "C:/backup/kgcdoom.esm"}`; `beth_compare` with `"kind": "plugins"` takes two paths |
 | A plugin's header: its masters, flags, record count (HEDR), author | `beth_record` | `{"record": "darkstar.esm"}` (the plugin's name is its header, TES4); `"view": "evidence", "fields": "Flags,Stats.NumRecords,MasterReferences[0].Master"` gives each one's bytes |
-| Every plugin's header at once: which are light or medium, the most records or masters, which need a given master | `beth_query` | `SELECT Plugin, Size, NumRecords, MasterCount FROM Plugins ORDER BY MasterCount DESC`; `SELECT p.Plugin FROM Plugins p, json_each(p.Masters) m WHERE m.value = 'darkstar.esm'` (every plugin in Data, read from the headers alone) |
+| Every plugin's header at once: which are light or medium, the most records or masters, which need a given master | `beth_query` | `SELECT Plugin, Size, NumRecords, MasterCount FROM Plugins ORDER BY MasterCount DESC`; `SELECT p.Plugin FROM Plugins p, json_each(p.Masters) m WHERE m.value = 'darkstar.esm' COLLATE NOCASE` (every plugin in Data, read from the headers alone; a value out of a list compares by letter case without `COLLATE NOCASE`) |
 | Every subrecord as the file has it; a record Mutagen can't read | `beth_record` | `{"record": "000863:darkstarpatch_bublumi.esm", "view": "raw"}`: header and each subrecord's bytes, from the file itself. A subrecord of over 64 bytes is cut; `"fields": "DATA"` shows the named subrecords whole |
 | What is this field called? What fields does a record type have? An enum's values? | `beth_describe` | `{"what": "WEAP", "filter": "damage"}` |
 | Reflected data (a REFL subrecord: atmospheres, weather settings, image spaces, fog volumes, effect sequences, LOD and material components) | `beth_record`, `beth_describe` | The card decodes it under `Decoded`: `{"record": "0EC2B1:Starfield.esm"}` shows `Image Space: Day (pImageSpaceDay): IS_Atmo_Orange_LUT_Day (13DAAF:Starfield.esm)`; `"view": "evidence", "fields": "ReflectionDiff.Decoded.Settings.Misc.pImageSpaceDay"` gives its bytes. `{"what": "BGSAtmosphere::MiscSettings"}` lists a reflected class's fields, with the Creation Kit's name beside the engine's |
@@ -54,12 +54,12 @@ Each example call was run as written. `references/research.md` shows what the to
 | What can this leveled list give? | `beth_run` | `{"args": ["leveled", "kgcDoom_LL_Weapon_SuperShotgun_HighestQuality"]}` |
 | What do this quest's characters say? | `beth_run` | `{"args": ["dialogue", "kgcDoom_MQ01"]}` |
 | What is in a mod's archives? Which archive has this file? | `beth_run` | `{"args": ["archive", "atom74.esm"]}` |
-| Which mod's file names this material, texture, sound or script string (inside meshes, material databases, interface files, scripts)? | `beth_run` | `{"args": ["archive", "all", "grep", "textures\\common\\concrete", "--ext", "mat,cdb"]}`; it says the cost first, and over 10 s needs `"allow_heavy": true`; add `"--count"` for hits and files per kind of file instead of the hits |
+| Which mod's file names this material, texture, sound or script string (inside meshes, material databases, interface files, scripts)? | `beth_run` | `{"args": ["archive", "all", "grep", "textures\\common\\concrete", "--ext", "mat,cdb"]}`; add `"--count"` for hits and files per kind of file instead of the hits |
 | How is a string table or text file written (UTF-8, Windows-1252, mixed, UTF-16)? Which strings aren't UTF-8? | `beth_run` | `{"args": ["archive", "darkstar.esm", "encoding", "--ext", "strings,dlstrings,ilstrings"]}`; `"--detail"` lists every string not in UTF-8 |
 | What do this mod's Papyrus scripts do? | `beth_run` | `{"args": ["scripts", "atom74.esm"]}` |
 | What values does this field take across plugins (zeros, top values, are they FormIDs, strings IDs or floats)? The unknown fields of a type? The GRUP headers? | `beth_run` | `{"args": ["profile", "Planet.OrbitalData.Unknown1", "--in", "@official"]}`, `{"args": ["profile", "--unknown", "--type", "NPC_", "--in", "@official"]}`, `{"args": ["profile", "--groups", "--in", "kgcdoom.esm"]}` |
 | Which condition functions do the plugins use, how often, where? | `beth_run` (census), `beth_query` (rows) | `{"args": ["profile", "--conditions", "--in", "@official"]}`, `{"args": ["profile", "--conditions", "--function", "961", "--in", "@all"]}` (heavy: about 32 s and 78 s); `SELECT FormKey, Path, Param1 FROM Conditions WHERE Function = 961` |
-| What does a link field point at across plugins (record types, distinct targets, nulls, missing)? Which record types actually hold a subrecord? | `beth_run` | `{"args": ["profile", "*.GroupedPackIn.HNAM", "--in", "@all", "--allow-heavy"]}`, `{"args": ["profile", "--subrecords", "STRD", "--in", "@official"]}` (about 10 s: asks first) |
+| What does a link field point at across plugins (record types, distinct targets, nulls, missing)? Which record types actually hold a subrecord? | `beth_run` | `{"args": ["profile", "*.GroupedPackIn.HNAM", "--in", "@all", "--allow-heavy"]}`, `{"args": ["profile", "--subrecords", "STRD"]}` |
 | In what order does the game write a type's subrecords (is BNAM always right after UNAM, what follows XNAM)? | `beth_run` | `{"args": ["profile", "--subrecords", "XNAM,UNAM,BNAM,PNAM", "--order", "--type", "PACK", "--in", "@all"]}`; `"*"` for every subrecord |
 | What does a record type hold, how big, how linked (every subrecord with counts and bytes, links per field)? | `beth_run` | `{"args": ["profile", "--subrecords", "*", "--type", "CELL", "--in", "Starfield.esm"]}` |
 | Which values does a subrecord take across plugins (which component kinds exist; a subrecord no field covers)? | `beth_run` | `{"args": ["profile", "--subrecords", "BFCB", "--values", "--in", "@all", "--allow-heavy"]}` (about 20 s) |
@@ -97,12 +97,13 @@ Every tool answers in the same parts. A real call and its answer:
 
 ## The rules that still matter
 1. **Write every record as `EditorID (FormID:plugin)`,** as the tools print it. Never a bare FormID in a reply or a note. A record that has no EditorID is printed `[no EditorID] (FormID:plugin)`; a link to one of the game's own built-in forms as `PlayerRef [built into the game] (000014:Starfield.esm)`.
-2. **Don't guess field names.** `beth_describe` gives the name SQL, `beth_record` and the cards use. A wrong name is answered with the nearest real ones.
+2. **Don't guess field names.** `beth_describe` gives the name SQL, `beth_record` and the cards use. A wrong name is answered with the nearest real ones. (An older query or script stopped at 1.1: `references/names-changed-1.1.md` lists every name that changed since 1.0.7, by game.)
 3. **Read `[notes]`.**
 4. **Links are FormKeys** (`0476C4:Starfield.esm`). To match a link by name in SQL, write `edid(column) = 'TheEditorID'`. In Fallout 4 and Skyrim a file may write a light master's ID with extra digits (`0029A4` for `0009A4`): `find`, `refs`, the winners and `Links.ToKey` use the ID the game reads, a record's own fields show it as written, and `formkey(column)` turns a field into the ID the game reads (use it when holding a link column against `FormKey`).
 5. **Say whose version you read.** `beth_record` reads the version the game uses unless `plugin` names another, and its third line says which. A plugin that isn't loaded never wins.
 6. **A plugin is a file name in Data or the full path of a file elsewhere.** A record is a FormKey, an EditorID, or a FormID with its plugin.
 7. **`bethagent.json` in the BethAgent folder is the user's.** Change it only when asked.
+8. **"No record holds it" covers only the plugins that were looked at.** `profile` on fields looks at `@winners` unless `--in` says otherwise, `--subrecords` and `--formids` at `@all`, `--groups` at `@loaded`; `@official` leaves out every mod. An answer over fewer plugins than Data holds says so in `[notes]` ("Not looked at: … records in N other plugins"). Before you say a field, a subrecord or a value exists nowhere, ask with `--in @all`.
 
 ## What is no longer a worry
 The 16 traps of the old guide are gone or caught. Each has a tested case (`tests\BethAgent.Harness\traps\traps.json`).
@@ -117,7 +118,7 @@ The 16 traps of the old guide are gone or caught. Each has a tested case (`tests
 | Vanilla text came German first | Text is English, or the `language` asked for |
 | Two files of one name shared one database | Each file is read by its content; `[source]` shows the key and the path |
 | A plugin comparison dropped repeated EditorIDs | Pairs are by FormKey. With `match: "editorid"` a warning lists the repeated ones |
-| Many record types weren't stored | Every type is read on request; a big one says its cost first |
+| Many record types weren't stored | Every type is read on request |
 | Inline SQL cut at a line break ran as a shorter query | MCP takes any SQL. The command line refuses inline SQL that doesn't end with `;` |
 | `json_each` per row was slow; the shell's 2-minute limit | Every list is a view with its own rows. A note says so; long work is a job |
 | A patch whose master was renamed couldn't be paired | An error names the expected master; `as` reads the file under that name |
@@ -131,6 +132,8 @@ For scripts, and when the MCP tools aren't loaded:
 ```powershell
 & "<BethAgent folder>\beth.cmd" [--game <name>] <verb> [arguments]
 ```
+**Put SQL in a file, `--file q.sql`:** that is right in every shell. Another question with `%`, `^`, `|` or `&` in it (a pattern) goes to `& "<BethAgent folder>\bin\BethAgent.exe"`, the same program: Windows changes those characters before a `.cmd` file sees them. The shell itself changes an argument too: Windows PowerShell 5.1 drops the double quotes inside it without a word (write `\"` for each; not in PowerShell 7.3 and later, which passes them as they are), and Git Bash turns one that starts with `/` into a Windows path (put `MSYS_NO_PATHCONV=1` before the command).
+
 | Tool | Verb | | Tool | Verb |
 |---|---|---|---|---|
 | `beth_find` | `find` | | `beth_compare` | `compare` |
@@ -142,7 +145,7 @@ For scripts, and when the MCP tools aren't loaded:
 The reports are verbs too: `leveled`, `dialogue`, `sources`, `archive`, `assets`, `materials`, `scripts`, `changes`, `profile`.
 - **A tool's arguments are the verb's options:** `max_chars` is `--max-chars`, a yes/no argument is a bare flag. The first words fill the main arguments: `record Eon --view versions`, `query kgcdoom.esm "SELECT …;"`, `saved run cobj plugin=kgcdoom.esm`.
 - **`<verb> --help` shows a verb's options.** `--json` gives the answer's parts as one JSON object.
-- **Quote FormIDs** in a shell, and **end inline SQL with `;`**. Longer SQL goes in `--file q.sql` or `--stdin`.
+- **Quote FormIDs** in a shell, and **end inline SQL with `;`**. SQL in `--file q.sql` or `--stdin` needs no `;`.
 - Exit codes, the same for every verb: 0 an answer (also one with no rows); 1 an answer that is a failure of what was asked (`check` found errors, a round trip differs, `compare records` with `expect` found another difference); 2 an error (the one line `Error: … Fix: …`); 7 "not run" (heavy work that wasn't allowed); 8 not enough memory free for heavy work that was allowed, or the PC ran short of memory while the command ran (ask again).
 
 ## Detail files (read when needed)

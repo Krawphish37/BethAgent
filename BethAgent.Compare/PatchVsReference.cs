@@ -265,6 +265,9 @@ public sealed partial class Comparer
             foreach (var r in recsB.Where(r => !r.Own)) if (seen.Add(r.Key)) pairs.Add((null, r));
 
             var usedMastersA = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var usedMastersB = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // Records are compared as the files have them, partial forms too (this kind shows what each patch holds): the note
+            // says what a field such a record leaves out means (GAPS S279)
+            int partial = 0;
             foreach (var (ra, rb) in pairs)
             {
                 var any = (rb ?? ra)!;
@@ -274,17 +277,18 @@ public sealed partial class Comparer
                 try
                 {
                     RecordDiff? dA = null, dB = null;
-                    RecordView? va = null, vb = null;
+                    RecordView? va = null, vb = null, ua = null, ub = null;
                     if (ra != null)
                     {
                         va = Session.View(sa.Engine, ra.Ref);
-                        if (Before(sa, owner, localId) is { } before) { row.BaseA = before.Plugin; usedMastersA.Add(before.Plugin); dA = Diff(Session.View(before.Engine, before.Ref), va, Options(label, null, canonA)); }
+                        if (Before(sa, owner, localId) is { } before) { row.BaseA = before.Plugin; usedMastersA.Add(before.Plugin); ua = Session.View(before.Engine, before.Ref); dA = Diff(ua, va, Options(label, null, canonA, keepCanon: true)); }
                     }
                     if (rb != null)
                     {
                         vb = Session.View(sb.Engine, rb.Ref);
-                        if (Before(sb, owner, localId) is { } before) { row.BaseB = before.Plugin; usedMastersB.Add(before.Plugin); dB = Diff(Session.View(before.Engine, before.Ref), vb, Options(label, null, canonB)); }
+                        if (Before(sb, owner, localId) is { } before) { row.BaseB = before.Plugin; usedMastersB.Add(before.Plugin); ub = Session.View(before.Engine, before.Ref); dB = Diff(ub, vb, Options(label, null, canonB, keepCanon: true)); }
                     }
+                    if (new[] { va, vb, ua, ub }.Any(v => v != null && CompareSession.IsPartial(v))) partial++;
                     if ((ra != null && dA == null) || (rb != null && dB == null)) { row.Class = PatchRecordClass.NotRead; row.Problem = "no master holds a record with this FormKey (an override of nothing)"; continue; }
                     if (dA is { DifferentTypes: true } || dB is { DifferentTypes: true })
                     {
@@ -307,7 +311,7 @@ public sealed partial class Comparer
                     if (va == null || vb == null) { row.Class = va != null ? PatchRecordClass.OnlyA : PatchRecordClass.OnlyB; continue; }
 
                     // Both hold it: the direct comparison of the two decides whether they are the same
-                    row.Direct = Diff(va, vb, Options(label, canonA, canonB));
+                    row.Direct = Diff(va, vb, Options(label, canonA, canonB, keepCanon: true));
                     bool allSame = row.Fields.All(f => f.Class == FieldClass.SameChange);
                     if (row.Direct.Same)
                     {
@@ -327,10 +331,12 @@ public sealed partial class Comparer
                 }
                 catch (CompareException e) { row.Class = PatchRecordClass.NotRead; row.Problem = e.Message; }
             }
+            if (partial > 0)
+                answer.Notes.Add($"{partial:N0} of these records {(partial == 1 ? "is a partial form" : "are partial forms")} (record flag 0x4000) in a patch or in its base, compared as the files have them: a field such a record leaves out isn't removed in the game, which keeps the value of the version before it.");
 
             if (match == MatchBy.EditorId)
             {
-                var options = Options(label, canonA, canonB);
+                var options = Options(label, canonA, canonB, keepCanon: true);
                 foreach (var key in groupsA!.Keys.Union(groupsB!.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
                 {
                     if (repeated.Contains(key)) continue;

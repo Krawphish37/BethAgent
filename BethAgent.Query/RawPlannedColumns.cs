@@ -32,6 +32,8 @@ sealed partial class RawColumn
         public bool Rest;
         /// <summary>Per variant guard: the slots giving the kind there (a Case's type), and the kinds the view takes.</summary>
         public required (int[] Kinds, HashSet<string> Variants)[] Guards;
+        /// <summary>The slots of the nearest object around the field that may be absent: none of them placed, no object.</summary>
+        public int[] Around = Array.Empty<int>();
         /// <summary>For an ObjectType column: the slots giving the kind.</summary>
         public int[]? KindSlots;
         /// <summary>A Null at the value or an object on its way: placed, the value is NULL.</summary>
@@ -113,7 +115,12 @@ sealed partial class RawColumn
                 }
                 // Nulls at the value or on its way
                 var nulls = Where(s => s.Kind == "Null" && (Unmarked(s.Path) == inSub || inSub.StartsWith(Unmarked(s.Path) + ".", StringComparison.Ordinal)));
-                var pv = new PlannedValue { Plan = plan, Slots = Array.Empty<int>(), Guards = guards.ToArray(), Nulls = nulls, Zero = Array.Empty<byte>(), AbsentIsNull = absentIsNull };
+                // The values of the nearest object around the field that may be absent, in this subrecord
+                string? optional = null;
+                for (int dot = rel.LastIndexOf('.'); dot > (field?.Length ?? 0) && optional == null; dot = rel.LastIndexOf('.', dot - 1))
+                    if (schema.Model.Expand(type).FirstOrDefault(r => r.PlainPath == rel[..dot])?.Def is { Nullable: true, RefObject: not null }) optional = field == null ? rel[..dot] : rel[(field.Length + 1)..dot];
+                var around = optional == null ? Array.Empty<int>() : Where(s => s.Kind is not ("Kind" or "Null") && Unmarked(s.Path).StartsWith(optional + ".", StringComparison.Ordinal));
+                var pv = new PlannedValue { Plan = plan, Slots = Array.Empty<int>(), Guards = guards.ToArray(), Nulls = nulls, Zero = Array.Empty<byte>(), AbsentIsNull = absentIsNull, Around = around };
                 string sub4 = sig;
                 if (c.Kind == "ObjectType")
                 {
@@ -302,6 +309,9 @@ sealed partial class RawColumn
         {
             // In a Case not taken: the object is of another kind (NULL); else below its Versioning: Mutagen's default
             if (pv.InCase) return Outcome.Value;
+            // The data ended before the object around the field, which may be absent: there is none (an Oblivion magic
+            // effect's SubData in a DATA of 36 bytes, 03ABF5:Oblivion.esm)
+            if (pv.Around.Length > 0 && !Array.Exists(pv.Around, k => r.At[k] >= 0)) return Outcome.Value;
             b = pv.Zero;
         }
         else if (pv.Rest) b = content[at..];

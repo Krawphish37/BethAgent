@@ -60,11 +60,15 @@ public sealed class StoredReads
 {
     /// <summary>Every record type.</summary>
     public bool Every { get; init; }
-    /// <summary>Every record type that has this field (<c>every type with VirtualMachineAdapter</c>).</summary>
-    public string? WithField { get; init; }
+    /// <summary>Every record type that has one of these fields (<c>every type with VirtualMachineAdapter</c>, <c>every type
+    /// with Keywords or Components</c>). Null when the line names none.</summary>
+    public IReadOnlyList<string>? WithField { get; init; }
+    /// <summary>Every type is read also when type= names one: the query lists only that type and asks something of every record
+    /// (<c>every type, always</c>: unused, which called every used weapon unused with type=Weapon; GAPS S279).</summary>
+    public bool Always { get; init; }
     /// <summary>These record types.</summary>
     public IReadOnlyList<string> Types { get; init; } = Array.Empty<string>();
-    public string Text => WithField != null ? $"every type with {WithField}" : Every ? "every type" : string.Join(", ", Types);
+    public string Text => WithField != null ? $"every type with {string.Join(" or ", WithField)}" : Every ? Always ? "every type, always" : "every type" : string.Join(", ", Types);
 }
 
 public sealed class StoredQuery
@@ -170,8 +174,9 @@ public sealed class StoredQuery
                 }
                 case "reads":
                 {
-                    var wm = Regex.Match(value, @"^every\s+type(?:\s+with\s+([A-Za-z0-9_.]+))?$", RegexOptions.IgnoreCase);
-                    if (wm.Success) reads = new StoredReads { Every = !wm.Groups[1].Success, WithField = wm.Groups[1].Success ? wm.Groups[1].Value : null };
+                    var wm = Regex.Match(value, @"^every\s+type(?:\s+with\s+([A-Za-z0-9_.]+(?:\s+or\s+[A-Za-z0-9_.]+)*))?$", RegexOptions.IgnoreCase);
+                    if (Regex.IsMatch(value, @"^every\s+type\s*,\s*always$", RegexOptions.IgnoreCase)) reads = new StoredReads { Every = true, Always = true };
+                    else if (wm.Success) reads = new StoredReads { Every = !wm.Groups[1].Success, WithField = wm.Groups[1].Success ? Regex.Split(wm.Groups[1].Value, @"\s+or\s+", RegexOptions.IgnoreCase) : null };
                     else
                     {
                         var types = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

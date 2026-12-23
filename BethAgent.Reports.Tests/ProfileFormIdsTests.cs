@@ -18,7 +18,7 @@ static class ProfileFormIdsTests
     public static string FormIds(Ctx ctx)
     {
         var parts = new List<string> { Made(ctx), Real(ctx), SameLinks(ctx) };
-        if (ctx.CanRunToday)
+        if (ctx.CanRunToday && ctx.Session.Index.Plugin("darkstarpatch_bublumi.esm") != null)
         {
             string text = ctx.Today("profile__formids", "profile", "--formids", "--in", "darkstarpatch_bublumi.esm")!;
             Check(text.Contains("116 03xxxxxx, 102 FE001xxx", StringComparison.Ordinal), "the verb's text: " + text[..Math.Min(1500, text.Length)]);
@@ -124,6 +124,8 @@ static class ProfileFormIdsTests
         var parts = new List<string>();
         foreach (var (plugin, own) in new[] { ("darkstarpatch_bublumi.esm", StoredKind.OwnSmall), ("sfta04.esm", StoredKind.OwnMedium) })
         {
+            // (a mod that may be gone from Data)
+            if (ctx.Session.Index.Plugin(plugin) == null) { parts.Add($"{plugin} isn't in Data: skipped"); continue; }
             var a = report.Census(new SubrecordsOptions { Signatures = "", In = plugin });
             ctx.WriteReport($"profile-formids-{plugin}.txt", a.ToText(new ReportTextOptions { Detail = true }));
             var f = check.Check(plugin, new CheckOptions { World = true }).OwnForms!;
@@ -185,12 +187,12 @@ static class ProfileFormIdsTests
         string Diff() => string.Join("; ", byPlugin.Keys.Union(c64.Keys, StringComparer.OrdinalIgnoreCase).Where(k => byPlugin.GetValueOrDefault(k) != c64.GetValueOrDefault(k)).Select(k => $"{k}: {byPlugin.GetValueOrDefault(k)} (C64 {c64.GetValueOrDefault(k)})"));
         long total = byPlugin.Values.Sum();
         Check(Diff().Length == 0 && total == 4112 + 1 && byPlugin.Count == 13, $"@all: {total} FormIDs past the master list in {byPlugin.Count} plugins (C64: 4,112, plus 1 perk ability, in 13); differences: {Diff()}");
-        // S157 (C69): Mutagen's own report of the perk's stored FormIDs agrees with the bytes
+        // S157 (C69): the link places check counts by hold the perk's stored FormID too
         var engine = ctx.Session.Engine;
         engine.Sessions.Use("CrewSkillOverhaul.esm");
         var perk = engine.Load(engine.Find("CrewSkillOverhaul.esm", "21B8D9:Starfield.esm"));
-        var places = BethAgent.Records.FormIdForms.OwnLinks(perk, engine.Raw(perk.Ref), out int notFound);
-        Check(notFound == 0 && places.Any(x => x.Raw == 0x0200_0800 && x.Subrecord == "DATA"), $"CrewSkillOverhaul.esm's perk 21B8D9: Mutagen's GetStoredFormIds gives {string.Join(", ", places.Select(x => $"{x.Subrecord} {x.Raw:X8}"))} ({notFound} not found); 02000800 in a DATA was expected");
+        var places = BethAgent.Records.FormIdForms.OwnLinks(new BethAgent.Records.LinkByteWalker(engine.Schema), "Perk", engine.Raw(perk.Ref), engine.Sessions.Get("CrewSkillOverhaul.esm").Localized, ctx.Session.Side("CrewSkillOverhaul.esm").Plugin.FormIds, 0, out _);
+        Check(places.Any(x => x.Raw == 0x0200_0800 && x.Subrecord == "DATA"), $"CrewSkillOverhaul.esm's perk 21B8D9: the byte link walk gives {string.Join(", ", places.Select(x => $"{x.Subrecord} {x.Raw:X8}"))}; 02000800 in a DATA was expected");
         return $"@all: {N(a.Totals.Records)} records of {a.Plugins.Count} plugins; {N(total)} FormIDs past the master list in {byPlugin.Count} plugins, C64's 4,112 plugin by plugin (MissionsGalore.esm's 116 condition parameters included) plus one perk ability (S157), which Mutagen's GetStoredFormIds now gives as stored, 02000800 ({string.Join(", ", byPlugin.OrderByDescending(x => x.Value).Select(x => $"{x.Key} {N(x.Value)}"))})";
     }
 }

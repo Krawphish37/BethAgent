@@ -24,7 +24,7 @@ static class Languages
     {
         new("Starfield.esm", "0476C4:Starfield.esm", "Name", true, "Eon, read through its group"),
         new("SFBGS003.esm", "006C1C:SFBGS003.esm", "Name", true, "PlasmaCutter, a DLC weapon"),
-        new("GB_ShipBuilderConfigurator_free.esm", "000003:GB_ShipBuilderConfigurator_free.esm", "Name", true, "GB_SBC_FloorChangeSpeed, a mod with its own strings files"),
+        new("Samantha Says - Dynamic Repair Bill.esm", "00081B:Samantha Says - Dynamic Repair Bill.esm", "Name", true, "SS_DRB_InstalledContentMessage, a mod with its own strings files"),
         new("Starfield.esm", "000812:Starfield.esm", "Responses[0].ResponseText", true, "a response inside a topic, read from its own bytes"),
         new("df_firearms_modifications.esm", "0476C4:Starfield.esm", "Name", false, "Eon as the game uses it: a plugin with no strings files"),
         new("economy.esm", "111EA8:Starfield.esm", "Name", false, "City_newatlantis_z_theartcollector_artwork: a stored text with a code-page 1252 quote"),

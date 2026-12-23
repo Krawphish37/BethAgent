@@ -12,6 +12,9 @@
 //    with every record of the plugin that uses it. What is missing on them is the master's to bring, not the plugin's.
 //  - An armor addon link (an armor's Armatures) that names a record of another type is a problem of the plugin: the
 //    report says which record it names and its real type, from the header index. Its files aren't checked as an addon's.
+//  - A sound record of the older games names a file or a folder: a folder with a file in it is there. What a record
+//    names without its place (an animation's file name on a creature) isn't looked for, and the answer says so (GAPS S279).
+//  - A file in an archive that ends before the file does (a cut download) is damaged, not found.
 //  - A material (.mat) that is no file anywhere can't be judged: the game's own materials, and some mods', are
 //    compiled into a material database (materialsbeta.cdb). It is counted apart, not called missing.
 // World data (cells and what they hold) is left out unless asked, as in check.
@@ -41,8 +44,11 @@ public enum AssetStatus
     NotLoaded,
     /// <summary>A material that is no file anywhere: compiled into a material database, or missing. Not judged.</summary>
     NoFile,
-    /// <summary>Not a file name as written: it holds a variable ("$(Subgraph)\…"), or it has no file extension (an icon's name).</summary>
+    /// <summary>Not a file name as written: it holds a variable ("$(Subgraph)\…"), it has no file extension (an icon's name),
+    /// or it is an animation's name without its folder (a creature's Animations).</summary>
     NotChecked,
+    /// <summary>In an archive that is cut short and ends before the file does (GAPS S279).</summary>
+    Damaged,
 }
 
 /// <summary>One file path of one record.</summary>
@@ -76,7 +82,7 @@ public sealed class AssetRow
     /// <summary>For a path that isn't found: the master whose version of the record names the same path. The plugin didn't add it.</summary>
     public string? InheritedFrom { get; set; }
 
-    public bool IsProblem => Status is AssetStatus.Missing or AssetStatus.NotLoaded;
+    public bool IsProblem => Status is AssetStatus.Missing or AssetStatus.NotLoaded or AssetStatus.Damaged;
 
     public JsonObject ToJson()
     {
@@ -169,7 +175,7 @@ public sealed class AssetsAnswer : ReportAnswer
             ["found"] = Count(AssetStatus.Found), ["loose"] = Count(FileOrigin.Loose), ["ownArchives"] = Count(FileOrigin.Own), ["mastersArchives"] = Count(FileOrigin.Master), ["otherArchives"] = Count(FileOrigin.OtherLoaded),
             ["missing"] = Count(AssetStatus.Missing), ["missingInherited"] = Rows.Count(r => r.Status == AssetStatus.Missing && r.InheritedFrom != null),
             ["missingByValue"] = Rows.Count(r => r.Status == AssetStatus.Missing && !r.Typed),
-            ["notLoaded"] = Count(AssetStatus.NotLoaded), ["noFile"] = Count(AssetStatus.NoFile), ["notChecked"] = Count(AssetStatus.NotChecked),
+            ["notLoaded"] = Count(AssetStatus.NotLoaded), ["noFile"] = Count(AssetStatus.NoFile), ["notChecked"] = Count(AssetStatus.NotChecked), ["damaged"] = Count(AssetStatus.Damaged),
             ["masterAddons"] = Rows.Where(r => r.ViaFormKey != null).Select(r => r.ViaFormKey).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
             ["wrongLinks"] = WrongLinks.Count,
         };
@@ -186,8 +192,9 @@ public sealed class AssetsAnswer : ReportAnswer
             FileOrigin.Master => $"found in a master's {r.Where}",
             _ => $"found in {r.Where}, which isn't the plugin's or a master's",
         },
-        AssetStatus.Missing => "MISSING" + (r.InheritedFrom != null ? $" (inherited: {r.InheritedFrom}'s version names it too)" : ""),
+        AssetStatus.Missing => (AssetsReport.IsFolder(r.Path) ? "MISSING (a folder: no file is in it anywhere)" : "MISSING") + (r.InheritedFrom != null ? $" (inherited: {r.InheritedFrom}'s version names it too)" : ""),
         AssetStatus.NotLoaded => $"NOT LOADED: only in {r.Where}, which the game doesn't load" + (r.InheritedFrom != null ? $" (inherited: {r.InheritedFrom}'s version names it too)" : ""),
+        AssetStatus.Damaged => $"DAMAGED: {r.Where} is cut short and ends before this file does" + (r.InheritedFrom != null ? $" (inherited: {r.InheritedFrom}'s version names it too)" : ""),
         AssetStatus.NoFile => "no file (compiled material, or missing)",
         _ => "not checked (not a file name as written)",
     };
@@ -222,7 +229,8 @@ public sealed class AssetsAnswer : ReportAnswer
         body.Head.Add($"| MISSING | {N(missing)}: the plugin's own {N(ownTyped + ownByValue)} ({N(ownTyped)} in fields typed as paths, {N(ownByValue)} by value), inherited from a master's version of the record {N(inherited)} |");
         body.Head.Add($"| NOT LOADED (only in an archive the game doesn't load) | {N(Count(AssetStatus.NotLoaded))} |");
         body.Head.Add($"| Materials that are no file (compiled, or missing: not judged) | {N(Count(AssetStatus.NoFile))} |");
-        if (Count(AssetStatus.NotChecked) > 0) body.Head.Add($"| Not checked (a variable in the path, or no file extension) | {N(Count(AssetStatus.NotChecked))} |");
+        if (Count(AssetStatus.Damaged) > 0) body.Head.Add($"| DAMAGED (in an archive that is cut short and ends before the file does) | {N(Count(AssetStatus.Damaged))} |");
+        if (Count(AssetStatus.NotChecked) > 0) body.Head.Add($"| Not checked (a variable in the path, no file extension, or an animation's name without its folder) | {N(Count(AssetStatus.NotChecked))} |");
         if (WrongLinks.Count > 0) body.Head.Add($"| Armor addon links that name another type of record (no model there) | {N(WrongLinks.Count)} |");
         // A link to the wrong type of record is the plugin's own problem: each one first, compact or not
         if (WrongLinks.Count > 0) body.Rows.Add($"Armor addon links that don't name an armor addon ({N(WrongLinks.Count)}):");
@@ -232,10 +240,10 @@ public sealed class AssetsAnswer : ReportAnswer
         {
             // The plugin's own problems first, each one; then the inherited ones, folded by record type and field
             var own = OwnProblems.ToList();
-            if (own.Count > 0) body.Rows.Add($"Missing or not loaded, the plugin's own ({N(own.Count)}):");
+            if (own.Count > 0) body.Rows.Add($"Missing, damaged or not loaded, the plugin's own ({N(own.Count)}):");
             foreach (var r in own) body.Rows.Add(Line(r));
             var rest = Problems.Where(r => r.InheritedFrom != null).ToList();
-            if (rest.Count > 0) body.Rows.Add($"Missing, inherited from a master's version of the record ({N(rest.Count)}; detail lists every one):");
+            if (rest.Count > 0) body.Rows.Add($"{(rest.Any(r => r.Status == AssetStatus.Damaged) ? "Missing or damaged" : "Missing")}, inherited from a master's version of the record ({N(rest.Count)}; detail lists every one):");
             foreach (var g in rest.GroupBy(r => (OnRecord(r).Signature, Field: PathWalker.Plain(r.Field))))
             {
                 var list = g.ToList();
@@ -251,8 +259,9 @@ public sealed class AssetsAnswer : ReportAnswer
 public sealed class AssetsReport
 {
     /// <summary>What a text must end in to be taken as a path when its field isn't typed as one: meshes, the files
-    /// beside them (rigs, animation graphs), materials and textures.</summary>
-    public static readonly string[] ByValueExtensions = { ".nif", ".mesh", ".mat", ".rig", ".agx", ".dds" };
+    /// beside them (rigs, animation graphs), materials and textures; sounds and music, the older games' animations, and
+    /// the interface's movies (GAPS S279).</summary>
+    public static readonly string[] ByValueExtensions = { ".nif", ".mesh", ".mat", ".rig", ".agx", ".dds", ".wav", ".ogg", ".mp3", ".xwm", ".kf", ".swf" };
     /// <summary>The folders of Data that file paths on records are relative to.</summary>
 #if GAME_OBLIVION
     // An item's icon is under the menus' folder for its screen size, a ground texture's and a tree's under theirs
@@ -323,7 +332,7 @@ public sealed class AssetsReport
         var first = store.AllInData().Where(a =>
         {
             string name = Path.GetFileName(a);
-            return !ownSet.Contains(a) && stems.Contains(GameInfo.ArchiveStem(name));
+            return !ownSet.Contains(a) && stems.Contains(ArchiveOrder.StemOf(name));
         }).Take(2 * Math.Max(2, Environment.ProcessorCount));
         store.ReadAhead(own.Concat(first).ToList(), CancellationToken.None, before: true);
         new AssetFields(schema, ByValueExtensions).Prepare(signatures);
@@ -363,6 +372,48 @@ public sealed class AssetsReport
 
     /// <summary>False for a path that isn't a file name as written: a variable in it, or no file extension.</summary>
     static bool Checked(string value) => !value.Contains("$(", StringComparison.Ordinal) && PathWalker.ExtensionOf(value).Length > 0;
+    /// <summary>An animation of a creature or NPC in the older games (KFFZ): the file's name alone. The folder it is in isn't in
+    /// the record, so it isn't looked for (GAPS S279).</summary>
+    static bool NameOnly(PathFound found) => found.Path.StartsWith("Animations[", StringComparison.Ordinal) && PathWalker.ExtensionOf(found.Value) == ".kf";
+    /// <summary>A path that names a folder.</summary>
+    internal static bool IsFolder(string value) => value.TrimEnd().EndsWith('\\') || value.TrimEnd().EndsWith('/');
+
+#if GAME_FALLOUT3 || GAME_OBLIVION
+    /// <summary>The texts that name a sound in the older games' records, which the schema calls plain text: each a file, or a
+    /// folder whose files the game picks from ("fx\fx\missile\hive\"), or a text with neither an extension nor a backslash
+    /// at its end. One that ends in a file extension is found by its value; these are the others (GAPS S279).</summary>
+    static readonly Dictionary<string, (string Subrecord, string Field)[]> SoundTexts = new(StringComparer.Ordinal)
+    {
+        ["SOUN"] = new[] { ("FNAM", "File") },
+        ["MUSC"] = new[] { ("FNAM", "FileName") },
+        ["MSET"] = new[] { ("NAM2", "LoopBattleDayOuter"), ("NAM3", "ExploreDayMiddle"), ("NAM4", "SuspenseDayInner"), ("NAM5", "NightOuter"), ("NAM6", "NightMiddle"), ("NAM7", "NightInner") },
+    };
+
+    static void AddSoundTexts(BethAgent.Records.RawRecord raw, List<PathFound> paths)
+    {
+        if (!SoundTexts.TryGetValue(raw.Signature, out var texts)) return;
+        foreach (var (subrecord, field) in texts)
+            foreach (var s in raw.Subrecords)
+            {
+                if (s.Signature != subrecord) continue;
+                var bytes = raw.Content(s);
+                int end = bytes.IndexOf((byte)0);
+                string value = BethAgent.Records.TextEncodings.NonTranslated.GetString(end < 0 ? bytes : bytes[..end]);
+                if (value.Trim().Length > 0 && !ByValueExtensions.Contains(PathWalker.ExtensionOf(value), StringComparer.OrdinalIgnoreCase)) paths.Add(new PathFound(field, value, false));
+                break;
+            }
+    }
+#endif
+
+    /// <summary>The spellings a folder on a sound record is looked for under: as written, then in the sound and music folders.</summary>
+    static List<string> FolderCandidates(string value)
+    {
+        string n = ArchiveStore.DataRelative(value).TrimEnd('\\', ' ');
+        if (n.Length == 0) return new List<string>();
+        var list = new List<string> { n };
+        foreach (var root in RootsOf(".wav")) if (!n.StartsWith(root, StringComparison.OrdinalIgnoreCase)) list.Add(root + n);
+        return list;
+    }
 
     /// <summary>The file paths and armor addon links of a record, from its bytes (<see cref="AssetFields"/>) where every
     /// subrecord can be placed, else from Mutagen's read of the record. Null when Mutagen can't read it either
@@ -380,6 +431,10 @@ public sealed class AssetsReport
         _walker.Walk(view.Type, view.Json, paths.Add);
         var links = new List<AddonLink>();
         _links.Walk(view.Type, view.Json, link => { if (link.LinkTo == "ArmorAddon") links.Add(new AddonLink(link.Path, link.FormKey)); });
+#if GAME_FALLOUT3 || GAME_OBLIVION
+        try { AddSoundTexts(hit.Engine.Raw(hit.Ref), paths); }
+        catch (BethAgent.Records.RecordException) { }
+#endif
         return (paths, links, false);
     }
 
@@ -395,16 +450,35 @@ public sealed class AssetsReport
         BethAgent.Records.RawRecord raw;
         try { raw = BethAgent.Records.RawRecord.Read(hit.Engine.Sessions.Get(plugin.Name).File, entry.Offset); }
         catch (BethAgent.Records.RecordException) { return null; }
-        return _fields.Read(raw, plugin.FormIds);
+        var read = _fields.Read(raw, plugin.FormIds);
+#if GAME_FALLOUT3 || GAME_OBLIVION
+        if (read != null) AddSoundTexts(raw, read.Paths);
+#endif
+        return read;
     }
 
-    /// <summary>The spellings a path on a record is looked for under: as written (a leading "Data\" taken off), then under each asset folder.</summary>
+    /// <summary>The folders a file of this kind is in: a sound's, a movie's (GAPS S278); any other the asset folders.</summary>
+    static string[] RootsOf(string extension) => extension.ToLowerInvariant() switch
+    {
+        ".wav" or ".xwm" or ".ogg" or ".mp3" or ".fuz" => new[] { "sound\\", "music\\" },
+        // (Fallout 4's holotape games are in Programs)
+        ".swf" or ".gfx" => new[] { "interface\\", "programs\\" },
+        ".bik" or ".bk2" => new[] { "video\\" },
+        _ => Roots,
+    };
+
+    /// <summary>The spellings a path on a record is looked for under: as written (a leading "Data\" taken off), then under
+    /// each folder its kind of file is in; a sound also in the forms the archives keep it in (a record names the .wav, and
+    /// Skyrim's and Fallout 4's archives hold the .xwm, Fallout 3's and New Vegas' the .ogg or .mp3).</summary>
     public static List<string> Candidates(string value)
     {
-        string n = ArchiveStore.DataRelative(value);
-        var list = new List<string> { n };
-        foreach (var root in Roots)
-            if (!n.StartsWith(root, StringComparison.OrdinalIgnoreCase)) list.Add(root + n);
+        string n = ArchiveStore.DataRelative(value), ext = PathWalker.ExtensionOf(n);
+        var list = new List<string>();
+        var roots = RootsOf(ext);
+        void Add(string path) { list.Add(path); foreach (var root in roots) if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) list.Add(root + path); }
+        Add(n);
+        if (ext.Equals(".wav", StringComparison.OrdinalIgnoreCase)) foreach (var stored in new[] { ".xwm", ".ogg", ".mp3" }) Add(n[..^4] + stored);
+        else if (ext.Equals(".swf", StringComparison.OrdinalIgnoreCase)) Add(n[..^4] + ".gfx"); // the same movie, as Scaleform writes it
         return list;
     }
 
@@ -457,10 +531,12 @@ public sealed class AssetsReport
             answer.Sources.Add(finder.SourceLine());
             answer.Sources.Add(_s.Compare.LoadOrderLine());
 
-            if (p.Segment == null || p.Problems.MissingMasters.Count > 0 || p.Problems.ReadError != null)
+            // (outside Starfield a missing master stops nothing: its name in the header numbers its records)
+            bool masterNeeded = p.Problems.MissingMasters.Count > 0 && (BethAgent.Index.PluginHeader.SeparatedMasters || p.Problems.Unresolved > 0);
+            if (p.Segment == null || masterNeeded || p.Problems.ReadError != null)
             {
                 ReportSession.AddProblemNotes(answer, p);
-                answer.EmptyReason = p.Problems.MissingMasters.Count > 0
+                answer.EmptyReason = masterNeeded
                     ? $"{side.Shown} can't be read without its missing master{(p.Problems.MissingMasters.Count == 1 ? "" : "s")} ({string.Join(", ", p.Problems.MissingMasters)}): put {(p.Problems.MissingMasters.Count == 1 ? "it" : "them")} back, then ask again."
                     : $"{side.Shown} couldn't be read: {p.Problems.ReadError ?? "it has no header index"}.";
                 return answer;
@@ -470,8 +546,17 @@ public sealed class AssetsReport
             (AssetStatus Status, FileOrigin Origin, string? Where, string? As) Locate(PathFound found, List<PathFound> of)
             {
                 string value = found.Value;
-                if (!Checked(value)) return (AssetStatus.NotChecked, FileOrigin.None, null, null);
+                if (!found.Typed && !value.Contains("$(", StringComparison.Ordinal) && PathWalker.ExtensionOf(value).Length == 0)
+                {
+                    // A sound's text that names a folder: there when a file is in it. One with no backslash at its end that is no
+                    // folder either could be anything: not checked
+                    var folder = finder.FindFolder(FolderCandidates(value));
+                    if (folder.Origin == FileOrigin.None) return (IsFolder(value) ? AssetStatus.Missing : AssetStatus.NotChecked, FileOrigin.None, null, null);
+                    return (folder.Origin == FileOrigin.NotLoaded ? AssetStatus.NotLoaded : AssetStatus.Found, folder.Origin, folder.Where, folder.FoundAs);
+                }
+                if (!Checked(value) || NameOnly(found)) return (AssetStatus.NotChecked, FileOrigin.None, null, null);
                 var hit = finder.FindAhead(Candidates(found, of));
+                if (hit.CutOff && hit.Origin != FileOrigin.NotLoaded) return (AssetStatus.Damaged, hit.Origin, hit.Where, hit.FoundAs);
                 if (hit.Origin == FileOrigin.None) return (PathWalker.ExtensionOf(value) == ".mat" ? AssetStatus.NoFile : AssetStatus.Missing, FileOrigin.None, null, null);
                 return (hit.Origin == FileOrigin.NotLoaded ? AssetStatus.NotLoaded : AssetStatus.Found, hit.Origin, hit.Where, hit.FoundAs);
             }
@@ -523,7 +608,7 @@ public sealed class AssetsReport
             answer.RecordsRead = read.Count;
             // Every path looked for at once: the archives' names are read on all cores, a few archives at a time in the
             // order the files are looked for in them
-            finder.FindAll(read.SelectMany(x => x.Paths.Where(f => Checked(f.Value)).Select(f => Candidates(f, x.Paths))));
+            finder.FindAll(read.SelectMany(x => x.Paths.Where(f => Checked(f.Value) && !NameOnly(f)).Select(f => Candidates(f, x.Paths))));
 
             foreach (var (hit, sig, paths, links) in read)
             {
@@ -591,6 +676,10 @@ public sealed class AssetsReport
             int byValueMissing = answer.Rows.Count(r => r.Status == AssetStatus.Missing && !r.Typed);
             if (byValueMissing > 0)
                 answer.Notes.Add($"{Plural(byValueMissing, "missing path")} {(byValueMissing == 1 ? "was" : "were")} found by value, in fields the schema calls plain text. Such a text may not be a file name as written (a body part's \"BASE Meshes\\…\" is one): judge by the field.");
+            int namesOnly = answer.Rows.Count(r => r.Status == AssetStatus.NotChecked && r.Path.EndsWith(".kf", StringComparison.OrdinalIgnoreCase));
+            if (namesOnly > 0)
+                answer.Notes.Add($"{Plural(namesOnly, "animation")} (.kf) on creatures and NPCs {(namesOnly == 1 ? "wasn't" : "weren't")} looked for: the record gives the file's name alone, not the folder it is in.");
+            foreach (var n in store.DamageNotes()) answer.Notes.Add(n);
             int noFile = answer.Count(AssetStatus.NoFile);
             if (noFile > 0)
                 answer.Notes.Add($"{Plural(noFile, "material path")} ({Plural(answer.Rows.Where(r => r.Status == AssetStatus.NoFile).Select(r => r.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count(), "material")}) {(noFile == 1 ? "names" : "name")} no file in Data. The game's own materials, and some mods', are compiled into a material database (materialsbeta.cdb), which isn't read: such a material can be there or missing.");

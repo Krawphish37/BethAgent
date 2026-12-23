@@ -150,7 +150,7 @@ public sealed partial class Comparer
             };
             if (answer.Expect != null)
                 foreach (var e in answer.Expect)
-                    if (Session.Schema.Model.Resolve(va.Type, e, ignoreCase: true).Found.Count == 0
+                    if (!e.Equals(RecordDiff.GroupParent, StringComparison.OrdinalIgnoreCase) && Session.Schema.Model.Resolve(va.Type, e, ignoreCase: true).Found.Count == 0
                         && !Session.Schema.Props(va.Type).Any(p => string.Equals(p.Main.Readable, e, StringComparison.OrdinalIgnoreCase))
                         && !answer.Diff.All.Any(d => RecordsAnswer.Allowed(d, new[] { e })))
                     {

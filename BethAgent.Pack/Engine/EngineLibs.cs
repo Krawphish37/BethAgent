@@ -75,6 +75,21 @@ namespace BethAgent.Engine
         }
 
         // ---------------------------------------------------------------- The SQL layer
+        /// <summary>The scratch folders of every game of this home: a service's (scratch\*, GAPS S278) and the ones of commands
+        /// run without it (games\*\scratch).</summary>
+        public static IReadOnlyCollection<string> ScratchRoots()
+        {
+            var roots = new List<string> { ScratchRoot };
+            try
+            {
+                string games = Path.Combine(Home.EngineDir, "games"), service = Path.Combine(Home.EngineDir, "scratch");
+                if (Directory.Exists(games)) roots.AddRange(Directory.EnumerateDirectories(games).Select(g => Path.Combine(g, "scratch")).Where(Directory.Exists));
+                if (Directory.Exists(service)) roots.AddRange(Directory.EnumerateDirectories(service));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return roots.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
         /// <summary>The SQL engine over a header index: the main one, or the index of a plugin file outside Data.</summary>
         public static QueryEngine Query(EngineIndex eng, HeaderIndex ix, Language language)
         {
@@ -96,6 +111,8 @@ namespace BethAgent.Engine
                     // A statement is held to what this command may hold (GAPS S104): stopped with a clear error near it
                     MemoryLimitMB = () => JobContext.CommandMemoryMB, MemoryLimitSetting = "workerMaxMB in bethagent.json",
                     // The third answer of a Links WHERE ToKey = '…' over world data (J33): the world link index of the plugins it would read
+                    // One limit for the working files of every game of this home (S272)
+                    ScratchLimit = () => (ScratchRoots(), ServiceConfig.Load(Home.EngineDir).ScratchMaxGB),
                     WorldIndexOffer = plugins => IndexOffers.World(plugins, WorldLaterSeconds, WorldLaterQuery),
                 });
                 return _query[(ix, language.ToString())] = made;
@@ -184,27 +201,16 @@ namespace BethAgent.Engine
         /// A library's answer that pages by rows, as the engine's: the body, and a [more] with a cursor of this question.
         /// </summary>
         /// <param name="next">The row the next page starts at, or -1 when this page ends the answer.</param>
-        public static void Paged(EngineAnswer answer, string contractText, int start, int next, string question)
+        /// <param name="rows">The rows of the whole answer, and what one is called: the library's last page has no [more] line
+        /// to count them from, and counted from the cursor alone it read "rows 727 to 726 of 726" (GAPS S279).</param>
+        public static void Paged(EngineAnswer answer, string contractText, int start, int next, string question, int rows, string noun)
         {
             var body = BodyLines(contractText);
             foreach (var l in body) answer.Line(l);
             if (next >= 0 || start > 0)
             {
-                // The library's own [more] line has the counts: "40 of 312 records shown (1 to 40). Next: cursor "40"."
-                var more = contractText.Replace("\r\n", "\n").Split('\n').LastOrDefault(l => l.StartsWith("[more] ", StringComparison.Ordinal));
-                int total = 0, shown = 0; string unit = "rows";
-                if (more != null)
-                {
-                    var m = System.Text.RegularExpressions.Regex.Match(more, @"^\[more\] ([\d,]+) of ([\d,]+) (.+?) shown");
-                    if (m.Success)
-                    {
-                        shown = int.Parse(m.Groups[1].Value.Replace(",", ""), CultureInfo.InvariantCulture);
-                        total = int.Parse(m.Groups[2].Value.Replace(",", ""), CultureInfo.InvariantCulture);
-                        unit = m.Groups[3].Value;
-                    }
-                }
-                if (more == null) { shown = Math.Max(0, (next >= 0 ? next : start) - start); total = start + shown; }
-                answer.More = new MoreInfo { From = start + 1, Shown = shown, Total = Math.Max(total, start + shown), Unit = unit, Cursor = next >= 0 ? Cursors.Make(next, question) : null };
+                int from = Math.Min(start, rows), to = next >= 0 ? next : rows;
+                answer.More = new MoreInfo { From = from + 1, Shown = to - from, Total = rows, Unit = noun, Cursor = next >= 0 ? Cursors.Make(next, question) : null };
             }
         }
 

@@ -52,18 +52,22 @@ public sealed class VerifyResult
     /// Mutagen writes with the full index. Starfield reads both as the same record; which form a file uses is not a
     /// field.</summary>
     public int OwnFormIdForms { get; set; }
+    /// <summary>Bytes the file has more (or, below 0, fewer) with the same subrecords: XXXX, the size marker in front of a
+    /// subrecord over 64 KB, which some tools write in front of a small one too. Not a field.</summary>
+    public int SizeMarkers { get; set; }
 
     public string ToText() => Equal
         ? $"{Label} {Signature}: equal ({Bytes:N0} bytes: the {RawRecord.HeaderLength}-byte header and the subrecords, uncompressed"
             + (StringNumbers > 0 ? $"; {StringNumbers} translated text{(StringNumbers == 1 ? "" : "s")} compared as text: the strings files are numbered anew when written" : "")
-            + (OwnFormIdForms > 0 ? $"; {OwnFormIdForms} FormID{(OwnFormIdForms == 1 ? "" : "s")} of the plugin's own records compared by record: the file stores the plugin's size form, Mutagen writes the full index, and both name the same record" : "") + ")"
+            + (OwnFormIdForms > 0 ? $"; {OwnFormIdForms} FormID{(OwnFormIdForms == 1 ? "" : "s")} of the plugin's own records compared by record: the file stores the plugin's size form, Mutagen writes the full index, and both name the same record" : "")
+            + (SizeMarkers != 0 ? $"; {Math.Abs(SizeMarkers):N0} bytes of size markers (XXXX) {(SizeMarkers > 0 ? "in the file aren't written, since the subrecord is small enough without" : "are written that the file doesn't have")}" : "") + ")"
         : $"{Label} {Signature}: NOT equal. {Cause}\n  {Detail}" + (FileBytes != null ? $"\n  file     {FileBytes}\n  written  {WrittenBytes}" : "");
 
     public JsonObject ToJson() => new()
     {
         ["record"] = Label, ["signature"] = Signature, ["type"] = Type, ["equal"] = Equal, ["bytes"] = Bytes,
         ["cause"] = Cause, ["detail"] = Detail, ["fileBytes"] = FileBytes, ["writtenBytes"] = WrittenBytes,
-        ["stringNumbers"] = StringNumbers, ["ownFormIdForms"] = OwnFormIdForms,
+        ["stringNumbers"] = StringNumbers, ["ownFormIdForms"] = OwnFormIdForms, ["sizeMarkers"] = SizeMarkers,
     };
 }
 
@@ -85,6 +89,8 @@ public sealed partial class Verifier
     /// <summary>Verifies records of one plugin. The plugin's session must be current.</summary>
     public List<VerifyResult> Verify(IReadOnlyList<RecordRef> records)
     {
+        // Texts as stored, by the code page alone: written with it, they come back byte for byte (TextEncodings.AsStored)
+        using var stored = TextEncodings.AsStored();
         var results = new List<VerifyResult>(records.Count);
         var batch = new List<RecordRef>();
         long bytes = 0;
@@ -127,7 +133,7 @@ public sealed partial class Verifier
                 // 1. The record as Mutagen reads it, and its JSON: the form an agent sees
                 var loaded = _engine.Load(r);
                 item.Result.Type = loaded.Type;
-                var json = RecordSplit.WithoutChildren(_engine.Json(loaded));
+                var json = RecordSplit.WithoutChildren(_engine.JsonToRebuild(loaded));
                 // 2. The JSON back to a record: everything a byte-exact write needs comes with the JSON, a package's
                 // procedure tree data order too since serializer 1.38.6-fixes.5 (C59 W13; bethrecord-tests
                 // verify-json-notes holds that)
@@ -188,6 +194,12 @@ public sealed partial class Verifier
                     HeaderSizeFlags = HeaderSizeFlagsOption.NoCheck,
                     LowerRangeDisallowedHandler = new NoCheckIfLowerRangeDisallowed(),
                     CleanNulls = false,
+                    // The encodings the plugin's texts were read with: without them a session in another language would write
+                    // a letter outside ASCII otherwise than the file has it, and call the record different (S264)
+                    Encodings = new Mutagen.Bethesda.Plugins.Binary.Streams.EncodingBundle(TextEncodings.NonTranslated, TextEncodings.NonLocalized),
+                    // (a letter the encoding has no place for would be written as "?" and show as a difference; a write with no
+                    // report is refused for it from 0.55.0-rebuild.4)
+                    UnencodableTextReport = new Mutagen.Bethesda.Plugins.Binary.Translations.UnencodableTextReport(),
                     Parallel = new ParallelWriteParameters { MaxDegreeOfParallelism = 1 },
                 });
             }
@@ -439,6 +451,7 @@ public sealed partial class Verifier
             return;
         }
         if (orig.Trailing != wr.Trailing) { res.Cause = $"{sig}: bytes after the last subrecord differ"; res.Detail = $"{orig.Trailing} in the file, {wr.Trailing} as written."; return; }
+        res.SizeMarkers = orig.Data.Length - wr.Data.Length;
         res.Equal = true;
 
         void Header(string what, string fileValue, string writtenValue)

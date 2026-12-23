@@ -31,6 +31,11 @@ public sealed class DiffOptions
     public string Language { get; init; } = "English";
     /// <summary>The most characters of one value in a difference's text. The whole value is always in the JSON.</summary>
     public int MaxValueChars { get; init; } = 400;
+    /// <summary>Whether each difference keeps its two values as JSON (the structured answer's), and the texts two differences are held
+    /// against each other by (two patches). A compare of a big plugin has millions of differences (Skyrim's Update.esm: 6,044
+    /// records, 7 GB with both kept; GAPS S279), so what the answer doesn't use isn't kept.</summary>
+    public bool KeepValues { get; init; } = true;
+    public bool KeepCanon { get; init; }
 }
 
 public sealed class RecordDiffer
@@ -123,6 +128,10 @@ public sealed class RecordDiffer
                     (seen ??= new HashSet<string>(StringComparer.Ordinal)).Add(p.Name);
                     string? previous = before; before = p.Name;
                     if (!ha && !hb) continue;
+                    // A condition's third parameter as a number, beside the keyword it names on both sides: the same four
+                    // bytes with each plugin's own number for the master in them (Fallout 4, 04DA39:SS2.esm). The link is
+                    // what is compared
+                    if (p.Name == "Unknown3" && a?["LinkedReferenceKeyword"] is JsonValue && b?["LinkedReferenceKeyword"] is JsonValue) continue;
                     if (root && !BeginTop(p.Name, p.Main, previous, Plain(plain, p.Main.Path), ctx)) continue;
                     Field(p.Main, p, p.Name, ha, va, hb, vb, Join(path, p.Name), Join(shown, p.Name), Plain(plain, p.Main.Path), ctx);
                 }
@@ -148,8 +157,9 @@ public sealed class RecordDiffer
             _topSig = def == null ? null : PlaceOf(def, ctx).Sub;
             _topClass = HeaderNames.Contains(name) ? DiffClass.Header
                 : IsLayout(name) ? DiffClass.Layout
-                // The header values of the group that holds a record's children: not part of the record
-                : _holder && def is { Kind: "Int32" } && (name.EndsWith("Timestamp", StringComparison.Ordinal) || name.EndsWith("UnusedGroupData", StringComparison.Ordinal)
+                // The header values of the group that holds a record's children: not part of the record (Mutagen names them
+                // UnknownGroupData, TemporaryUnknownGroupData, SubCellsUnknownGroupData ...: GAPS S279)
+                : _holder && def is { Kind: "Int32" } && (name.EndsWith("Timestamp", StringComparison.Ordinal) || name.EndsWith("UnknownGroupData", StringComparison.Ordinal) || name.EndsWith("UnusedGroupData", StringComparison.Ordinal)
                     || name == "SubCellsUnknown" || (name == "Unknown" && previous == "Timestamp")) ? DiffClass.Header
                 : DiffClass.Value;
             return true;
@@ -287,7 +297,9 @@ public sealed class RecordDiffer
                         sb.Append('{');
                         // A translated text is held by its texts, not by the string IDs it carries (C214)
                         bool text = SerializerNotes.IsText(o);
-                        foreach (var (k, v) in o) { if (text && SerializerNotes.TextKeys.Contains(k)) continue; sb.Append(k).Append(':'); Write(v); sb.Append(','); }
+                        // (nor the number a condition's keyword is stored as, beside the keyword: Object)
+                        bool keyword = o["LinkedReferenceKeyword"] is JsonValue;
+                        foreach (var (k, v) in o) { if (text && SerializerNotes.TextKeys.Contains(k) || keyword && k == "Unknown3") continue; sb.Append(k).Append(':'); Write(v); sb.Append(','); }
                         sb.Append('}');
                         break;
                     case JsonArray a:
@@ -357,8 +369,8 @@ public sealed class RecordDiffer
                 LeafReadable = top ? null : name.StartsWith('[') ? null : Readable(name, plain, def),
                 Signature = sub ?? _topSig, TopSignature = _topSig, Change = change,
                 Class = cls ?? (_topClass != DiffClass.Value ? _topClass : IsLayout(name) ? DiffClass.Layout : DiffClass.Value),
-                A = a, B = b, AJson = ha ? va : null, BJson = hb ? vb : null, Note = note,
-                CanonA = ha ? Canonical(va, true) : null, CanonB = hb ? Canonical(vb, false) : null,
+                A = a, B = b, AJson = ha && _o.KeepValues ? va?.DeepClone() : null, BJson = hb && _o.KeepValues ? vb?.DeepClone() : null, Note = note,
+                CanonA = ha && _o.KeepCanon ? Canonical(va, true) : null, CanonB = hb && _o.KeepCanon ? Canonical(vb, false) : null,
                 XEditRule = xedit ?? XEditRule(def, name, path, sub ?? _topSig, change, ha ? va : null, hb ? vb : null),
             });
         }

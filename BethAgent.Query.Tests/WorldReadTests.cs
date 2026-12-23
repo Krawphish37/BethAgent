@@ -39,27 +39,31 @@ static class WorldReadTests
 
     public static string Run(Ctx c)
     {
-        var said = new List<string> { Census(c) };
+        var said = new List<string>();
+        var memory = new List<string>();
+        // Each step's result, and what the process holds after it (world-reads-memory.txt)
+        void Step(string what, string result) { said.Add(result); memory.Add(Memory(what)); File.WriteAllLines(Path.Combine(c.Work, "world-reads-memory.txt"), memory); }
+        Step("the census", Census(c));
         // sfta03.esm holds every world type Starfield has (cells, worldspaces, placed objects, NPCs, traps and hazards,
         // navmeshes and their map, surface trees, blocks and patterns): every column of each, straight from the record and
         // from the bytes, against the record's JSON
-        said.Add(DirectAgainstJson(c, "sfta03.esm", WorldTypes, bytesOnly: false));
+        Step("DirectAgainstJson(c, sfta03.esm, WorldTypes, bytesOnly: fals", DirectAgainstJson(c, "sfta03.esm", WorldTypes, bytesOnly: false));
         // Other types' list views from the bytes (GAPS S123): Starfield.esm's records of a sample of types, the list views
         // the bytes read (their reads straight from the records are another item's: GAPS S151)
-        said.Add(DirectAgainstJson(c, "Starfield.esm", SampleTypes, bytesOnly: true));
+        Step("DirectAgainstJson(c, Starfield.esm, SampleTypes, bytesOnly: ", DirectAgainstJson(c, "Starfield.esm", SampleTypes, bytesOnly: true));
         // GAPS S164 (J123): the types whose values Mutagen's hand-read layouts lay out (a quest's aliases, a perk's ranks
         // and effects, a scene's actions, a race's biped objects, VMAD's scripts …), their list views from the bytes
-        said.Add(DirectAgainstJson(c, "Starfield.esm", HandTypes, bytesOnly: true));
+        Step("DirectAgainstJson(c, Starfield.esm, HandTypes, bytesOnly: tr", DirectAgainstJson(c, "Starfield.esm", HandTypes, bytesOnly: true));
         // GAPS S151: a weapon's object templates (ObjectTemplate<Weapon.Property>, read through Mutagen's generic overlay,
         // AddonIndex's default -1) every column, straight from the records and from the bytes, against the JSON
-        said.Add(DirectAgainstJson(c, "Starfield.esm", new[] { "Weapon" }, bytesOnly: false));
-        said.Add(DirectAgainstJson(c, "darkstar.esm", new[] { "Weapon" }, bytesOnly: false));
-        said.Add(AddonIndex(c));
+        Step("DirectAgainstJson(c, Starfield.esm, new[] { Weapon }, bytesO", DirectAgainstJson(c, "Starfield.esm", new[] { "Weapon" }, bytesOnly: false));
+        Step("DirectAgainstJson(c, darkstar.esm, new[] { Weapon }, bytesOn", DirectAgainstJson(c, "darkstar.esm", new[] { "Weapon" }, bytesOnly: false));
+        Step("AddonIndex(c)", AddonIndex(c));
         // GAPS S125: the placed objects with a patrol and no grouped pack-in (XPRD, an empty XPPA, INAM, PDTO): every one
         // of kgcdoom.esm's placed objects from the bytes against its JSON, and the four records C65 named, by name
-        said.Add(DirectAgainstJson(c, "kgcdoom.esm", new[] { "PlacedObject" }, bytesOnly: true));
-        said.Add(PatrolNotPackIn(c));
-        said.Add(VolumesType11(c));
+        Step("DirectAgainstJson(c, kgcdoom.esm, new[] { PlacedObject }, by", DirectAgainstJson(c, "kgcdoom.esm", new[] { "PlacedObject" }, bytesOnly: true));
+        Step("PatrolNotPackIn(c)", PatrolNotPackIn(c));
+        Step("VolumesType11(c)", VolumesType11(c));
         // With --heavy, every column of Starfield.esm's world types read from the bytes against Mutagen's object, record by
         // record (the record's JSON as well would take most of an hour: its 3.29 million placed objects' 69 list views)
         if (c.Heavy)
@@ -73,12 +77,28 @@ static class WorldReadTests
                     if (c.Index.Plugin("Starfield.esm")!.Segment!.EntriesOf(c.Schema.SignatureOf(type)!).Any())
                     {
                         said.Add(GSqlTests.RawAgainstMutagen(c, "Starfield.esm", type));
+                        string typed = Memory(type + " columns");
                         said.Add(ListsAgainstMutagen(c, "Starfield.esm", type));
+                        memory.Add(typed + "; " + Memory("lists"));
+                        File.WriteAllLines(Path.Combine(c.Work, "world-reads-memory.txt"), memory);
                     }
             }
             finally { c.Records.AllowHeavy = heavy; }
         }
         return string.Join("; ", said);
+    }
+
+    /// <summary>What the process holds after a step (B11: this test once peaked at 28.7 GB): its private memory as it
+    /// stands, .NET's live objects after a full collection, and its private memory then. The first less the last is
+    /// garbage the collector had not taken yet; the live objects are what the test or Mutagen's caches keep.</summary>
+    static string Memory(string after)
+    {
+        long stands = MemoryNow.PrivateMB(), committed = GC.GetGCMemoryInfo().TotalCommittedBytes >> 20;
+        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        using var me = Process.GetCurrentProcess();
+        return $"{after}: {stands:N0} MB private ({committed:N0} .NET's heap), {GC.GetTotalMemory(false) >> 20:N0} MB live after a collection, {MemoryNow.PrivateMB():N0} MB private then, peak working set {me.PeakWorkingSet64 >> 20:N0} MB";
     }
 
     /// <summary>How a typed view's column is read when a query names it alone.</summary>
@@ -183,8 +203,9 @@ static class WorldReadTests
                     try { rec = c.Records.Load(r.Ref); }
                     catch (Exception e) { output.Add($"{c.Index.Describe(r.Ref).Label}: Mutagen couldn't read it ({e.Message})"); return; }
                     string label = c.Index.Describe(r.Ref).Label;
-                    // The record's JSON as the engine makes it: a record that holds others with its children split out
-                    byte[] utf8 = c.Schema.HoldsRecords(rec.Type) ? Encoding.UTF8.GetBytes(c.Records.Json(rec).ToJsonString()) : RecordSerializer.ToUtf8(rec.Record).ToArray();
+                    // The record's JSON as the engine makes it: a record that holds others with its children split out, each link's
+                    // plugin spelled as the file in Data (GAPS S247)
+                    byte[] utf8 = c.Schema.HoldsRecords(rec.Type) ? Encoding.UTF8.GetBytes(c.Records.Json(rec).ToJsonString()) : BethAgent.Index.PluginSpelling.Fix(RecordSerializer.ToUtf8(rec.Record)).ToArray();
                     var m = maker.Value!;
                     if (tCols.Count > 0)
                     {
@@ -298,11 +319,15 @@ static class WorldReadTests
     {
         var typed = c.Engine.Views.Catalog("PlacedObject").Typed;
         var v = c.Engine.Views.Catalog("PlacedObject").Lists["PlacedObject_Components_Items"];
-        var cols = new[] { "Ender_ObjectType", "Ender_Unused", "Row0_X", "Translation_W", "ScaleZ" };
+        // rebuild.2's names: official's Matrix1..4 of four Unknowns, the item's Unknown1..3 and the ender's Unknown1 (the
+        // profiler build's were Row0_X, Translation_W, ScaleZ and Ender_Unused)
+        var cols = new[] { "Ender_ObjectType", "Ender_Unknown1", "Matrix1_Unknown1", "Matrix4_Unknown4", "Unknown3" };
         var raw = RawList.For(v, cols, c.Schema, typed) ?? throw new TestFailed("PlacedObject_Components_Items' ender columns aren't read from the bytes");
-        var direct = DirectList.For(v, cols, Language, RawList.StoredKeyed(v, c.Schema))!;
+        var direct = DirectList.For(v, cols, Language, RawList.StoredKeyed(v, c.Schema)) ?? throw new TestFailed($"PlacedObject_Components_Items has no columns {string.Join(", ", cols)} to read from Mutagen's object");
         var said = new List<string>();
-        foreach (var (plugin, ids, kind) in new[] { ("ase5.esm", new uint[] { 0x00BEDB, 0x00BEDC, 0x00BEDD }, "VolumesUnknownEnderEmpty"), ("kinggathcreations_spaceship.esm", new uint[] { 0x03AA43, 0x03AA44 }, "VolumesUnknownEnderEmptyPadded") })
+        foreach (var (plugin, ids, kind) in new[] { ("ase5.esm", new uint[] { 0x00BEDB, 0x00BEDC, 0x00BEDD }, "VolumesUnknownEnderEmpty"), ("kinggathcreations_spaceship.esm", new uint[] { 0x03AA43, 0x03AA44 }, "VolumesUnknownEnderEmpty") })
+        // (kinggath's two were the profiler build's VolumesUnknownEnderEmptyPadded; rebuild.2 has no padded kind, and its
+        // items read from the bytes equal Mutagen's as above)
         {
             var p = c.Index.Plugin(plugin) ?? throw new TestFailed($"{plugin} isn't in the Data folder");
             var rawPlugin = new RawPlugin(p, c.Records.Sessions.Get(plugin), Language);

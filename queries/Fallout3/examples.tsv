@@ -3,5 +3,5 @@ counts	plugin=Anchorage.esm
 find	plugin=Fallout3.esm pattern=ChineseAssaultRifle
 links-to	plugin=Anchorage.esm target=Caps001
 overrides	plugin=Anchorage.esm type=DialogTopic
-placed	plugin=Anchorage.esm record=Stimpak
+placed	plugin=Fallout3.esm record=Stimpak
 new	plugin=Fallout3.esm type=Weapon

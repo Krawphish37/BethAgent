@@ -506,7 +506,8 @@ static class GSqlTests
         var second = Ask();
         Check(second.Rows.Count == 1 && (string?)second.Rows[0][0] == after, $"after the string file changed, {fk} reads \"{(second.Rows.Count == 1 ? second.Rows[0][0] : "")}\", not \"{after}\"");
         var tablesAfter = Directory.GetFiles(Path.Combine(folder, "sql"), "q*.db").Select(Path.GetFileName).ToHashSet();
-        Check(tablesAfter.Except(tablesBefore).Any(n => n!.Contains("-s", StringComparison.Ordinal)), $"no new scratch table named by the strings stamp: {string.Join(", ", tablesAfter)}");
+        // (the file's name is made of the reading key and the strings stamp together, so other strings give another file)
+        Check(tablesAfter.Any(x => !tablesBefore.Contains(x)), $"no new scratch table for the new strings file: {string.Join(", ", tablesAfter)}");
         return $"{source.Name} (a copy, its {source.Strings.Files.Count} string files loose): {fk} read \"{before}\", then \"{after}\" after its English .strings file changed, from a new scratch table ({string.Join(", ", tablesAfter.Except(tablesBefore))})";
     }
 

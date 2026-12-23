@@ -44,14 +44,103 @@ public static class HandFills
     /// <summary>The <see cref="FieldDef.FilledBy"/> of a field the object's customBinaryEnd code fills (CustomBinaryEndImport).</summary>
     public const string CustomEnd = "customBinaryEnd";
 
+    /// <summary>
+    /// Subrecords a CustomLogic step's hand-written reader reads that Mutagen's XML doesn't name, by the object, the step
+    /// and the subrecords the XML does name (so nothing else matches). Each from the decompiled 0.55.0-rebuild.2 (GAPS S252):
+    /// Skyrim's AvailableMorphs.Parse (a race's head data) reads up to four MPAI, each with the MPAV after it
+    /// (AvailableMorphsBinaryCreateTranslation.FillBinaryParse); its XML names MPAI only.
+    /// </summary>
+    static readonly Dictionary<(string Object, string Step, string Named), string> MoreSubrecords = new()
+    {
+        [("AvailableMorphs", "Parse", "MPAI")] = "MPAV",
+    };
+
+    /// <summary>Fields and steps inside a data block that Mutagen reads by hand, whose decompiled 0.55.0-rebuild.2 reader
+    /// reads a fixed number of bytes in place, as the XML's byteLength says (GAPS S252): a race's Flags (Skyrim and
+    /// Fallout 4 RaceBinaryCreateTranslation.FillBinaryFlagsCustom: a 4-byte enum) and Flags2 (FillBinaryFlags2Custom:
+    /// one uint32, kept as Flags' upper 32 bits). Their CustomSize is set, so a byte walk passes over them to the fields
+    /// after; their values stay Mutagen's code's.</summary>
+    static readonly Dictionary<(string Object, string Field), int> ProvenSizes = new()
+    {
+        [("Race", "Flags")] = 4,
+        [("Race", "Flags2")] = 4,
+    };
+
+    /// <summary>What a hand-written step fills where Mutagen's XML doesn't say, from the decompiled code (0.55.0-rebuild.2):
+    /// a Fallout 4 response's TNAM sets InterruptPercentage over TRDA's
+    /// (DialogResponseBinaryCreateTranslation.FillBinaryInterruptPercentageTNAMCustom), so the field isn't TRDA's bytes.</summary>
+    static readonly Dictionary<(string Object, string Step), string> ProvenFills = new()
+    {
+        [("DialogResponse", "InterruptPercentageTNAM")] = "InterruptPercentage",
+        // A race's second flags, 4 bytes further on in DATA, are the upper half of its Flags (Skyrim, Fallout 4:
+        // RaceBinaryCreateTranslation.FillBinaryFlags2Custom; GAPS S261: they were missing from the bytes' Flags)
+        [("Race", "Flags2")] = "Flags",
+        // A Fallout 4 image space's old ENAM sets what HNAM, CNAM and TNAM hold (ImageSpace.cs FillBinaryENAMParsingCustom; one
+        // record has it, 000161:Fallout4.esm)
+        [("ImageSpace", "ENAMParsing")] = "HdrBloomThreshold,HdrBloomScale,HdrSunlightScale,TintAmount,CinematicContrast,CinematicSaturation,HdrSkyScale,HdrAutoExposureMin,HdrEyeAdaptSpeed,HdrTonemapE,CinematicBrightness,TintColor",
+    };
+
+    /// <summary>End markers a field's hand-written reader takes that Mutagen's XML doesn't state, from the decompiled code
+    /// (0.55.0-rebuild.2): Fallout 4's ScenePhaseBinaryCreateTranslation.FillBinaryCompletionConditionsCustom reads NEXT, the
+    /// conditions, NEXT. Starfield's XML says so (endMarker); Skyrim's phase has the second NEXT as a field of its own
+    /// (Unused2). Without it the walk left the phase at the second NEXT and gave the conditions of the phases after it to
+    /// the scene itself (GAPS S255).</summary>
+    static readonly Dictionary<(string Object, string Field), string> ProvenEndMarkers = new()
+    {
+        [("ScenePhase", "CompletionConditions")] = "NEXT",
+    };
+
+    /// <summary>
+    /// What a container item's owner is, in the games whose XML doesn't say (Starfield's does: selectedBy="linkTarget"): the
+    /// kind by the record type of the record the FormID names, as ExtraDataBinaryCreateTranslation.GetBinaryOwner reads it
+    /// (decompiled 0.55.0-rebuild.2: NPC_ an NpcOwner, FACT a FactionOwner, else an UntypedOwner). Fallout 4's, Fallout 3's
+    /// and New Vegas's reader also takes a FactionOwner where the four bytes after are FFFFFFFF, whatever is named; Skyrim's
+    /// doesn't. Without it the byte walk left every COED's links to Mutagen, and check called them "not stored" (S262).
+    /// </summary>
+    static void OwnerKinds(SchemaModel model)
+    {
+        if (!model.Objects.TryGetValue("ExtraData", out var data) || data.Fields.FirstOrDefault(f => f.Path == "Owner" && f.Custom && f.SelectedBy == null) is not { } owner) return;
+        if (!model.Objects.TryGetValue("NpcOwner", out var npc) || !model.Objects.TryGetValue("FactionOwner", out var faction) || !model.Objects.TryGetValue("UntypedOwner", out var untyped)) return;
+        if (npc.SelectorValue != null || faction.SelectorValue != null || untyped.SelectorValue != null) return;
+        npc.SelectorValue = "NPC_"; faction.SelectorValue = "FACT"; untyped.SelectorValue = "*";
+        owner.SelectedBy = GameInfo.Pack == "Skyrim" ? "linkTarget" : "linkTarget:FFFFFFFF=FACT";
+    }
+
     public static HandFillStats Apply(SchemaModel model)
     {
+        OwnerKinds(model);
+        // Read by hand only to tell where each one ends, its item by the generated reader (QuestLogEntry.cs, from
+        // 0.55.0-rebuild.3; no file holds two in one entry, Mutagen's M25): the byte walk reads the list as a generated one
+        if (model.Objects.TryGetValue("QuestLogEntry", out var log) && log.Fields.FirstOrDefault(f => f.Path == "StageCompleteDatas") is { Custom: true, Subrecord: null } stages)
+        {
+            stages.Custom = false;
+            stages.Note = Join(stages.Note, "read by hand to tell where each one ends, each by the generated reader");
+        }
+        // A stored FFFFFFFF is no actor value (Fallout 4's magic effect archetype, 000AA8:TransferSettlements.esp): Mutagen's
+        // reader makes it null from 0.55.0-rebuild.3, and its XML doesn't say so
+        if (GameInfo.Pack == "Fallout4" && model.Objects.TryGetValue("AMagicEffectArchetype", out var archetype) && archetype.Fields.FirstOrDefault(f => f.Path == "ActorValue") is { } av) av.MaxIsNone = true;
         var st = new HandFillStats();
         foreach (var o in model.Objects.Values.OrderBy(o => o.Name, StringComparer.Ordinal))
         {
+            foreach (var f in o.Fields.Where(f => f.Custom && f.Path == f.Name && ProvenSizes.ContainsKey((o.Name, f.Name))))
+            {
+                f.CustomSize = ProvenSizes[(o.Name, f.Name)];
+                f.Note = Join(f.Note, $"its hand-written reader reads {f.CustomSize} bytes in place (decompiled)");
+            }
+            foreach (var f in o.Fields.Where(f => f.Custom && f.Path == f.Name && f.Marker != null && f.EndMarker == null && ProvenEndMarkers.ContainsKey((o.Name, f.Name))
+                && !o.Fields.Any(x => x != f && x.Marker == f.Marker)))
+            {
+                f.EndMarker = ProvenEndMarkers[(o.Name, f.Name)];
+                f.Note = Join(f.Note, $"its hand-written reader takes a closing {f.EndMarker} (decompiled)");
+            }
             foreach (var step in o.Fields.Where(f => f.Kind == "CustomLogic" && f.Path == f.Name))
             {
                 st.Steps++;
+                if (MoreSubrecords.TryGetValue((o.Name, step.Name, step.CustomSubrecords ?? ""), out var more))
+                {
+                    step.CustomSubrecords += "," + more;
+                    step.Note = Join(step.Note, $"its hand-written reader also reads {more}, which Mutagen's XML doesn't name");
+                }
                 if (step.CustomSubrecords != null) st.OwnSubrecords++;
                 else if (o.ObjType == "Group") { st.GroupHeader++; step.Note = Join(step.Note, "reads the group's header, not a subrecord"); }
                 else if (Enclosing(model, o, step) is { Count: > 0 } enc) { step.CustomSubrecords = string.Join(",", enc); st.InSubrecord++; }
@@ -62,6 +151,7 @@ public static class HandFills
                 // fills a part of a field (Clouds.XSpeed: the field Clouds).
                 // A game whose XML doesn't state it yet (the fills= of Mutagen's fork were written for Starfield): the step is
                 // kept, and what it fills stays unknown, so those fields are taken from Mutagen's own parse.
+                if (step.XmlFills == null && ProvenFills.TryGetValue((o.Name, step.Name), out var proven)) step.XmlFills = proven;
                 if (step.XmlFills == null && !GameInfo.IsStarfield) { st.Unstated.Add($"{o.Name}.{step.Name}"); step.Note = Join(step.Note, "what this hand-written step fills isn't stated in Mutagen's XML for this game"); continue; }
                 if (step.XmlFills == null)
                     throw new SchemaException($"Mutagen's XML gives the CustomLogic step {o.Name}.{step.Name} no fills= (every step has one from 0.55.0-fixes.18 on, C36).");
@@ -89,6 +179,9 @@ public static class HandFills
                 step.CustomFills = string.Join(",", fills.Select(f => f.Object == o.Name ? f.Name : $"{f.Object}.{f.Name}"));
                 foreach (var f in fills)
                 {
+                    // A field the generated reader reads and a proven step sets again from the same subrecord: its own
+                    // bytes are not its value (a race's Flags), so it is read by hand like the step, its bytes passed over
+                    if (ProvenFills.ContainsKey((o.Name, step.Name)) && !f.Custom && f.Subrecord != null && f.Subrecord == step.Subrecord && f.Size is int own) { f.Custom = true; f.CustomSize = own; }
                     f.FilledBy = f.FilledBy == null ? step.Name : string.Join(",", f.FilledBy.Split(',').Append(step.Name).Distinct());
                     if (step.CustomSubrecords != null)
                         f.CustomSubrecords = string.Join(",", f.CustomSubrecordList.Concat(step.CustomSubrecordList).Distinct());
@@ -167,10 +260,12 @@ public static class HandFills
                 {
                     if (o.ObjType == "Group") continue;
                     string from = f.CustomSubrecords == null ? "" : $"reads {string.Join(", ", f.CustomSubrecordList)}";
-                    string fills = f.CustomFills != null ? $"fills {f.CustomFills.Replace(",", ", ")}"
+                    // (nothing more is said of a step whose fills the XML doesn't state, st.Unstated)
+                    string fills = st.Unstated.Contains($"{o.Name}.{f.Name}") ? "" : f.CustomFills != null ? $"fills {f.CustomFills.Replace(",", ", ")}"
                         : f.WrittenFrom != null ? $"fills no field of its object: Mutagen drops what it reads and writes it again from {WrittenFromText(f.WrittenFrom)}"
                         : "fills no field of its object: Mutagen drops what it reads (and writes it again from other fields), or other hand-written code reads it";
-                    f.Note = Join(f.Note, from.Length > 0 ? $"{from}; {fills}" : fills);
+                    string said = from.Length > 0 && fills.Length > 0 ? $"{from}; {fills}" : from + fills;
+                    if (said.Length > 0) f.Note = Join(f.Note, said);
                 }
                 else if (f.FilledBy == CustomEnd) f.Note = Join(f.Note, "filled by Mutagen's hand-written code from the record's child group (CustomBinaryEndImport)");
                 else if (f.FilledBy != null)

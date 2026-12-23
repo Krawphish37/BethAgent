@@ -8,11 +8,14 @@ namespace BethAgent.Index;
 
 public sealed class IndexOptions
 {
-    /// <summary>Where segments are written. Never a folder that holds plugins, and never inside one.</summary>
+    /// <summary>Where segments are written. Never a folder that holds plugins, and never inside a game's Data folder.</summary>
     public required string ScratchFolder { get; init; }
     /// <summary>BethAgent's, Mutagen's and the schema's versions as one text. Part of every reading key.</summary>
     public string VersionText { get; init; } = "";
     public int Threads { get; init; } = Math.Min(Environment.ProcessorCount, 8);
+    /// <summary>The game's Data folder, where the plugins are a list of files (<see cref="PluginSource.FromFiles"/>): nothing is written
+    /// into it either.</summary>
+    public string? DataFolder { get; init; }
     /// <summary>plugins.txt. Null means Starfield's own; an empty text means none.</summary>
     public string? PluginsTxt { get; init; }
     /// <summary>Starfield.ccc. Null means the one beside the Data folder; an empty text means none.</summary>
@@ -68,6 +71,20 @@ public sealed class PluginProblems
 {
     /// <summary>Masters whose file isn't there. FormIDs that could go through one stay unresolved.</summary>
     public IReadOnlyList<string> MissingMasters { get; internal set; } = Array.Empty<string>();
+    /// <summary>Those of <see cref="MissingMasters"/> whose file is in Data and can't be read: held by another program, empty or cut
+    /// short. Everything built on such a file was told that it "isn't in Data" (GAPS S282).</summary>
+    public IReadOnlyList<string> UnreadMasters { get; internal set; } = Array.Empty<string>();
+    /// <summary>What is wrong with the masters, as a clause: "its master X isn't in Data", "its master X is in Data, but can't be read".</summary>
+    public string MissingText
+    {
+        get
+        {
+            var gone = MissingMasters.Where(m => !UnreadMasters.Contains(m)).ToList();
+            return string.Join(", and ", new[] {
+                gone.Count > 0 ? $"its master{(gone.Count == 1 ? "" : "s")} {string.Join(", ", gone)} {(gone.Count == 1 ? "isn't" : "aren't")} in Data" : "",
+                UnreadMasters.Count > 0 ? $"its master{(UnreadMasters.Count == 1 ? "" : "s")} {string.Join(", ", UnreadMasters)} {(UnreadMasters.Count == 1 ? "is" : "are")} in Data, but can't be read" : "" }.Where(x => x.Length > 0));
+        }
+    }
     /// <summary>Masters that are there but not enabled, while this plugin is.</summary>
     public IReadOnlyList<string> MastersNotLoaded { get; internal set; } = Array.Empty<string>();
     /// <summary>Masters that load after this plugin.</summary>
@@ -105,7 +122,7 @@ public sealed class PluginProblems
         if (Refused != null) yield return "refused by Mutagen, left out of queries and of the winners: " + Refused;
         if (MasterRefused != null) yield return $"left out of queries and of the winners: its master {MasterRefused} is refused by Mutagen";
         if (MasterUnreadable != null) yield return $"left out of queries and of the winners: its master {MasterUnreadable} can't be loaded (a master of it isn't in Data)";
-        if (MissingMasters.Count > 0) yield return $"missing master(s): {string.Join(", ", MissingMasters)}";
+        if (MissingMasters.Count > 0) yield return UnreadMasters.Count == 0 ? $"missing master(s): {string.Join(", ", MissingMasters)}" : MissingText;
         if (Unresolved > 0) yield return $"{Unresolved:N0} record(s) have a FormID that can't be resolved without the missing master(s)";
         if (MastersNotLoaded.Count > 0) yield return $"master(s) not loaded: {string.Join(", ", MastersNotLoaded)}";
         if (MastersLoadedAfter.Count > 0) yield return $"master(s) load after it: {string.Join(", ", MastersLoadedAfter)}";
@@ -139,10 +156,17 @@ public sealed class IndexedPlugin
     public string? LeftOut => Problems.Refused != null ? "Mutagen refuses it: " + Problems.Refused : Problems.MasterRefused != null ? $"its master {Problems.MasterRefused} is refused by Mutagen"
         : Problems.MasterUnreadable != null ? $"its master {Problems.MasterUnreadable} can't be loaded (a master of it isn't in Data)" : null;
     /// <summary>Why the plugin is left out, in a few words for a list: "refused by Mutagen" or "a master can't be loaded". Null: it is read.</summary>
-    public string? LeftOutShort => Problems.Refused != null || Problems.MasterRefused != null ? "refused by Mutagen" : Problems.MasterUnreadable != null ? "a master can't be loaded" : null;
+    public string? LeftOutShort => Problems.Refused != null || Problems.MasterRefused != null ? "refused by Mutagen" : Problems.MasterUnreadable != null ? "a master can't be loaded"
+        : Problems.UnreadMasters.Count > 0 ? "a master can't be read" : Problems.MissingMasters.Count > 0 ? "a master isn't in Data" : null;
+    /// <summary>Why an enabled plugin has no part in the load order's answers: left out as Mutagen refuses it, or not loadable. Null: it has.</summary>
+    public string? NotInPlay => LeftOut ?? (Problems.MissingMasters.Count > 0 ? Problems.MissingText + ", so the game can't load it" : null);
     /// <summary>The game can't load the plugin as it is: a master of it isn't in Data, or one of its masters can't be
     /// loaded in turn. Mutagen's load order drops it, and xEdit doesn't load it.</summary>
     public bool CantLoad => Problems.MissingMasters.Count > 0 || Problems.MasterUnreadable != null;
+    /// <summary>The game has the plugin: it is enabled, every master of it is there and can be loaded, and Mutagen reads it.
+    /// Only such a plugin's version of a record wins, or counts as loaded. (An enabled patch whose own master was taken out
+    /// won its records until 1.1, though loadorder said it couldn't be loaded: GAPS S278.)</summary>
+    public bool InPlay => Order.Enabled && LeftOut == null && !CantLoad;
     /// <summary>The index's plugin Id for each place in the segment's name table.</summary>
     internal int[] OwnerToPlugin = Array.Empty<int>();
     /// <summary>For sorting holders: enabled plugins in load order, then the rest.</summary>
@@ -153,6 +177,9 @@ public sealed class IndexedPlugin
     /// <summary>Reads a FormID as this plugin's file writes it, and writes one: the index's own resolver, with this
     /// plugin's masters and their sizes.</summary>
     public FormIdResolver FormIds => _formIds ??= FormIdResolver.For(this);
+
+    /// <summary>Made again at the next use: the spellings of the masters it names (<see cref="PluginSpelling"/>) changed.</summary>
+    internal void ForgetFormIds() => _formIds = null;
     public override string ToString() => Name;
 }
 
@@ -197,6 +224,8 @@ public sealed class RefreshReport
     /// <summary>Plugins whose whole content was hashed in this refresh.</summary>
     public List<string> Hashed { get; } = new();
     public bool LoadOrderChanged { get; internal set; }
+    /// <summary>plugins.txt or the .ccc file itself changed (the order also changes when a plugin comes, goes or can't be read).</summary>
+    public bool LoadOrderFileChanged { get; internal set; }
     public bool WinnersReworked { get; internal set; }
     public double Seconds { get; internal set; }
     public double MapSeconds { get; internal set; }
@@ -229,11 +258,18 @@ public sealed class HeaderIndex : IDisposable
     public string ScratchFolder => _options.ScratchFolder;
     /// <summary>The Data folder it reads, or null when it was given files.</summary>
     public string? DataFolder => _source.DataFolder;
+    /// <summary>The Data folder nothing is written into: the one indexed, or the one named beside a list of files.</summary>
+    public string? GuardedFolder => _source.DataFolder ?? _options.DataFolder;
     /// <summary>Every plugin that is there, by Id.</summary>
     public IReadOnlyList<IndexedPlugin> Plugins => _plugins;
     /// <summary>The load order: listed plugins first, then the plugins no list names.</summary>
     public IReadOnlyList<LoadOrderEntry> LoadOrderEntries => _order;
     /// <summary>Lines of plugins.txt that name no plugin.</summary>
+    /// <summary>The plugins.txt the load order is read from: the one the options name, else the game's own.</summary>
+    public string PluginsTxt => _options.PluginsTxt ?? LoadOrder.DefaultPluginsTxt(_source.DataFolder);
+    /// <summary>The plugins the load order enables whose records can't be read: held by another program, cut short, or no plugin at
+    /// all. Any of them may hold a record that another plugin then seems to win (GAPS S279).</summary>
+    public IReadOnlyList<IndexedPlugin> EnabledUnread => _plugins.Where(p => p.Segment == null && _order.Any(e => e.Marked && e.Name.Equals(p.Name, StringComparison.OrdinalIgnoreCase))).ToList();
     public IReadOnlyList<string> BadLoadOrderLines { get; private set; } = Array.Empty<string>();
     public long TotalRecords => _plugins.Sum(p => (long)(p.Segment?.Count ?? 0));
     public long TotalSegmentBytes => _plugins.Sum(p => p.Segment?.FileBytes ?? 0);
@@ -266,6 +302,7 @@ public sealed class HeaderIndex : IDisposable
     {
         foreach (var p in _plugins) p.Segment?.Dispose();
         _plugins = new(); _byName.Clear();
+        PluginSpelling.Forget(this);
     }
 
     string SegmentPath(Key128 readingKey) => Path.Combine(_options.ScratchFolder, readingKey + ".seg");
@@ -426,7 +463,9 @@ public sealed class HeaderIndex : IDisposable
         // 4. The load order, then who holds what and who wins
         var mapClock = Stopwatch.StartNew();
         AskRefusals();
+        ulong orderBefore = _orderStamp;
         report.LoadOrderChanged = ReadLoadOrder();
+        report.LoadOrderFileChanged = orderBefore != _orderStamp;
         BuildOverrideMap(); // a few milliseconds, and plugin Ids may have moved
         report.WinnersReworked = segmentsChanged || report.LoadOrderChanged;
         report.MapSeconds = mapClock.Elapsed.TotalSeconds;
@@ -505,12 +544,53 @@ public sealed class HeaderIndex : IDisposable
 
     void GuardScratch(IEnumerable<string> pluginPaths)
     {
-        string scratch = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_options.ScratchFolder));
-        var dirs = pluginPaths.Select(p => Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(p)!));
-        if (_source.DataFolder != null) dirs = dirs.Append(Path.TrimEndingDirectorySeparator(_source.DataFolder));
+        if (PluginFolderOf(_options.ScratchFolder, pluginPaths, GuardedFolder) is { } dir)
+            throw new InvalidOperationException($"The scratch folder {_options.ScratchFolder} is inside a folder that holds plugins ({dir}). Nothing is ever written there: choose another scratch folder.");
+    }
+
+    static readonly string[] MainPlugins = { "Starfield.esm", "Skyrim.esm", "Fallout4.esm", "FalloutNV.esm", "Fallout3.esm", "Oblivion.esm" };
+
+    /// <summary>
+    /// The folder of plugins that keeps a scratch folder from being used, or null: the Data folder or another folder with a
+    /// game's main plugin, when the scratch folder is it or anywhere below it; and the folder a plugin lies in, when it is the
+    /// scratch folder itself. A folder further up that merely holds a plugin somebody named by its path is no game's: until 1.1 a
+    /// mod in Downloads couldn't be read by a BethAgent in Downloads\BethAgent (GAPS S284).
+    /// </summary>
+    public static string? PluginFolderOf(string scratchFolder, IEnumerable<string> pluginPaths, string? dataFolder)
+    {
+        // By the names given and by where they really are: a home or a Data folder may be reached through a junction
+        string scratch = Path.TrimEndingDirectorySeparator(Path.GetFullPath(scratchFolder)), at = RealFolder(scratch);
+        string? data = dataFolder == null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataFolder));
+        var dirs = pluginPaths.Select(p => Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(p))!));
+        if (data != null) dirs = dirs.Append(data);
         foreach (var dir in dirs.Distinct(StringComparer.OrdinalIgnoreCase))
-            if (scratch.Equals(dir, StringComparison.OrdinalIgnoreCase) || scratch.StartsWith(dir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"The scratch folder {scratch} is inside a folder that holds plugins ({dir}). Nothing is ever written there: choose another scratch folder.");
+        {
+            string real = RealFolder(dir);
+            if (scratch.Equals(dir, StringComparison.OrdinalIgnoreCase) || at.Equals(real, StringComparison.OrdinalIgnoreCase)) return dir;
+            if ((Below(scratch, dir) || Below(at, real)) && (dir.Equals(data, StringComparison.OrdinalIgnoreCase) || MainPlugins.Any(m => File.Exists(Path.Combine(dir, m))))) return dir;
+        }
+        return null;
+    }
+
+    static bool Below(string folder, string above) =>
+        folder.StartsWith(Path.EndsInDirectorySeparator(above) ? above : above + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Where a folder really is: the junctions and links on the way to it followed. What isn't there yet keeps its name.</summary>
+    static string RealFolder(string folder, int links = 0)
+    {
+        string rest = "";
+        for (string? at = folder; at != null && links < 32; at = Path.GetDirectoryName(at))
+        {
+            try
+            {
+                var here = new DirectoryInfo(at);
+                if (here.Exists && here.Attributes.HasFlag(FileAttributes.ReparsePoint) && here.ResolveLinkTarget(false) is { } to)
+                    return RealFolder(Path.TrimEndingDirectorySeparator(Path.Combine(to.FullName, rest)), links + 1);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            rest = Path.Combine(Path.GetFileName(at), rest);
+        }
+        return folder;
     }
 
     // The manifest only saves hashing: path, quick stamp and content key of every plugin an index on this scratch
@@ -570,7 +650,8 @@ public sealed class HeaderIndex : IDisposable
         var bad = new List<string>();
         var blueprint = _plugins.Where(p => p.Header != null && (p.Header.Flags & PluginHeader.BlueprintFlag) != 0).Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var order = LoadOrder.Build(inData, txtLines, cccLines, bad, _source.DataFolder,
-            n => _plugins.First(p => p.Name.Equals(n, StringComparison.OrdinalIgnoreCase)) is var p ? ((p.Header!.Flags & PluginHeader.MasterFlag) != 0, p.Stamp.WriteTicksUtc) : default, blueprint);
+            n => _plugins.First(p => p.Name.Equals(n, StringComparison.OrdinalIgnoreCase)) is var p ? ((p.Header!.Flags & PluginHeader.MasterFlag) != 0, p.Stamp.WriteTicksUtc) : default, blueprint,
+            _plugins.Where(p => p.Header == null).Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase));
         BadLoadOrderLines = bad;
         bool changed = order.Count != _order.Count;
         for (int i = 0; !changed && i < order.Count; i++)
@@ -604,6 +685,8 @@ public sealed class HeaderIndex : IDisposable
                 _refusals.Remove(p.Name);
                 continue;
             }
+            // (without Mutagen's advice to who writes a program: "Read it with BinaryReadParameters...")
+            if (error?.IndexOf(" Read it with BinaryReadParameters", StringComparison.Ordinal) is > 0 and int advice) error = error[..advice];
             _refusals[p.Name] = (p.ContentKey, error);
         }
     }
@@ -626,6 +709,9 @@ public sealed class HeaderIndex : IDisposable
             p.OwnerToPlugin = p.Segment == null ? Array.Empty<int>() : p.Segment.Names.Select(n => _byName.TryGetValue(n, out var m) ? m.Id : -1).ToArray();
             if (p.Segment != null) p.OwnerToPlugin[^1] = p.Id;
         }
+        // Masters a header spells in other letter case than the file in Data: links are written with the file's (GAPS S247)
+        PluginSpelling.Learn(this, _plugins, _byName);
+        foreach (var p in _plugins) p.ForgetFormIds();
         var list = new List<(ulong Key, long Rank, RecordRef Ref)>();
         foreach (var p in _plugins)
         {
@@ -677,6 +763,7 @@ public sealed class HeaderIndex : IDisposable
                 ReadError = p.Problems.ReadError,
                 BothSizeFlags = p.Header?.BothSizeFlags ?? false,
                 MissingMasters = masters.Where(m => !_byName.TryGetValue(m, out var mp) || mp.Header == null).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                UnreadMasters = masters.Where(m => _byName.TryGetValue(m, out var mp) && mp.Header == null).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
                 MastersNotLoaded = !p.Order.Enabled ? Array.Empty<string>() : masters.Where(m => _byName.TryGetValue(m, out var mp) && mp.Header != null && !mp.Order.Enabled).ToArray(),
                 MastersLoadedAfter = !p.Order.Enabled ? Array.Empty<string>() : masters.Where(m => _byName.TryGetValue(m, out var mp) && mp.Order.Enabled && mp.Order.Position > p.Order.Position).ToArray(),
                 TypeMismatches = mismatch[p.Id], OverridesOfNothing = noBase[p.Id], SameRecordTwice = twice[p.Id],
@@ -737,9 +824,9 @@ public sealed class HeaderIndex : IDisposable
             if (own >= 0) holders.Sort((a, b) => _plugins[a.Plugin].Rank.CompareTo(_plugins[b.Plugin].Rank));
         }
         if (holders.Count == 0) return null;
-        // A plugin Mutagen refuses (or one built on it) is no winner: the version before it wins (C204)
+        // A plugin Mutagen refuses (or one built on it), or one the game can't load, is no winner: the version before it wins (C204)
         int winner = -1;
-        for (int i = 0; i < holders.Count; i++) if (_plugins[holders[i].Plugin] is { Order.Enabled: true, LeftOut: null }) winner = i;
+        for (int i = 0; i < holders.Count; i++) if (_plugins[holders[i].Plugin] is { InPlay: true }) winner = i;
         return new RecordVersions { Holders = holders, Winner = winner };
     }
 
@@ -756,7 +843,7 @@ public sealed class HeaderIndex : IDisposable
     public bool IsWinner(RecordRef r)
     {
         var p = _plugins[r.Plugin]; var e = p.Segment![r.Entry];
-        if (!p.Order.Enabled || p.LeftOut != null || e.IsUnresolved) return false;
+        if (!p.InPlay || e.IsUnresolved) return false;
         int owner = p.OwnerToPlugin[e.Owner];
         if (owner < 0) return false;
         // Nobody else holds it: it wins (the first copy, should the plugin hold the FormKey twice)

@@ -11,6 +11,7 @@
 //   - Bytes with a fixed length, or to the end of the subrecord;
 //   - Object field= (a path step), Null and Const (no bytes), Peek (a value further on, read without moving);
 //   - Switch on a kept value (mask=, Case value= a list, Default), its Case's type= naming the object's kind;
+//   - IfMore (the children only when bytes are left: an NVMI that ends after its linked doors), not in a list's entry;
 //   - Versioning formVersion="N" (C84: the children only from the record's form version N on);
 //   - Repeat count="N|$var|end" whose item is of a fixed size in the record (fixed-size values, Bytes of a fixed length,
 //     Versioning, no Switch), or count="end" whose item is a Repeat count="end" to the subrecord's end (at most one item:
@@ -69,6 +70,9 @@ public sealed class LayoutPlan
         /// <summary>Per list: where its first entry starts, how many entries, how many bytes each.</summary>
         public int[] Start = Array.Empty<int>(), Count = Array.Empty<int>(), Stride = Array.Empty<int>();
         internal long[] Vars = Array.Empty<long>();
+        /// <summary>After a run that failed: true when the subrecord ended before a value or list the layout reads there
+        /// (it ends early), false for any other reason (a value no Case takes, bytes the layout doesn't describe).</summary>
+        public bool PastEnd;
         /// <summary>Per slot of a varying list's entry: its offset in each entry (-1: that entry doesn't hold it); null
         /// for every other slot.</summary>
         public int[]?[] Each = Array.Empty<int[]?>();
@@ -98,14 +102,21 @@ public sealed class LayoutPlan
     /// bytes the layout doesn't describe, a value no Case takes). <paramref name="formVersion"/>: the record's (its
     /// header's uint16 at 20).
     /// </summary>
-    public bool Run(ReadOnlySpan<byte> c, int formVersion, Placed r)
+    public bool Run(ReadOnlySpan<byte> c, int formVersion, Placed r) => Run(c, formVersion, r, out _);
+
+    /// <summary>The same, giving where the layout's reading stopped (the subrecord's length when every byte follows it;
+    /// short of it when bytes are left after the layout, or where it failed). GAPS S241's fit census reads it.</summary>
+    public bool Run(ReadOnlySpan<byte> c, int formVersion, Placed r, out int end)
     {
         Array.Fill(r.At, -1);
         Array.Clear(r.Count);
         Array.Clear(r.Start);
         Array.Clear(r.Stride);
+        r.PastEnd = false;
         int p = 0;
-        return Exec(_root, c, ref p, formVersion, r) && (Partial || p == c.Length);
+        bool ok = Exec(_root, c, ref p, formVersion, r);
+        end = p;
+        return ok && (Partial || p == c.Length);
     }
 
     // ------------------------------------------------------------------ compiled form
@@ -120,6 +131,7 @@ public sealed class LayoutPlan
         public readonly int Var = var; public readonly long Mask = mask;
         public readonly List<(long[] Values, Node[] Body)> Cases = cases; public readonly Node[]? Other = other;
     }
+    sealed class IfMore(Node[] body) : Node { public readonly Node[] Body = body; }
     sealed class Versioning(int from, Node[] body) : Node { public readonly int From = from; public readonly Node[] Body = body; }
     sealed class Repeat(int list, long count, int[] vars, bool end, Node[] item, bool itemToEnd) : Node
     {
@@ -179,7 +191,17 @@ public sealed class LayoutPlan
             }
         }
         _root = nodes.ToArray();
+        // A layout that closes with Bytes to the subrecord's end (NVMI's Unknown): that value's slot (GAPS S241)
+        // (inside an IfMore that closes the layout too: not placed in a subrecord that ends before it)
+        var last = _root;
+        while (last.Length > 0 && last[^1] is IfMore more) last = more.Body;
+        if (!Partial && last.Length > 0 && last[^1] is Rest rest && rest.Slot >= 0) RestSlot = rest.Slot;
     }
+
+    /// <summary>The slot of the Bytes value that closes the layout and takes the rest of the subrecord (NVMI's Unknown),
+    /// or -1 when the layout doesn't close with one. Its offset after a run (<see cref="Placed.At"/>) is where the bytes
+    /// before it end.</summary>
+    public int RestSlot { get; } = -1;
 
     static string Join(string path, string? field) => field == null || field == "." ? path : path.Length == 0 ? field : path + "." + field;
 
@@ -258,6 +280,7 @@ public sealed class LayoutPlan
                         body.AddRange(Compile(c.Elements(), at, list, defines, inItem));
                         if (c.Name.LocalName == "Default") { other = body.ToArray(); continue; }
                         if (c.Name.LocalName != "Case") throw new NotPlanned($"a <{c.Name.LocalName}> in a Switch");
+                        if ((c.Attribute("value")?.Value ?? "").Contains("..", StringComparison.Ordinal)) throw new NotPlanned("a Case that takes a range");
                         var values = (c.Attribute("value")?.Value ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                             .Select(x => x.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? long.Parse(x[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture) : long.Parse(x, CultureInfo.InvariantCulture)).ToArray();
                         cases.Add((values, body.ToArray()));
@@ -265,6 +288,10 @@ public sealed class LayoutPlan
                     nodes.Add(new Switch(v, mask, cases, other));
                     break;
                 }
+                case "IfMore":
+                    if (inItem) throw new NotPlanned("an IfMore in a list's entry");
+                    nodes.Add(new IfMore(Compile(e.Elements(), path, list, defines, inItem)));
+                    break;
                 case "Versioning":
                     nodes.Add(new Versioning(int.Parse(e.Attribute("formVersion")?.Value ?? throw new NotPlanned("a Versioning without its form version"), CultureInfo.InvariantCulture),
                         Compile(e.Elements(), path, list, defines, inItem)));
@@ -357,7 +384,7 @@ public sealed class LayoutPlan
             switch (node)
             {
                 case Val v:
-                    if (p + v.Size > c.Length) return false;
+                    if (p + v.Size > c.Length) { r.PastEnd = true; return false; }
                     if (v.Slot >= 0) r.At[v.Slot] = p;
                     if (v.Var >= 0) r.Vars[v.Var] = Number(c.Slice(p, v.Size), v.Signed);
                     p += v.Size;
@@ -370,7 +397,7 @@ public sealed class LayoutPlan
                     r.At[m.Slot] = p;
                     break;
                 case Peek pk:
-                    if (p + pk.Offset + pk.Size > c.Length) return false;
+                    if (p + pk.Offset + pk.Size > c.Length) { r.PastEnd = true; return false; }
                     r.Vars[pk.Var] = Number(c.Slice(p + pk.Offset, pk.Size), false);
                     break;
                 case Switch sw:
@@ -381,6 +408,9 @@ public sealed class LayoutPlan
                     if (body == null || !Exec(body, c, ref p, formVersion, r)) return false;
                     break;
                 }
+                case IfMore more:
+                    if (p < c.Length && !Exec(more.Body, c, ref p, formVersion, r)) return false;
+                    break;
                 case Versioning ver:
                     if (formVersion >= ver.From && !Exec(ver.Body, c, ref p, formVersion, r)) return false;
                     break;
@@ -400,7 +430,7 @@ public sealed class LayoutPlan
                     if (!Measure(rp.Item, ref rel, formVersion, r)) return false;
                     long n = rp.End ? (rel == 0 ? 0 : (c.Length - p) / rel) : rp.N(r);
                     if (rp.End && rel > 0 && (c.Length - p) % rel != 0) return false;
-                    if (n < 0 || n > int.MaxValue || p + n * rel > c.Length) return false;
+                    if (n < 0 || n > int.MaxValue || p + n * rel > c.Length) { r.PastEnd = n >= 0; return false; }
                     r.Start[rp.List] = p; r.Count[rp.List] = (int)n; r.Stride[rp.List] = rel;
                     // The entry's values: their places in the first entry
                     Shift(rp.Item, p, formVersion, r);
@@ -411,7 +441,7 @@ public sealed class LayoutPlan
                 {
                     // (to the subrecord's end: at most as many entries as the bytes left hold of the shortest)
                     long n = lp.End ? (c.Length - p) / lp.MinSize : lp.N(r);
-                    if (n < 0 || n * lp.MinSize > c.Length - p) return false;
+                    if (n < 0 || n * lp.MinSize > c.Length - p) { r.PastEnd = n >= 0; return false; }
                     r.Start[lp.List] = p; r.Count[lp.List] = 0; r.Stride[lp.List] = 0;
                     foreach (int slot in lp.Slots)
                     {
@@ -452,7 +482,7 @@ public sealed class LayoutPlan
             switch (node)
             {
                 case Val v:
-                    if (p + v.Size > c.Length) return false;
+                    if (p + v.Size > c.Length) { r.PastEnd = true; return false; }
                     if (v.Slot >= 0) { r.Each[v.Slot]![k] = p; if (r.At[v.Slot] < 0) r.At[v.Slot] = p; }
                     if (v.Var >= 0) r.Vars[v.Var] = Number(c.Slice(p, v.Size), v.Signed);
                     p += v.Size;

@@ -28,9 +28,11 @@ namespace BethAgent
         /// The environment variable that names the game's Data folder, and its value: BETHAGENT_DATA_&lt;GAME&gt;
         /// (BETHAGENT_DATA_SKYRIM), else BETHAGENT_DATA, which is any game's (one game at a time: a test, one pack).
         /// </summary>
-        static (string Name, string? Value) DataEnv()
+        static (string Name, string? Value) DataEnv() => DataEnv(GameShort);
+
+        static (string Name, string? Value) DataEnv(string game)
         {
-            string own = GameShort.Length > 0 ? "BETHAGENT_DATA_" + GameShort.ToUpperInvariant() : "BETHAGENT_DATA";
+            string own = game.Length > 0 ? "BETHAGENT_DATA_" + game.ToUpperInvariant() : "BETHAGENT_DATA";
             if (Environment.GetEnvironmentVariable(own) is { } v && !string.IsNullOrWhiteSpace(v)) return (own, v);
             return Environment.GetEnvironmentVariable("BETHAGENT_DATA") is { } any && !string.IsNullOrWhiteSpace(any) ? ("BETHAGENT_DATA", any) : (own, null);
         }
@@ -70,7 +72,11 @@ namespace BethAgent
         {
             CallerCwd = Directory.GetCurrentDirectory();
             string? home = Environment.GetEnvironmentVariable("BETHAGENT_HOME");
-            if (string.IsNullOrWhiteSpace(home) || !Directory.Exists(home))
+            // A home that isn't there was passed over without a word, and the settings, indexes and working files went somewhere else,
+            // in the end into the folder the call was made from (GAPS S279)
+            if (!string.IsNullOrWhiteSpace(home) && !Directory.Exists(home))
+                Stop($"BETHAGENT_HOME names a folder that isn't there: {home}", "make that folder, put the right one in the variable, or take the variable out (BethAgent then uses its own folder)");
+            if (string.IsNullOrWhiteSpace(home))
             {
                 home = null;
                 var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -80,8 +86,15 @@ namespace BethAgent
                     dir = dir.Parent;
                 }
             }
-            Dir = home ?? CallerCwd;
+            if (home == null) Stop($"BethAgent's own folder wasn't found: no folder above {AppContext.BaseDirectory.TrimEnd('\\')} holds the file {HomeMarker}", "unpack BethAgent's download again, whole, or name a folder for its settings and indexes in the BETHAGENT_HOME variable");
+            Dir = home!;
             Directory.SetCurrentDirectory(Dir);
+        }
+
+        static void Stop(string what, string fix)
+        {
+            Console.Error.WriteLine($"Error: {what}. Fix: {fix}.");
+            Environment.Exit(2);
         }
 
         /// <summary>A path the user typed, relative to the folder they ran BethAgent from.</summary>
@@ -131,19 +144,39 @@ namespace BethAgent
         public static List<(string Setting, string InEffect, string From)> SettingsOutsideFile()
         {
             var rows = new List<(string, string, string)>();
-            string? homeEnv = Environment.GetEnvironmentVariable("BETHAGENT_HOME");
-            rows.Add(("BETHAGENT_HOME (the home)", Dir, !string.IsNullOrWhiteSpace(homeEnv) && Directory.Exists(homeEnv) ? "set by BETHAGENT_HOME" : "the default: the folder above the program that holds bethagent.home"));
-            var (dataName, dataEnv) = DataEnv();
-            string? remembered = ReadState("DataPath.txt")?.Trim();
-            rows.Add(($"{dataName} (the Data folder)",
-                !string.IsNullOrWhiteSpace(dataEnv) ? dataEnv.Trim() : !string.IsNullOrEmpty(remembered) ? remembered : "(not looked for yet)",
-                !string.IsNullOrWhiteSpace(dataEnv) ? "set by " + dataName
-                : !string.IsNullOrEmpty(remembered) ? "the default: remembered in state/DataPath.txt (by SetData, or found by itself the first time)"
-                : "the default: found by itself (Steam, Xbox, the registry) by the first command that needs it"));
+            rows.Add(HomeRow(Environment.GetEnvironmentVariable("BETHAGENT_HOME")));
+            void Data(string game, string home, string label)
+            {
+                var (dataName, dataEnv) = DataEnv(game);
+                string? remembered = ReadState("DataPath.txt", home)?.Trim();
+                rows.Add(($"{(label.Length > 0 ? label : dataName)} (the Data folder)",
+                    !string.IsNullOrWhiteSpace(dataEnv) ? dataEnv.Trim() : !string.IsNullOrEmpty(remembered) ? remembered : "(not looked for yet)",
+                    !string.IsNullOrWhiteSpace(dataEnv) ? "set by " + dataName
+                    : !string.IsNullOrEmpty(remembered) ? "the default: remembered in state/DataPath.txt (by SetData, or found by itself the first time)"
+                    : "the default: found by itself (Steam, Xbox, the registry) by the first command that needs it"));
+            }
+            if (GameShort.Length > 0 || Packs.All().Count == 0) Data(GameShort, Dir, "");
+            else
+            {
+                // The engine reads no game: a row for each game that has a pack, and one for the variable that is any game's
+                // (GAPS S279: only that one was shown, so a folder set for one game wasn't in the table)
+                if (DataEnv("").Value != null) Data("", Dir, "");
+                foreach (var p in Packs.All())
+                {
+                    Data(p.Game, Packs.GameHome(Dir, p.Game), "BETHAGENT_DATA_" + p.Game.ToUpperInvariant());
+                    string order = "BETHAGENT_PLUGINS_TXT_" + p.Game.ToUpperInvariant();
+                    if (Environment.GetEnvironmentVariable(order) is { Length: > 0 } txt) rows.Add(($"{order} (the load order)", txt.Trim(), "set by " + order));
+                }
+            }
             string? agent = Environment.GetEnvironmentVariable("BETHAGENT_AGENT");
             rows.Add(("BETHAGENT_AGENT", string.IsNullOrEmpty(agent) ? "cli" : agent, string.IsNullOrEmpty(agent) ? "the default: cli" : "set by BETHAGENT_AGENT"));
             return rows;
         }
+
+        /// <summary>The home's row of that table. <paramref name="named"/>: BETHAGENT_HOME where the question was asked. The service sets
+        /// that variable for itself, so its own says nothing of who named the home (GAPS S282).</summary>
+        public static (string Setting, string InEffect, string From) HomeRow(string? named) =>
+            ("BETHAGENT_HOME (the home)", Dir, !string.IsNullOrWhiteSpace(named) && Directory.Exists(named) ? "set by BETHAGENT_HOME" : "the default: the folder above the program that holds bethagent.home");
 
         /// <summary>The SetData command: remember the Data folder in state\DataPath.txt.</summary>
         public static void SetDataFolder(string path)
@@ -288,9 +321,12 @@ namespace BethAgent
         public static string StatePath(string name) => Path.Combine(Dir, "state", name);
 
         /// <summary>A state file's text: from state\, else from Cache\ where earlier versions kept it (read only, so the user's settings carry over). Null when neither is there.</summary>
-        public static string? ReadState(string name)
+        public static string? ReadState(string name) => ReadState(name, Dir);
+
+        /// <summary>The same for another home: a game's own folder, read by the engine.</summary>
+        public static string? ReadState(string name, string home)
         {
-            foreach (var path in new[] { StatePath(name), Path.Combine(OldCacheFolder(Dir), name) })
+            foreach (var path in new[] { Path.Combine(home, "state", name), Path.Combine(OldCacheFolder(home), name) })
             {
                 try { if (File.Exists(path)) return File.ReadAllText(path); }
                 catch (IOException) { }

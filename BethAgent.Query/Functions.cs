@@ -142,11 +142,11 @@ static class Languages
                             if (notes != null) lock (notes.Lock) notes.FromTables.Add(language);
                             return table.Value.GetString();
                         }
-                if (notes != null && root.TryGetProperty("TargetLanguage", out var target) && target.GetString() is { } t && !t.Equals(language, StringComparison.OrdinalIgnoreCase))
+                if (notes != null && root.TryGetProperty("TargetLanguage", out _) && !language.Equals("English", StringComparison.OrdinalIgnoreCase))
                     lock (notes.Lock)
                     {
                         if (!notes.OneLanguage.TryGetValue(language, out var set)) notes.OneLanguage[language] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                        set.Add(t);
+                        set.Add("one language");
                     }
                 return one.ValueKind == JsonValueKind.String ? one.GetString() : one.GetRawText();
             }
@@ -341,7 +341,7 @@ sealed class Functions
 
     /// <summary>The EditorID of a record: the version the game uses, or its owner's when no loaded plugin holds it.</summary>
     public string? EditorId(string? formKey) =>
-        Pick(formKey, out _) is { } r ? _index.Plugins[r.Plugin].Segment!.EditorId(r.Entry) : null;
+        Pick(formKey, out _) is { } r ? PartialForms.EditorIdOf(_index, _records.Schema, r) : null;
 
     /// <summary>The plugin whose version of the record the game uses. Null when no loaded plugin holds it.</summary>
     public string? Winner(string? formKey)
@@ -355,7 +355,7 @@ sealed class Functions
     {
         Pick(formKey, out var v);
         if (v == null) return null;
-        var loaded = v.Holders.Where(h => _index.Plugins[h.Plugin].Order.Enabled).Select(h => (JsonNode?)JsonValue.Create(_index.Plugins[h.Plugin].Name)).ToArray();
+        var loaded = v.Holders.Where(h => _index.Plugins[h.Plugin].InPlay).Select(h => (JsonNode?)JsonValue.Create(_index.Plugins[h.Plugin].Name)).ToArray();
         return new JsonArray(loaded).ToJsonString();
     }
 
@@ -365,6 +365,11 @@ sealed class Functions
         string? w = Winner(formKey);
         return w != null && w.Equals(plugin, StringComparison.OrdinalIgnoreCase) ? 1 : 0;
     }
+
+    /// <summary>For name(): the plugins of which a record has a text whose ID gave none: how many, one of them, and why.</summary>
+    /// <summary>Winning partial forms name() was asked for that couldn't be laid over the version under them: each as written, and why.</summary>
+    public SortedSet<string> NotLaid { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, (int Count, string First, string Why)> NoNames { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The record's name (its Name field) in one language, read from the version the game uses.</summary>
     public string? Name(string? formKey, string language)
@@ -382,8 +387,19 @@ sealed class Functions
                 {
                     _records.Sessions.Get(info.Plugin);
                     PluginsRead.Add(info.Plugin);
-                    var rec = _records.Load(r);
+                    int missed = PluginStrings.MissedHere;
+                    if (_records.PartialWinner(r) is { } chain) _records.OpenPartial(chain);
+                    var rec = _records.LoadAsGame(r);
                     var json = _records.Json(rec);
+                    if (rec.NotLaid != null) NotLaid.Add($"{info.Label}: {PartialForms.Say(_index, rec.NotLaid)}");
+                    string of = _records.HomeOf(rec, "Name").Info.Plugin;   // (of a merged record, the plugin the name comes from)
+                    if (PluginStrings.MissedHere != missed && _records.Sessions.Get(of).StringsLookup is { } texts)
+                    {
+                        // Its name may be the text that is missing: said once a plugin, and not kept while a file is only held (GAPS S282)
+                        var had = NoNames.GetValueOrDefault(of);
+                        NoNames[of] = (had.Count + 1, had.First ?? info.Label, texts.WhyNone());
+                        if (texts.Held) return Display(name);
+                    }
                     if (json["Name"] is { } n) name = n is JsonValue v && v.TryGetValue<string>(out var plain) ? plain : Languages.Text(n.ToJsonString(), language, Notes);
                 }
             }

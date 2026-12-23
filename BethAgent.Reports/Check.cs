@@ -71,14 +71,17 @@ public sealed class CheckFinding
     public required string Id { get; init; }
     public required string Name { get; init; }
     public CheckLevel Level { get; init; } = CheckLevel.Error;
-    public string What { get; init; } = "";
+    public string What { get; set; } = "";
+    /// <summary>Links that show the same thing as the rows' records do, counted and named in <see cref="What"/> instead of
+    /// listed as errors: a check with such links and no row is a warning, not a PASS (GAPS S279).</summary>
+    public long AlsoLinks { get; set; }
     public List<CheckRow> Rows { get; } = new();
     /// <summary>Printed under the check's heading when it found something.</summary>
     public string? Note { get; set; }
     /// <summary>Set when the check couldn't be made at all (the plugin's records can't be read): why.</summary>
     public string? NotRun { get; set; }
     /// <summary>PASS, WARN, ERROR, or NOT RUN.</summary>
-    public string Result => NotRun != null ? "NOT RUN" : Rows.Count == 0 ? "PASS" : Level == CheckLevel.Error ? "ERROR" : "WARN";
+    public string Result => NotRun != null ? "NOT RUN" : Rows.Count == 0 ? (AlsoLinks > 0 ? "WARN" : "PASS") : Level == CheckLevel.Error ? "ERROR" : "WARN";
 }
 
 /// <summary>How a plugin stores its own FormIDs, by form (<see cref="StoredForm"/>): in its record headers, and in its
@@ -95,8 +98,13 @@ public sealed class OwnFormCounts
     /// <summary>Own FormIDs written with a number past the plugin's own (read as its own all the same).</summary>
     public long HeadersPast { get; set; }
     public long LinksPast { get; set; }
+    /// <summary>The first records with such links: the label, the subrecord and the number as stored.</summary>
+    public List<string> LinksPastSamples { get; } = new();
     /// <summary>Links the walk found to the plugin's own records that no stored FormID in their record names.</summary>
     public long LinksNotFound { get; set; }
+    public const int NotFoundKept = 5;
+    /// <summary>The first records with such links (label, and how many), so they can be looked at.</summary>
+    public List<string> NotFoundSamples { get; } = new();
     /// <summary>Null when the links were counted; otherwise why not.</summary>
     public string? LinksNotCounted { get; set; }
     /// <summary>Null when the forms were counted at all; otherwise why not.</summary>
@@ -113,6 +121,7 @@ public sealed class OwnFormCounts
         o["headers"] = Counts(Headers, HeadersPast);
         var links = Counts(Links, LinksPast);
         links["notFound"] = LinksNotFound;
+        links["notFoundIn"] = new JsonArray(NotFoundSamples.Select(x => (JsonNode)x).ToArray());
         if (LinksNotCounted != null) links["notCounted"] = LinksNotCounted;
         o["links"] = links;
         o["mostUsed"] = Patterns[(int)Main];
@@ -132,7 +141,7 @@ public sealed class OwnFormCounts
         else
         {
             text += links == 0 ? "; no link to its own records" : $"; {ReportAnswer.Plural(links, "link")} to its own records ({Part(Links)}{(LinksPast > 0 ? $"; {ReportAnswer.N(LinksPast)} with a number past the plugin's own" : "")})";
-            if (LinksNotFound > 0) text += $"; {ReportAnswer.Plural(LinksNotFound, "more link")} to its own records that the walk found aren't stored as a FormID in their record";
+            if (LinksNotFound > 0) text += $"; {ReportAnswer.Plural(LinksNotFound, "more link")} to its own records whose place in the record wasn't found, so the form wasn't checked (in {string.Join(", ", NotFoundSamples)}{(NotFoundSamples.Count == NotFoundKept ? ", …" : "")})";
         }
         var others = Enumerable.Range(0, FormIdForms.Forms).Where(f => f != (int)Implied && Headers[f] + Links[f] > 0).Select(f => $"; {Patterns[f]} is {FormIdForms.Name((StoredForm)f)}");
         text += $". Its header ({Size}) gives {Patterns[(int)Implied]}, {FormIdForms.Name(Implied)}{string.Concat(others)}.";
@@ -158,6 +167,9 @@ public sealed class CheckAnswer : ReportAnswer
     public Dictionary<string, int> WorldLeftOut { get; } = new(StringComparer.Ordinal);
     public long WorldBytesLeftOut { get; set; }
     public int BuiltInLinks { get; set; }
+    /// <summary>Links to records of a master that isn't there, by master: whether the record exists can't be told, so they
+    /// are counted, not called links to nothing (GAPS S279).</summary>
+    public SortedDictionary<string, int> LinksToMissing { get; } = new(StringComparer.OrdinalIgnoreCase);
     public int NavmeshInfoLinks { get; set; }
     public int NavmeshInfoMaps { get; set; }
     /// <summary>Links in fields the schema can't judge (it doesn't know the field, or the target name).</summary>
@@ -188,7 +200,7 @@ public sealed class CheckAnswer : ReportAnswer
         json["counts"] = new JsonObject
         {
             ["records"] = Records, ["recordsRead"] = RecordsRead, ["links"] = Links, ["overrides"] = Overrides, ["overridesCompared"] = OverridesCompared,
-            ["worldLeftOut"] = WorldLeftOut.Values.Sum(), ["builtInLinks"] = BuiltInLinks, ["navmeshInfoLinks"] = NavmeshInfoLinks, ["linksNotJudged"] = LinksNotJudged, ["storedTexts"] = StoredTexts,
+            ["worldLeftOut"] = WorldLeftOut.Values.Sum(), ["builtInLinks"] = BuiltInLinks, ["linksToMissingMasters"] = LinksToMissing.Values.Sum(), ["navmeshInfoLinks"] = NavmeshInfoLinks, ["linksNotJudged"] = LinksNotJudged, ["storedTexts"] = StoredTexts,
             ["errors"] = Errors, ["warnings"] = Warnings, ["notRun"] = NotRun,
         };
         if (OwnForms != null) json["ownFormIds"] = OwnForms.ToJson();
@@ -196,6 +208,7 @@ public sealed class CheckAnswer : ReportAnswer
         json["checks"] = new JsonArray(Shown.Select(f =>
         {
             var o = new JsonObject { ["id"] = f.Id, ["result"] = f.Result, ["check"] = f.Name, ["found"] = f.Rows.Count, ["what"] = f.What };
+            if (f.AlsoLinks > 0) o["links"] = f.AlsoLinks;
             if (f.NotRun != null) o["notRun"] = f.NotRun;
             if (f.Note != null && f.Rows.Count > 0) o["note"] = f.Note;
             o["rows"] = new JsonArray(f.Rows.Select(r => (JsonNode)r.ToJson()).ToArray());
@@ -216,7 +229,7 @@ public sealed class CheckAnswer : ReportAnswer
         if (OwnForms != null) body.Head.Add(OwnForms.Line());
         body.Head.Add("| Result | Check | Found | What it means |");
         body.Head.Add("| :--- | :--- | ---: | :--- |");
-        foreach (var f in Shown) body.Head.Add($"| {f.Result} | {f.Name} | {(f.NotRun != null ? "" : N(f.Rows.Count))} | {Cell(f.NotRun ?? f.What)} |");
+        foreach (var f in Shown) body.Head.Add($"| {f.Result} | {f.Name} | {(f.NotRun != null ? "" : N(f.Rows.Count) + (f.AlsoLinks > 0 ? $" (and {Plural(f.AlsoLinks, "link")})" : ""))} | {Cell(f.NotRun ?? f.What)} |");
         body.Head.Add($"{Plugin}: {Plural(Errors, "check")} with errors, {N(Warnings)} with warnings" + (NotRun > 0 ? $", {N(NotRun)} not run" : "") + ".");
         foreach (var f in Findings.Where(f => f.Rows.Count > 0))
         {
@@ -226,12 +239,24 @@ public sealed class CheckAnswer : ReportAnswer
             if (show < f.Rows.Count) body.Rows.Add($"  … {N(f.Rows.Count - show)} more (detail lists every one)");
         }
         if (body.Rows.Count == 0)
-            body.Empty = NotRun > 0 ? "Nothing more can be listed: the checks that read records weren't run." : "No check found anything.";
+            // (a check that wasn't judged for another reason, the masters' order of a plugin that isn't enabled, doesn't say this, GAPS S282)
+            body.Empty = Findings.Any(f => f.Id == "readable" && f.NotRun != null) ? "Nothing more can be listed: the checks that read records weren't run." : "No check found anything.";
     }
 }
 
 public sealed class CheckReport
 {
+    /// <summary>Whether a FormID's master number is past the plugin's masters and the plugin itself (the next number): it reads as the
+    /// plugin's own record. One rule for the headers, the links and the head line's count (GAPS S282). A number in a form the plugin's
+    /// size doesn't have (FE000xxx in a Full plugin with no light master) isn't past: the check of the forms says that.</summary>
+    static bool PastMasters(IndexedPlugin p, uint raw)
+    {
+        bool apart = BethAgent.Index.PluginHeader.SeparatedMasters;
+        uint top = raw >> 24;
+        return apart && top == 0xFE ? ((raw >> 12) & 0xFFF) > p.MasterStyles.Count(m => m == MasterStyle.Small) : apart && top == 0xFD ? ((raw >> 16) & 0xFF) > p.MasterStyles.Count(m => m == MasterStyle.Medium)
+            : top > (apart ? p.MasterStyles.Count(m => m == MasterStyle.Full) : p.Header?.Masters.Count ?? 0);
+    }
+
     readonly ReportSession _s;
     readonly LinkWalker _walker;
 
@@ -243,7 +268,7 @@ public sealed class CheckReport
 
     sealed class Target
     {
-        public bool Foreign, Exists, BuiltIn, Own;
+        public bool Foreign, Exists, BuiltIn, Own, MasterMissing;
         public uint Id;
         public string Signature = "", Owner = "";
         /// <summary>The types of the other records with this FormKey, when the plugin holds it more than once.</summary>
@@ -266,7 +291,7 @@ public sealed class CheckReport
             var label = _s.Compare.Labeller(side);
             // Why the plugin's records can't be read, when they can't: a master is missing, or Mutagen refuses the file
             string? unreadable = p.Problems.MissingMasters.Count > 0 && BethAgent.Index.PluginHeader.SeparatedMasters
-                ? $"{p.Name}'s records can't be read: its master {string.Join(", ", p.Problems.MissingMasters)} isn't there, so FormIDs can't be told apart"
+                ? $"{p.Name}'s records can't be read: {p.Problems.MissingText}, so FormIDs can't be told apart"
                 : null;
             if (unreadable == null)
                 try { scope.Touch(side.Engine, side.Name); }
@@ -275,8 +300,15 @@ public sealed class CheckReport
 
             // ---- the plugin itself: masters, size
             var fMasters = Add(answer, "masters-present", "Masters present", CheckLevel.Error, "every master's file is there; without one, FormIDs and links can't be told apart");
-            foreach (var m in p.Problems.MissingMasters) fMasters.Rows.Add(new CheckRow { Problem = $"{m} isn't there" });
+            foreach (var m in p.Problems.MissingMasters) fMasters.Rows.Add(new CheckRow { Problem = p.Problems.UnreadMasters.Contains(m) ? $"{m} is there, but can't be read" : $"{m} isn't there" });
             var fOrder = Add(answer, "masters-order", "Masters load before the plugin", CheckLevel.Error, "a master that loads later, or not at all, leaves the plugin's overrides and links without their records");
+            // Nothing can be said of the order of a plugin that isn't loaded: said, with the masters that aren't loaded either,
+            // not passed (GAPS S278)
+            if (!side.InData || !p.Order.Enabled)
+            {
+                var absent = p.Header?.Masters.Where(m => _s.Index.Plugin(m) is { InPlay: false }).ToList() ?? new List<string>();
+                fOrder.NotRun = $"{p.Name} {(side.InData ? "isn't in the load order" : "is outside Data")}, so what loads before it isn't known{(absent.Count == 0 ? "; its masters that are in Data are loaded" : $". Of its masters, {string.Join(", ", absent)} {(absent.Count == 1 ? "is" : "are")} in Data and not loaded: enable {(absent.Count == 1 ? "it" : "them")} too")}";
+            }
             foreach (var m in p.Problems.MastersLoadedAfter) fOrder.Rows.Add(new CheckRow { Problem = $"{m} loads after {p.Name}" });
             foreach (var m in p.Problems.MastersNotLoaded) fOrder.Rows.Add(new CheckRow { Problem = $"{m} is in Data but isn't loaded, while {p.Name} is" });
             var fFlags = Add(answer, "size-flags", "The header has one size", CheckLevel.Error, "Small (0x100) and Medium (0x400) can't both be set");
@@ -298,10 +330,10 @@ public sealed class CheckReport
             var fDupe = Add(answer, "editorid-unique", "EditorIDs are unique in the plugin", CheckLevel.Warn, "scripts and the console find records by EditorID");
             var fClash = Add(answer, "editorid-master", "New EditorIDs don't repeat a master's", CheckLevel.Warn, "scripts and the console find records by EditorID");
             var fItm = Add(answer, "itm", "No identical-to-master overrides (ITMs)", CheckLevel.Warn, "an override that changes nothing still wins over other mods' changes");
-            fItm.Note = "An override is identical only when every value is: the EditorID, the record flags, and each text in every language. An override that renames a record or gives it an EditorID, drops or adds a language of a text, or holds an empty text where the master has none (or the reverse) changes something and isn't listed. Record headers' own numbers (form version, version control) don't count. A row says when the same value is written another way.";
+            fItm.Note = "An override is identical only when every value is: the EditorID, the record flags, and each text in every language. An override that renames a record or gives it an EditorID, drops or adds a language of a text, holds an empty text where the master has none (or the reverse), or sits in another topic, cell or worldspace than its master's changes something and isn't listed. Record headers' own numbers (form version, version control) don't count. A row says when the same value is written another way.";
             var fUnread = Add(answer, "readable", "Every record can be read", CheckLevel.Warn, "a record Mutagen can't read wasn't checked for links or compared");
-            var fText = Add(answer, "stored-text", "Stored text reads one way", CheckLevel.Warn, "text stored in the plugin (not in strings files) outside plain ASCII reads by the code page it's read with: Mutagen reads code page 1252, UTF-8 readers read it otherwise");
-            fText.Note = $"Each row gives the text as Mutagen reads it (code page 1252; record, SQL and find show this), the bytes outside ASCII, and how the text reads as UTF-8, the encoding of {GameInfo.Name}'s strings files. " +
+            var fText = Add(answer, "stored-text", "Stored text reads one way", CheckLevel.Warn, "text stored in the plugin (not in strings files) outside plain ASCII reads by the encoding it's read with: code page 1252 readers and UTF-8 readers read it otherwise");
+            fText.Note = "Each row gives the text as BethAgent shows it everywhere (UTF-8 when all of its bytes are valid UTF-8, else code page 1252), the bytes outside ASCII, and how it reads the other way. " +
                 "Which one the game uses for text stored in a plugin isn't known. Plain ASCII reads the same everywhere: write ’ as ', — as -, or move the text to strings files.";
 
             CheckRow Row(int entry, string problem, string? field = null, string? target = null)
@@ -380,7 +412,9 @@ public sealed class CheckReport
             };
             answer.OwnForms = forms;
             uint[]? headerIds = null;
-            if (p.Problems.MissingMasters.Count > 0) forms.NotCounted = "a master is missing, so the plugin's own numbers can't be told";
+            // Only Starfield numbers its masters by their size, which a missing one doesn't tell. In the other games every master
+            // of the header takes one place in the first byte, whatever its size and whether it is there or not (GAPS S279)
+            if (p.Problems.MissingMasters.Count > 0 && BethAgent.Index.PluginHeader.SeparatedMasters) forms.NotCounted = "a master is missing, so the plugin's own numbers can't be told";
             else
             {
                 var ownEntries = new List<int>(); var offsets = new List<long>();
@@ -388,12 +422,22 @@ public sealed class CheckReport
                     if (!seg[i].IsUnresolved && seg[i].Owner == seg.SelfOwner) { ownEntries.Add(i); offsets.Add(seg[i].Offset); }
                 var raws = FormIdForms.HeaderFormIds(p.Path, offsets);
                 headerIds = new uint[seg.Count];
+                // How many masters each numbering has: a FormID names one of them, or the plugin itself (the next number). One
+                // past that reads as the plugin's own record, so only the plugin's own entries can hold one (world records too)
+                bool apart = BethAgent.Index.PluginHeader.SeparatedMasters;
+                int full = apart ? p.MasterStyles.Count(m => m == MasterStyle.Full) : header.Masters.Count;
+                int medium = p.MasterStyles.Count(m => m == MasterStyle.Medium), small = p.MasterStyles.Count(m => m == MasterStyle.Small);
                 for (int k = 0; k < raws.Length; k++)
                 {
-                    if (!FormIdForms.IsOwn(raws[k], ids, out _, out bool atOwn)) continue;
+                    uint raw = raws[k], top = raw >> 24;
+                    bool isOwn = FormIdForms.IsOwn(raw, ids, out _, out _);
+                    bool past = PastMasters(p, raw);
+                    if (past)
+                        fPrefix.Rows.Add(Row(ownEntries[k], $"the file writes its FormID as {raw:X8}: {(apart && top == 0xFE ? $"Small master number {(raw >> 12) & 0xFFF}" : apart && top == 0xFD ? $"Medium master number {(raw >> 16) & 0xFF}" : $"the top byte {top:X2}")} names no master of the plugin, so the record reads as the plugin's own"));
+                    if (!isOwn) continue;
                     headerIds[ownEntries[k]] = raws[k];
                     forms.Headers[(int)FormIdForms.FormOf(raws[k])]++;
-                    if (!atOwn) forms.HeadersPast++;
+                    if (past) forms.HeadersPast++;
                 }
             }
             var ownLinks = new List<OwnLinks>();
@@ -405,14 +449,20 @@ public sealed class CheckReport
             // ---- from the records
             if (!readable)
             {
-                bool missing = p.Problems.MissingMasters.Count > 0;
-                // Overrides can't be told from new records without every master; a file Mutagen refuses still has its header index
-                foreach (var f in missing ? new[] { fMissing, fKind, fForeign, fItm, fUnread, fTypes, fNothing, fPrefix, fForms, fFormSize } : new[] { fMissing, fKind, fForeign, fItm, fUnread, fPrefix }) f.NotRun = unreadable;
+                bool missing = p.Problems.MissingMasters.Count > 0 && BethAgent.Index.PluginHeader.SeparatedMasters;
+                // Overrides can't be told from new records without every master (Starfield); a file Mutagen refuses still has its
+                // header index, and its record headers' FormIDs were judged
+                foreach (var f in missing ? new[] { fMissing, fKind, fForeign, fItm, fUnread, fTypes, fNothing, fPrefix, fForms, fFormSize } : new[] { fMissing, fKind, fForeign, fItm, fUnread }) f.NotRun = unreadable;
                 forms.LinksNotCounted = "the records can't be read";
                 answer.Notes.Add(missing ? $"{unreadable}. {N(seg.Unresolved)} records have a FormID that can't be resolved. Put the master back, then check again."
                     : $"{unreadable}. The checks made from record headers were made; the ones that read records weren't.");
             }
-            else ReadRecords(side, answer, options, scope, label, Row, typeMismatch, ofNothing, fMissing, fKind, fForeign, fItm, fUnread, fPrefix, forms, ownLinks);
+            else ReadRecords(side, answer, options, scope, label, Row, typeMismatch, ofNothing, fMissing, fKind, fForeign, fItm, fUnread, forms, ownLinks);
+            // Links with a number past the plugin's own: counted in the same check, never hidden behind its PASS (GAPS S279)
+            if (fPrefix.NotRun == null)
+                fPrefix.What += forms.LinksNotCounted != null || forms.NotCounted != null ? ". Every record header was judged; links weren't"
+                    : forms.LinksPast == 0 ? ". Every record header was judged, and the links of the records read"
+                    : $". Every record header was judged. {Plural(fPrefix.AlsoLinks = forms.LinksPast, "link")} in the records read {(forms.LinksPast == 1 ? "is" : "are")} written with such a number too: each reads as a link to the plugin's own record of that ID ({string.Join("; ", forms.LinksPastSamples)}{(forms.LinksPast > forms.LinksPastSamples.Count ? "; …" : "")})";
             if (headerIds != null) FormRows(seg, forms, headerIds, ownLinks, Row, fForms, fFormSize, header.Style);
             if (fPrefix.Rows.Count > 0 && fRepeat.Rows.Count > 0)
                 fRepeat.Note = "Some records of the plugin are written with a FormID past the plugin's masters (the check \"FormIDs name the plugin or one of its masters\"). Such a FormID reads as the plugin's own, and can then meet a record the plugin really has under that ID.";
@@ -426,6 +476,8 @@ public sealed class CheckReport
                 answer.Notes.Add(WorldData.LeftOut("was left out of the link and ITM checks", left, answer.WorldBytesLeftOut, 0, $"about {2 + left * WorldSecondsPerRecord:F0} s more",
                     string.Join(", ", answer.WorldLeftOut.OrderByDescending(k => k.Value).Take(6).Select(k => $"{k.Key} {N(k.Value)}")) + (answer.WorldLeftOut.Count > 6 ? ", …" : ""), "the checks read each record") +
                     " The checks made from record headers covered them.");
+            foreach (var (master, count) in answer.LinksToMissing)
+                answer.Notes.Add($"{Plural(count, "link")} {(count == 1 ? "names a record" : "name records")} of {master}, which isn't there: whether {(count == 1 ? "it exists" : "they exist")}, and of what kind {(count == 1 ? "it is" : "they are")}, can't be told, so {(count == 1 ? "it wasn't" : "they weren't")} judged.");
             if (answer.BuiltInLinks > 0)
                 answer.Notes.Add($"{Plural(answer.BuiltInLinks, "link")} to the engine's built-in forms ({GameInfo.MainPlugin} below 0x800, such as 000014, the player) aren't in any file and aren't errors.");
             if (answer.NavmeshInfoMaps > 0)
@@ -444,9 +496,8 @@ public sealed class CheckReport
     /// <summary>
     /// The stored-text rule (GAPS S19): every text field stored in the plugin's own bytes (in a localized plugin, the
     /// fields that are never translated) with a byte over 0x7F. Such a text reads by the code page it is read with:
-    /// Mutagen reads code page 1252 (RecordNames' encoding, the one record and SQL use), Starfield's strings files are
-    /// UTF-8. A row says how it reads each way, which languages Mutagen would read differently, and a byte code page 1252
-    /// has no character for. Plain ASCII is never listed. World data is read with World, cells' and worldspaces' own
+    /// BethAgent reads UTF-8 when all of its bytes are that, else code page 1252 (TextEncodings, the one reading record and
+    /// SQL use). A row says which, how it reads the other way, and a byte code page 1252 has no character for. Plain ASCII is never listed. World data is read with World, cells' and worldspaces' own
     /// records always.
     /// </summary>
     void StoredText(PluginSide side, CheckAnswer answer, CheckOptions options, Func<int, string, string?, string?, CheckRow> row, CheckFinding fText, RecordTexts.ReadRecord? read)
@@ -498,7 +549,7 @@ public sealed class CheckReport
             foreach (int i in typed.Select(f => f.Entry).Distinct()) fText.Rows.Add(row(i, "the plugin's records can't be read through Mutagen, so this record's subrecords that text and other values both fill weren't checked", null, null));
     }
 
-    /// <summary>"Samson’s Art" as Mutagen reads it, the bytes outside ASCII, and the UTF-8 reading. A long text is
+    /// <summary>"Samson’s Art" as it is shown, the bytes outside ASCII, and the other reading. A long text is
     /// quoted around its first byte outside ASCII, the same bytes in each reading.</summary>
     static string StoredTextProblem(RecordTexts.Readings r)
     {
@@ -506,19 +557,20 @@ public sealed class CheckReport
         int first = r.High[0].At, from = Math.Max(0, first - Before), to = Math.Min(r.Raw.Length, first + After);
         bool whole = r.Raw.Length <= Before + After;
         if (whole) { from = 0; to = r.Raw.Length; }
-        // Code page 1252 is one byte a character, so Mutagen's text is cut at the same places as the bytes
+        // Code page 1252 is one byte a character, so a text read with it is cut at the same places as the bytes
         string Cut(string t, bool bytesAreChars) => bytesAreChars && t.Length == r.Raw.Length ? t[from..to] : t;
         string Quote(string t) => "\"" + (from > 0 ? "…" : "") + t.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ') + (to < r.Raw.Length ? "…" : "") + "\"";
         string Window(Func<byte[], string> read) => Quote(read(r.Raw[from..to]));
         var bytes = r.High.Take(6).Select(h => $"0x{h.Byte:X2} at {h.At}").ToList();
         string high = (r.High.Count == 1 ? "byte " : "bytes ") + string.Join(", ", bytes) + (r.High.Count > 6 ? $" and {r.High.Count - 6} more" : "");
-        string text = $"{Quote(Cut(r.Mutagen, true))} as Mutagen reads it (code page 1252; {high})";
+        // (a long text in UTF-8 is quoted from its bytes, between two characters)
+        while (r.Utf8 != null && from > 0 && (r.Raw[from] & 0xC0) == 0x80) from--;
+        while (r.Utf8 != null && to < r.Raw.Length && (r.Raw[to] & 0xC0) == 0x80) to++;
+        string text = r.Utf8 != null ? $"{Window(b => System.Text.Encoding.UTF8.GetString(b))} (read as UTF-8; {high})" : $"{Quote(Cut(r.Page, true))} (read as code page 1252; {high})";
         text += r.Utf8 != null
-            ? $"; its bytes are UTF-8 too, and read as UTF-8 it is {Window(b => System.Text.Encoding.UTF8.GetString(b))}"
+            ? $"; read as code page 1252 it is {Quote(Cut(r.Page, true))}"
             : $"; its bytes aren't UTF-8 (0x{r.High.Where(h => h.At >= r.Utf8BadAt).Select(h => h.Byte).DefaultIfEmpty(r.High[0].Byte).First():X2} at {Math.Max(0, r.Utf8BadAt)}), so a reader that takes UTF-8 shows {Window(b => System.Text.Encoding.UTF8.GetString(b))}";
-        if (r.Not1252.Count > 0) text += $"; {string.Join(", ", r.Not1252.Select(b => $"0x{b:X2}"))} {(r.Not1252.Count == 1 ? "has" : "have")} no character in code page 1252";
-        if (r.OtherLanguages.Count > 0)
-            text += "; Mutagen reads it differently in " + string.Join(", ", r.OtherLanguages.GroupBy(o => o.Text).Select(g => $"{string.Join(", ", g.Select(o => o.Language))} ({Quote(Cut(g.Key, false))})"));
+        if (r.Utf8 == null && r.Not1252.Count > 0) text += $"; {string.Join(", ", r.Not1252.Select(b => $"0x{b:X2}"))} {(r.Not1252.Count == 1 ? "has" : "have")} no character in code page 1252";
         return text;
     }
 
@@ -553,7 +605,7 @@ public sealed class CheckReport
         forms.Main = main;
         bool mixed = forms.FormsUsed > 1;
         string LinkText(OwnLinks l, int f) =>
-            $"{Plural(l.Count[f], "link")} to its own records stored as {forms.Patterns[f]} ({l.First[f]!.Value.Subrecord} at {l.First[f]!.Value.Offset}: {l.First[f]!.Value.Raw:X8}{(l.Count[f] > 1 ? ", …" : "")})";
+            $"{Plural(l.Count[f], "link")} to its own records stored as {forms.Patterns[f]} ({l.First[f]!.Value.Subrecord}{(l.First[f]!.Value.Offset >= 0 ? $" at {l.First[f]!.Value.Offset}" : "")}: {l.First[f]!.Value.Raw:X8}{(l.Count[f] > 1 ? ", …" : "")})";
         int next = 0;
         for (int i = 0; i < seg.Count; i++)
         {
@@ -589,7 +641,7 @@ public sealed class CheckReport
     }
 
     void ReadRecords(PluginSide side, CheckAnswer answer, CheckOptions options, ReadScope scope, Func<string, string> label, Func<int, string, string?, string?, CheckRow> row,
-        HashSet<int> typeMismatch, HashSet<int> ofNothing, CheckFinding fMissing, CheckFinding fKind, CheckFinding fForeign, CheckFinding fItm, CheckFinding fUnread, CheckFinding fPrefix,
+        HashSet<int> typeMismatch, HashSet<int> ofNothing, CheckFinding fMissing, CheckFinding fKind, CheckFinding fForeign, CheckFinding fItm, CheckFinding fUnread,
         OwnFormCounts forms, List<OwnLinks> ownLinks)
     {
         var p = side.Plugin; var seg = side.Segment;
@@ -598,16 +650,14 @@ public sealed class CheckReport
         var diffOptions = new DiffOptions { Label = label, Language = _s.Language };
         var usedMasters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         scope.Touch(side.Engine, side.Name);
-        var file = side.Engine.Sessions.Get(side.Name).File;
-        var idBytes = new byte[4];
         int headerDiffers = 0, merged = 0, likeXEdit = 0;
         var notListed = new List<string>();
-        // How many masters of each size the plugin has: a FormID names one of them, or the plugin itself (the next number)
-        int full = p.MasterStyles.Count(m => m == MasterStyle.Full), medium = p.MasterStyles.Count(m => m == MasterStyle.Medium), small = p.MasterStyles.Count(m => m == MasterStyle.Small);
         // The links of a record to the plugin's own records, by local ID, for the "FormID forms" rules
         var ids = p.FormIds;
         var wanted = new Dictionary<uint, int>();
         bool countLinks = forms.NotCounted == null;
+        LinkByteWalker? byteWalker = null;
+        Func<uint, string?>? sigOf = null; // the record type a FormID of the plugin names (a container item's owner is read by it)
 
         Target Resolve(string formKey)
         {
@@ -627,6 +677,7 @@ public sealed class CheckReport
                 }
                 // FormIDs below 0x800 in the game's own master are built into the engine (000014 is the player): never in a file
                 else if (owner.Equals(GameInfo.MainPlugin, StringComparison.OrdinalIgnoreCase) && id < 0x800) t.BuiltIn = true;
+                else if (p.Problems.MissingMasters.Contains(owner, StringComparer.OrdinalIgnoreCase)) t.MasterMissing = true;
             }
             return targets[formKey] = t;
         }
@@ -669,15 +720,6 @@ public sealed class CheckReport
             }
             var hit = new Hit(side.Engine, new RecordRef(p.Id, i));
 
-            // The FormID as the file writes it: a top byte past the plugin's masters reads as the plugin's own record
-            if (RandomAccess.Read(file, idBytes, e.Offset + 12) == 4)
-            {
-                uint raw = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(idBytes);
-                uint top = raw >> 24;
-                bool past = top == 0xFE ? ((raw >> 12) & 0xFFF) > small : top == 0xFD ? ((raw >> 16) & 0xFF) > medium : top > full;
-                if (past)
-                    fPrefix.Rows.Add(row(i, $"the file writes its FormID as {raw:X8}: {(top == 0xFE ? $"Small master number {(raw >> 12) & 0xFFF}" : top == 0xFD ? $"Medium master number {(raw >> 16) & 0xFF}" : $"the top byte {top:X2}")} names no master of the plugin, so the record reads as the plugin's own", null, null));
-            }
             if (options.Progress != null && (answer.RecordsRead & 0x3FFF) == 0) options.Progress(answer.RecordsRead, seg.Count);
 
             // The navmesh info map: its links aren't checked. They are counted through Mutagen, without making its JSON.
@@ -716,6 +758,7 @@ public sealed class CheckReport
                 if (!t.Exists)
                 {
                     if (t.BuiltIn) answer.BuiltInLinks++;
+                    else if (t.MasterMissing) answer.LinksToMissing[t.Owner] = answer.LinksToMissing.GetValueOrDefault(t.Owner) + 1;
                     else fMissing.Rows.Add(row(at, $"no such record in {t.Owner}", link.Path, shown));
                     return;
                 }
@@ -733,9 +776,10 @@ public sealed class CheckReport
             {
                 try
                 {
-                    // Mutagen says where each FormID of the record is stored, and in which form (GetStoredFormIds, C203)
-                    var places = FormIdForms.OwnLinks(side.Engine.Load(hit.Ref), side.Engine.Raw(hit.Ref), out int notFound);
+                    // The byte link walk says where each link of the record is stored, and in which form (GAPS S243)
+                    var places = FormIdForms.OwnLinks(byteWalker ??= new LinkByteWalker(side.Engine.Schema), mine.Type, side.Engine.Raw(hit.Ref), side.Engine.Sessions.Get(side.Name).Localized, ids, wanted.Values.Sum(), out long notFound, sigOf ??= TypeStatsReport.SigOf(side.Index, side.Plugin));
                     forms.LinksNotFound += notFound;
+                    if (notFound > 0 && forms.NotFoundSamples.Count < OwnFormCounts.NotFoundKept) forms.NotFoundSamples.Add($"{side.Index.Describe(hit.Ref).Label} {notFound}");
                     if (places.Count > 0)
                     {
                         var mineLinks = new OwnLinks(i);
@@ -744,12 +788,18 @@ public sealed class CheckReport
                             int f = (int)pl.Form;
                             mineLinks.Count[f]++; mineLinks.First[f] ??= pl;
                             forms.Links[f]++;
-                            if (FormIdForms.IsOwn(pl.Raw, ids, out _, out bool atOwn) && !atOwn) forms.LinksPast++;
+                            if (!PastMasters(p, pl.Raw)) continue;
+                            forms.LinksPast++;
+                            if (forms.LinksPastSamples.Count < OwnFormCounts.NotFoundKept) forms.LinksPastSamples.Add($"{side.Index.Describe(hit.Ref).Label} {pl.Subrecord} {pl.Raw:X8}");
                         }
                         ownLinks.Add(mineLinks);
                     }
                 }
-                catch (RecordException) { forms.LinksNotFound += wanted.Values.Sum(); }
+                catch (RecordException)
+                {
+                    forms.LinksNotFound += wanted.Values.Sum();
+                    if (forms.NotFoundSamples.Count < OwnFormCounts.NotFoundKept) forms.NotFoundSamples.Add($"{side.Index.Describe(hit.Ref).Label} {wanted.Values.Sum()}");
+                }
             }
 
             // ---- overrides that change nothing
@@ -767,6 +817,8 @@ public sealed class CheckReport
                 string? through = mineMerged.Merged ?? theirs.Merged;
                 usedMasters.UnionWith(mineMerged.Through); usedMasters.UnionWith(theirs.Through);
                 var diff = _s.Compare.Differ.Diff(theirs.Type, theirs.Json, mineMerged.Type, mineMerged.Json, diffOptions);
+                // The same data in another topic, cell or worldspace is a change, never an ITM (GAPS S279)
+                CompareSession.AddMove(diff, theirs.Info, mineMerged.Info, diffOptions);
                 answer.OverridesCompared++;
                 // The xEdit-style verdict (GAPS S49): its rules, its master (the record's own plugin), its filter
                 List<string>? rules = null;
@@ -779,6 +831,7 @@ public sealed class CheckReport
                 else if (options.LikeXEdit) itm = false;
                 if (itm)
                 {
+                    diff.TextForms.AddRange(TextForms.Between(side.Engine, hit.Ref, before.Engine, before.Ref));
                     // The header's own numbers aren't data, but the row names them when they differ: xEdit may not call it an ITM
                     string? header = HeaderNumbers.Differences(side.Engine, hit.Ref, before.Engine, before.Ref);
                     if (header != null) headerDiffers++;
@@ -790,6 +843,8 @@ public sealed class CheckReport
         }
         foreach (var m in usedMasters)
             if (_s.Compare.EngineFor(side, m).Index.Plugin(m) is { } mp) ReportSession.AddSource(answer, mp);
+        if (side.Plugin.Problems.MissingMasters.Count > 0)
+            fItm.Note += $" {side.Name}: {side.Plugin.Problems.MissingText}, and what it holds isn't known: an override listed here may take back a change of that master's.";
         if (headerDiffers > 0) fItm.Note += " " + HeaderNumbers.ItmExplanation;
         if (merged > 0) fItm.Note += " " + HeaderNumbers.PartialExplanation;
         if (options.LikeXEdit) fItm.Note += " " + HeaderNumbers.XEditExplanation;

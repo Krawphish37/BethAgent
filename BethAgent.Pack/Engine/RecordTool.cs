@@ -209,6 +209,9 @@ namespace BethAgent.Engine
                 return;
             }
 
+            // The bytes need no master: a plugin whose master isn't installed still shows them (GAPS S275)
+            if (view == "raw" && RawWithoutMasters.Run(eng, ask.Record, ask.Plugin, fields, offset, maxChars, question, answer)) return;
+
             for (int attempt = 0; ; attempt++)
             {
                 var pick = RecordPick.Resolve(eng, ask.Record, ask.Plugin, answer, "record");
@@ -271,6 +274,7 @@ namespace BethAgent.Engine
 
                 if (heavy) IndexOffers.NothingToSave(answer, RecordNoIndex);
                 var lines = new List<string>();
+                var unders = new List<SessionUse>();
                 int head;
                 bool wasHeavy = engine.AllowHeavy;
                 engine.AllowHeavy = heavy || wasHeavy;
@@ -284,13 +288,28 @@ namespace BethAgent.Engine
                         lines.Insert(Math.Min(2, lines.Count), readFrom);
                         head = Math.Min(3, lines.Count);
                         answer.Read($"the bytes of 1 {info.Signature} of {pick.Plugin.Name}");
+                        if (ChildrenGroup(pick.Plugin.Path, info.Offset) is { } group)
+                            answer.Note($"The record is followed by its children group ({group.Type} {BethAgent.Reports.GroupsReport.TypeName(group.Type)}, {group.Size:N0} bytes{(group.Size == GameInfo.HeaderLength ? ": empty" : "")}, at 0x{group.At:X}). Its header (stamp, Unknown, size) and what it holds: profile --groups --in {(eng.Index.Plugin(pick.Plugin.Name) is { } inData && inData.Path.Equals(pick.Plugin.Path, StringComparison.OrdinalIgnoreCase) ? pick.Plugin.Name : "\"" + pick.Plugin.Path + "\"")} --group 0x{group.At:X}.");
                     }
                     else
                     {
-                        var rec = engine.Load(pick.Ref);
+                        // The version the game uses, with no plugin named: a partial form as the game has it, laid over the version under it
+                        // (GAPS S286). A plugin named, the bytes and verify: as the plugin wrote it.
+                        var chain = !pick.ByPath && pick.IsWinner ? engine.PartialWinner(pick.Ref) : null;
+                        bool asGame = chain is { Why: null } && ask.Plugin == null && view is "card" or "json" or "fields";
+                        if (asGame) foreach (var u in chain!.Under) unders.Add(engine.Sessions.Use(engine.Index.Plugins[u.Plugin].Name));
+                        var rec = asGame ? engine.LoadAsGame(pick.Ref, chain) : engine.Load(pick.Ref);
+                        if (rec.NotLaid != null) { chain = rec.NotLaid; asGame = false; }   // (as written, and the note says why)
                         string typeLine = $"{info.Signature} {rec.Type} in {info.Plugin}{(info.IsOverride ? " (an override)" : " (its own record)")}{(info.Parent == null ? "" : ", inside " + engine.Label(info.Parent))}, at 0x{info.Offset:X}, {info.Size.ToString("N0", CultureInfo.InvariantCulture)} bytes{((info.Flags & RawRecord.CompressedFlag) != 0 ? ", compressed" : "")}{StoredForm(engine, pick)}";
                         lines.Add(ProblemNotes.Label(info)); lines.Add(typeLine); lines.Add(readFrom);
                         head = 3;
+                        if (asGame)
+                        {
+                            if (info.EditorId == null && rec.Record.EditorID is { Length: > 0 } named) lines[0] = $"{named} ({info.FormKey})";   // (left to the version under it)
+                            lines[2] += $" Shown as the game has it: {PartialForms.Say(engine.Index, chain!)}.";
+                            answer.Note($"The version that wins is a partial form (header flag 0x4000): it holds only what {pick.Plugin.Name} changes, and the rest is the version before it in the load order. What {pick.Plugin.Name} holds itself: record {info.FormKey} --plugin \"{pick.Plugin.Name}\" (plugin: \"{pick.Plugin.Name}\").");
+                        }
+                        else if (Mutagen.Bethesda.Plugins.Records.PartialFormMixIn.IsPartialForm(rec.Record)) answer.Note(PartialNote(eng, pick, chain));
                         switch (view)
                         {
                             case "card":
@@ -314,7 +333,7 @@ namespace BethAgent.Engine
                                 {
                                     var json = engine.Json(rec);
                                     // (a plugin that isn't localized but ships strings tables: what they hold, GAPS S190)
-                                    if (!rec.Session.Localized) BethAgent.Records.TagTexts.AddTables(json, () => rec.Session.TagTexts);
+                                    engine.AddTables(rec, json);
                                     lines.AddRange(Split(json.ToJsonString(Pretty)));
                                     foreach (var n in engine.TextNotes(rec, new JsonNode?[] { json })) answer.Note(n);
                                     if (rec.Children > 0) answer.Note($"{rec.Children:N0} record(s) sit inside this one. Each is a {{\"$Child\": \"FormID:plugin\"}} marker here and a record of its own: ask for it by its FormKey.");
@@ -345,6 +364,7 @@ namespace BethAgent.Engine
                     }
                     // A plugin that changed while it was read makes the answer untrustworthy: the command fails
                     engine.Sessions.Confirm(use);
+                    foreach (var u in unders) engine.Sessions.Confirm(u);
                 }
                 finally { engine.AllowHeavy = wasHeavy; }
 
@@ -375,6 +395,29 @@ namespace BethAgent.Engine
             var form = FormIdForms.FormOf(raw);
             if (style == MasterStyle.Full && form == BethAgent.Records.StoredForm.FullIndex) return "";
             return $", its FormID stored as {raw:X8} ({FormIdForms.Name(form)}{(FormIdForms.Allowed(form, style) ? "" : $", which a {style} plugin's header doesn't give")})";
+        }
+
+        /// <summary>The group right after a record whose label is the record's FormID (a cell's, world's or topic's
+        /// children group, empty ones too; GAPS S237): its type, size and place in the file; null when there is none.</summary>
+        static (int Type, uint Size, long At)? ChildrenGroup(string path, long offset)
+        {
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                const int size = GameInfo.HeaderLength; // (a record's header and a group's are as long as each other: 20 bytes in Oblivion)
+                Span<byte> head = stackalloc byte[size];
+                fs.Position = offset;
+                if (fs.Read(head) != size) return null;
+                uint formId = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(head[12..]);
+                long at = offset + size + System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(head[4..]);
+                fs.Position = at;
+                if (fs.Read(head) != size || !head[..4].SequenceEqual("GRUP"u8)) return null;
+                int type = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(head[12..]);
+                if (type is not (1 or 6 or 7 or 10) || System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(head[8..]) != formId) return null;
+                return (type, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(head[4..]), at);
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
         }
 
         static IEnumerable<string> Split(string text) => text.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
@@ -408,6 +451,23 @@ namespace BethAgent.Engine
         {
             answer.Source(EngineIndex.Source(pick.Plugin, pick.ByPath ? pick.Plugin.Path : null));
             if (withLoadOrder && !pick.ByPath) answer.Source(eng.LoadOrderSource());
+        }
+
+        /// <summary>What a partial form means where it is shown as its plugin wrote it, with the version under it (GAPS S279, S286).</summary>
+        /// <param name="chain">Of the version that wins: what lies under it.</param>
+        static string PartialNote(EngineIndex eng, Picked pick, PartialChain? chain)
+        {
+            string says = $"{pick.Plugin.Name}'s version is a partial form (header flag 0x4000): it holds only what that plugin changes, and the game takes every other field from the version before it. Shown as written: what it leaves out isn't there, or reads as a default.";
+            if (chain is { Why: { } why }) return says + $" It can't be laid over anything here: {why}.";
+            if (chain != null) return says + $" The game has {PartialForms.Say(eng.Index, chain)}: record {pick.Info.FormKey} with no plugin named shows that.";
+            string? under = null;
+            if (pick.Versions is { } v)
+            {
+                int rank = pick.ByPath || !pick.Plugin.Order.Enabled ? int.MaxValue : pick.Plugin.Order.Position;
+                // (the last one that is a whole record: one under this may be a partial form too)
+                under = v.Holders.Where(h => (eng.Index.Plugins[h.Plugin].Segment![h.Entry].Flags & PartialForms.Flag) == 0).Select(h => eng.Index.Plugins[h.Plugin]).Where(p => p.InPlay && p.Order.Position < rank && p.Name != pick.Plugin.Name).OrderBy(p => p.Order.Position).LastOrDefault()?.Name;
+            }
+            return says + (under == null ? "" : $" The last whole version before it is {under}'s: record {pick.Info.FormKey} --plugin \"{under}\" (plugin: \"{under}\").");
         }
 
         // ---------------------------------------------------------------- Versions

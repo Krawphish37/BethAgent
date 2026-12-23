@@ -25,6 +25,7 @@ using System.Globalization;
 using System.Text;
 using Microsoft.Data.Sqlite;
 using BethAgent.Index;
+using BethAgent.Records;
 
 namespace BethAgent.Query;
 
@@ -186,6 +187,19 @@ public sealed partial class QueryEngine
             return true;
         }
 
+        /// <summary>The FormKeys of the records that hold the subrecords in any plugin of the statement's scope.</summary>
+        HashSet<string> ListHolders(string sig, HashSet<string> subs)
+        {
+            string of = sig + ":" + string.Join(",", subs.Order(StringComparer.Ordinal));
+            if (_listHolders.TryGetValue(of, out var have)) return have;
+            var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var file in _files)
+                foreach (var (p, _) in Loads(file, sig))
+                    foreach (int e in SubrecordScan.Find(p, sig, subs, _e._options.Threads, _req.Cancel).Hits) keys.Add(Index.FormKeyOf(new RecordRef(p.Id, e)));
+            return _listHolders[of] = keys;
+        }
+        readonly Dictionary<string, HashSet<string>> _listHolders = new(StringComparer.Ordinal);
+
         /// <summary>A list view's columns in its own order: its fields, then its Key (a dictionary's) and the entry's Json.
         /// Null when one of them isn't the view's.</summary>
         static List<string>? ListColumns(ViewSpec v, HashSet<string> cols)
@@ -242,13 +256,16 @@ public sealed partial class QueryEngine
             if (reads.Count == 0 && typedUse.Count == 0) return true;   // every list's columns are in the scratch tables already
             // The records that hold the subrecords
             var label = _e.LabelOf(sig);
-            long stepped = 0, held = 0; int notInflated = 0; double ms = 0;
+            long stepped = 0, held = 0, added = 0; int notInflated = 0; double ms = 0;
             var refs = new List<RecordRef>();
             var byPlugin = new List<(IndexedPlugin Plugin, int[] Entries, SigLoad Load)>();
             foreach (var (p, _) in loads)
             {
                 var r = SubrecordScan.Find(p, sig, subs, _e._options.Threads, _req.Cancel);
                 stepped += r.Records; ms += r.Ms; notInflated += r.NotInflated;
+                // (a winning partial form has the list of the version under it when it holds none itself)
+                if (Overlaid(file, sig))
+                    foreach (var top in PartialForms.Winners(Index, _e._schema, sig, new[] { p })) if (!r.Hits.Contains(top.Entry)) { r.Hits.Add(top.Entry); added++; }
                 if (r.Hits.Count == 0) continue;
                 long b = 0, comp = 0, largest = 0;
                 foreach (int e in r.Hits) { var en = p.Segment![e]; b += en.Size; if (en.IsCompressed) comp++; largest = Math.Max(largest, en.Size); }
@@ -264,7 +281,7 @@ public sealed partial class QueryEngine
             var names = lists.Select(l => l.View.Name).ToList();
             bool fromJson = reads.Any(x => x.Direct == null), fromBytes = reads.Count > 0 && reads.All(x => x.Bytes);
             string how = (subs.Count == 0 ? $"{string.Join(", ", names)}: every one of the {stepped:N0} {label} records of {where} holds it ({(lists.Any(l => l.View.Lists.Count == 1 && l.View.Lists[0].Kind == "Flags") ? "its record header's flags" : "a list Mutagen keeps at a fixed count")}), "
-                : $"{string.Join(", ", names)}: {held:N0} of the {stepped:N0} {label} records of {where} hold its subrecord{(subs.Count == 1 ? "" : "s")} ({string.Join(", ", subs.OrderBy(s => s, StringComparer.Ordinal))}), "
+                : $"{string.Join(", ", names)}: {held - added:N0} of the {stepped:N0} {label} records of {where} hold its subrecord{(subs.Count == 1 ? "" : "s")} ({string.Join(", ", subs.OrderBy(s => s, StringComparer.Ordinal))}){(added > 0 ? $", and {added:N0} partial form{(added == 1 ? " leaves" : "s leave")} it to the version under {(added == 1 ? "it" : "them")}" : "")}, "
                 + $"found by stepping through their bytes in {Took(ms / 1000)}; only those were read, ")
                 + (reads.Count == 0 ? "" : fromJson ? "the list's rows taken out of each record's JSON (a column asked for comes from the JSON), one record at a time" : fromBytes ? "the named columns from the records' own bytes" : "the named columns straight from the records")
                 + (typedUse.Count == 0 ? "" : $"{(reads.Count == 0 ? "" : "; ")}{typed.Name} (joined to it by FormKey) for those FormKeys alone{(typedWhole ? ", whole" : "")}")
@@ -272,8 +289,10 @@ public sealed partial class QueryEngine
             Note(how);
             foreach (var (v, cols, dl, bytes) in reads)
             {
-                // Through the JSON: the plain columns asked for as they are, and each entry, which gives the rest
-                var plain = dl != null ? cols : cols.Where(c => v.ByName.TryGetValue(c, out var spec) && DirectColumn.ForEntry(spec, _language) != null).ToList();
+                // Through the JSON: the plain columns asked for as they are, and each entry, which gives the rest (but for
+                // the columns that need the object above the entry, which are always taken: GAPS S246)
+                var plain = dl != null ? cols : cols.Where(c => v.ByName.TryGetValue(c, out var spec) && DirectColumn.ForEntry(spec, _language) != null)
+                    .Union(v.Columns.Where(c => c.NeedsOuter).Select(c => c.Name)).ToList();
                 var table = dl != null ? cols : plain.Append(ViewBuilder.EntryColumn).ToList();
                 if (held == 0) { EmptyListTable(file, v, table); continue; }
                 var est = byPlugin.Aggregate(Estimate.None, (a, x) => a + (bytes ? CostModel.Raw(x.Load, x.Load.Count) : ListEstimate(x.Load, table.Count, dl == null)));
@@ -287,6 +306,8 @@ public sealed partial class QueryEngine
             if (typedUse.Count > 0)
             {
                 var keys = refs.Select(r => Index.Describe(r).FormKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                // (a plugins scope has a file for each plugin: a version without the list in one is joined to the rows another's has, GAPS S288)
+                if (_files.Count > 1) keys.UnionWith(ListHolders(sig, subs));
                 var copies = KeyedRefs(file, sig, keys);
                 var typedOrdered = typed.Columns.Select(c => c.Name).Where(typedCols.Contains).ToList();
                 bool typedJson = !typedWhole && ProjectionPlan(typed, typedOrdered, false, null).ProjectSql != null;
@@ -383,7 +404,7 @@ public sealed partial class QueryEngine
         {
             var clock = Stopwatch.StartNew();
             var v = job.View!;
-            long rows = 0, records = 0; int skipped = 0; string? firstSkip = null;
+            long rows = 0, records = 0; var none = new NoTexts();
             using var tx = w.BeginTransaction();
             string table = CreateListTable(w, v, job.Columns);
             int levels = v.Lists.Count;
@@ -391,35 +412,43 @@ public sealed partial class QueryEngine
             var rawList = job.List != null ? RawList.For(v, job.Columns, _e._schema, _e.Views.Catalog(v.Root).Typed) : null;
             // A type that shares its signature with others: only its own records give rows (ReadPlan.OnlyType)
             string? sharedSig = _e._schema.SignatureOf(v.Types[0]) is { } vs && _e._schema.TypesOf(vs).Count > 1 ? vs : null;
+            string? fallback = job.List != null && job.Columns.All(v.ByName.ContainsKey) ? ViewBuilder.ListProjectSql(v, job.Columns, _language) : null;
             var plan = new ReadPlan
             {
                 OnlyType = sharedSig != null ? v.Types[0] : null, ClassOf = sharedSig != null ? BethAgent.Records.RecordClasses.For(_e._schema, sharedSig) : null,
-                Full = false, List = job.List, RawList = rawList, ListSql = job.ListSql, ListValues = levels + job.Columns.Count, Winners = file.IsSet, TextLanguage = _language,
-                Unsplit = job.ListSql != null && !_e._schema.FieldHoldsRecords(v.Types[0], v.Lists[0].Path.Split('.')[0]),
+                Full = false, List = job.List, RawList = rawList, ListSql = job.ListSql, ListFallbackSql = fallback, ListValues = levels + job.Columns.Count, Winners = file.IsSet, TextLanguage = _language,
+                Unsplit = (job.ListSql ?? fallback) != null && !_e._schema.FieldHoldsRecords(v.Types[0], v.Lists[0].Path.Split('.')[0]),
             };
             string marks = string.Concat(Enumerable.Repeat(",?", levels + job.Columns.Count));
             using (var ins = new BulkInsert(w, $"INSERT INTO {SqlText.Name(table)} VALUES (NULL,?,?,?,?,?{marks})"))
+            using (var skip = new BulkInsert(w, "INSERT INTO Skipped(Sig, Plugin, FormKey, Reason, OfColumns) VALUES (?,?,?,?,?)"))
             {
                 foreach (var (plugin, entries) in job.Entries!)
                 {
                     var member = file.Members.First(m => m.Plugin.Equals(plugin.Name, StringComparison.OrdinalIgnoreCase));
                     foreach (var row in _e._reader.ReadEntries(plugin, entries, plan, _req.Cancel))
                     {
-                        if (row.Skip != null) { skipped++; firstSkip ??= $"{plugin.Name}: {row.EditorId ?? "(no EditorID)"} ({row.FormKey}): {row.Skip}"; continue; }
-                        records++;
+                        if (row.Skip != null)
+                        {
+                            skip.Text(1, _e._schema.SignatureOf(v.Types[0])); skip.Text(2, plugin.Name); skip.Text(3, row.FormKey); skip.Text(4, $"{row.EditorId ?? "(no EditorID)"} ({row.FormKey}): {row.Skip}"); skip.Text(5, "list:" + v.Name + "|" + string.Join(",", job.Columns)); skip.Step();
+                            continue;
+                        }
+                        if (row.Mark != 3) records++;
                         foreach (var lr in row.ListRows ?? new List<object?[]>())
                         {
                             ins.Text(1, row.FormKey); ins.Text(2, row.EditorId);
-                            if (file.IsSet) { ins.Text(3, plugin.Name); ins.Int(4, member.LoadOrder); ins.Int(5, row.IsWinner ? 1 : 0); }
+                            if (file.IsSet) { ins.Text(3, plugin.Name); ins.Int(4, member.LoadOrder); ins.Int(5, row.Wins); }
                             else { ins.Null(3); ins.Null(4); ins.Null(5); }
                             for (int i = 0; i < lr.Length; i++) ins.Value(6 + i, lr[i]);
                             ins.Step();
-                            rows++;
+                            if (row.Mark != 3) rows++;
                         }
                         row.ListRows = null;
+                        if (row.NoText && row.Mark != 3) none.Add(_e._schema.SignatureOf(v.Types[0])!, plugin.Name, row);
                     }
-                    ConfirmUnchanged(plugin);
+                    ConfirmUnchanged(plugin); NoteNotMerged(plan);
                 }
+                foreach (var (sig, name, reason) in none.Rows(this)) { skip.Text(1, $"text:{sig}:{_language}"); skip.Text(2, name); skip.Null(3); skip.Text(4, reason); skip.Text(5, "text:list:" + v.Name + "|" + string.Join(",", job.Columns)); skip.Step(); }
             }
             Register(w, v, table, job.Columns, rows);
             tx.Commit();
@@ -428,7 +457,6 @@ public sealed partial class QueryEngine
             var named = job.Columns.Select(c => c == ViewBuilder.EntryColumn ? "each entry" : c).ToList();
             _answer.Cost.Read.Add($"{v.Name} ({rows:N0} rows of {records:N0} records that hold its subrecords, {(named.Count == 0 ? "no column but the places" : (named.Count == 1 ? "" : "columns ") + string.Join(", ", named))}, "
                 + $"{(rawList != null ? "from the records' own bytes" + ViaMutagen(plan) : job.List != null ? "straight from the records" : "out of each record's JSON, one record at a time")}) from {Where(job)} in {Took(clock.Elapsed.TotalSeconds)}");
-            if (skipped > 0) Note($"{v.Name}: {skipped:N0} record(s) couldn't be read and aren't counted. The first: {firstSkip}");
         }
 
         /// <summary>Reads a typed view's named columns of the records a narrowed list's FormKeys have, or of every record
@@ -458,13 +486,14 @@ public sealed partial class QueryEngine
                             {
                                 if (row.Skip != null) { skipped++; firstSkip ??= $"{plugin.Name}: {row.EditorId ?? "(no EditorID)"} ({row.FormKey}): {row.Skip}"; continue; }
                                 ins.Text(1, row.FormKey); ins.Text(2, row.EditorId); ins.Int(3, row.IsOverride ? 1 : 0);
-                                if (file.IsSet) { ins.Text(4, plugin.Name); ins.Int(5, member.LoadOrder); ins.Int(6, row.IsWinner ? 1 : 0); }
+                                if (file.IsSet) { ins.Text(4, plugin.Name); ins.Int(5, member.LoadOrder); ins.Int(6, row.Wins); }
                                 else { ins.Null(4); ins.Null(5); ins.Null(6); }
                                 for (int i = 0; i < cols.Count; i++) ins.Value(7 + i, row.Values![i]);
                                 ins.Step();
-                                rows++;
+                                if (row.Mark != 3) rows++;
+                                if (row.NoText && row.Mark != 3) _noTexts.Add(sig, plugin.Name, row);
                             }
-                            ConfirmUnchanged(plugin);
+                            ConfirmUnchanged(plugin); NoteNotMerged(plan);
                         }
                     tx.Commit();
                 }
@@ -494,6 +523,7 @@ public sealed partial class QueryEngine
             _keyedProj.Clear();
             _keyedProjJobs.Clear();
             _joinedRoots = new(StringComparer.OrdinalIgnoreCase);
+            _listHolders.Clear();
         }
 
         /// <summary>The typed view as its named columns of a table that holds only those: the records read for this
@@ -502,12 +532,13 @@ public sealed partial class QueryEngine
         string ProjectionSelect(ScratchFile f, ViewSpec view, string table, HashSet<string> only)
         {
             string plugin = PluginExpr(f, "x");
-            string versions = !_versions ? "" : f.IsSet ? ", x.LoadOrder AS LoadOrder, x.IsWinner AS IsWinner"
+            string sig = _e._schema.SignatureOf(view.Types[0])!;
+            string versions = !_versions ? "" : f.IsSet ? $", x.LoadOrder AS LoadOrder, {WinsOf(f, "x", sig)} AS IsWinner"
                 : $", {(f.Members[0].LoadOrder is int lo ? lo.ToString(CultureInfo.InvariantCulture) : "NULL")} AS LoadOrder, beth_iswinner(x.FormKey, {plugin}) AS IsWinner";
             var json = new ViewBuilder.JsonJoins();
             var cols = view.Columns.Where(c => only.Contains(c.Name)).Select(c => ", " + (ViewBuilder.IsJson(c) ? json.Column($"json(x.{SqlText.Name(c.Name)})", c.Name) : $"x.{SqlText.Name(c.Name)} AS {SqlText.Name(c.Name)}")).ToList();
             return $"SELECT x.FormKey AS FormKey, x.EditorID AS EditorID, {plugin} AS Plugin, x.IsOverride AS IsOverride{versions}{string.Concat(cols)} FROM {table} x{json.From}"
-                + (f.IsSet && _winners ? " WHERE x.IsWinner = 1" : "");
+                + (RowsOfScope(f, "x", sig) is { } rows ? " WHERE " + rows : "");
         }
 
         // -------------------------------------------------------------- A typed view joined to a list by FormKey

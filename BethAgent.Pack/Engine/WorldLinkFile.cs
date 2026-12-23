@@ -156,7 +156,8 @@ namespace BethAgent.Engine
                 f.Dispose();
                 return null;
             }
-            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { return null; }
+            catch (Exception e) when (e is InvalidDataException or ArgumentException or IndexOutOfRangeException or OverflowException) { Segment.TakeAway(path); return null; } // damaged: made again (GAPS S278)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
         }
 
         public void Dispose()

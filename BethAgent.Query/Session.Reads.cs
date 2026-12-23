@@ -75,7 +75,9 @@ public sealed partial class QueryEngine
                         var full = loads.Aggregate(Estimate.None, (a, l) => a + CostModel.Full(l.Load));
                         // Narrowed by FormKey (Session.Keyed.cs): only those records, when the whole read would be slow
                         // and the named columns already read don't answer it
-                        if (_keyedRoots.TryGetValue(group.Key, out var keys) && (Heavy(full) || full.Seconds >= KeyedSeconds || loads.Sum(l => l.Load.Count) > _e._options.HeavyRecords)
+                        // (never one that Records, Links or Conditions of the statement need: they read whole types only, GAPS S282)
+                        bool byThree = _needWhole == null || _needWhole.Contains(sig);
+                        if (!byThree && _keyedRoots.TryGetValue(group.Key, out var keys) && (Heavy(full) || full.Seconds >= KeyedSeconds || loads.Sum(l => l.Load.Count) > _e._options.HeavyRecords)
                             && !(!listUsed && !typedCols.Contains("Json") && ProjectionTables(file, typed.Types[0], needed) != null))
                         {
                             _keyedJobs.Add((file, KeyedRefs(file, sig, keys), false, sig, ""));
@@ -89,7 +91,7 @@ public sealed partial class QueryEngine
                         // (a type that shares its signature with others, GMST's and OMOD's, too: the read takes only the
                         // records that are the type's, by their bytes or by Mutagen's read: ReadPlan.OnlyType)
                         bool projectable = !listUsed && typed.Types.Count == 1 && !typed.IsUnion && !typedCols.Contains("Json")
-                            && !probed.Special.Contains("Links") && !probed.Special.Contains("Records") && needed.All(typed.ByName.ContainsKey)
+                            && !byThree && needed.All(typed.ByName.ContainsKey)
                             && (Heavy(full) || FromBytes(typed, needed));
                         if (!projectable) { jobs.Add(new ReadJob { File = file, Route = Route.Full, Sig = sig, Loads = loads, Estimate = full }); continue; }
                         var columns = new HashSet<string>(needed, StringComparer.OrdinalIgnoreCase);
@@ -127,6 +129,15 @@ public sealed partial class QueryEngine
                         });
                     }
                 }
+            }
+            // A record that is read alone and with its type would have each of its links twice: its type is read, so not alone
+            for (int i = _keyedJobs.Count - 1; i >= 0; i--)
+            {
+                var job = _keyedJobs[i];
+                var whole = jobs.Where(j => j.File == job.File && j.Route == Route.Full).Select(j => j.Sig).ToHashSet(StringComparer.Ordinal);
+                var left = job.Refs.Where(r => !whole.Contains(Index.Describe(r).Signature)).ToList();
+                if (left.Count == job.Refs.Count) continue;
+                if (left.Count == 0) _keyedJobs.RemoveAt(i); else _keyedJobs[i] = (job.File, left, job.ForLinks, job.Sig, job.Why);
             }
             // Forms read only by FormKey, and not all of it in a table yet: the lines of those records alone (Session.Keyed.cs)
             if (probed.Special.Contains("Forms") && (_keyedForms != null || _keyedFormsEditorIds != null) && _files.Any(f => !_done[f].ContainsKey(FormsDone))) MakeKeyedForms();
@@ -334,6 +345,7 @@ public sealed partial class QueryEngine
             QuickStamp now;
             try { now = QuickStamp.Read(p.Path); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { now = default; }
             if (now != p.Stamp) throw new QueryException($"{p.Name} changed during the read", "run the query again");
+            if (_e._records.Sessions.Get(p.Name).StringsLookup is { Held: true }) _doubtful = true;
             if (p.Strings.Stamped && Index.StringsNow(new[] { p })[0] is var strings && !strings.SameAs(p.Strings))
                 throw new QueryException($"the string files of {p.Name} changed during the read ({StringsStamp.Changes(p.Strings, strings)})", "run the query again");
         }
@@ -341,7 +353,7 @@ public sealed partial class QueryEngine
         void FillFull(SqliteConnection w, ScratchFile file, ReadJob job)
         {
             var clock = Stopwatch.StartNew();
-            long rows = 0, jsonBytes = 0; int skipped = 0;
+            long rows = 0, jsonBytes = 0; int skipped = 0; var none = new NoTexts();
             var plan = new ReadPlan { Full = true, Winners = file.IsSet };
             using var tx = w.BeginTransaction();
             // Ord is the row's place in file order. It sits in the index beside the columns every view has, so a query
@@ -370,14 +382,17 @@ public sealed partial class QueryEngine
                             continue;
                         }
                         ins.Text(1, row.Type); ins.Text(2, job.Sig); ins.Text(3, row.FormKey); ins.Text(4, row.EditorId); ins.Int(5, row.IsOverride ? 1 : 0); ins.Int(6, row.Pos);
-                        if (file.IsSet) { ins.Text(7, plugin.Name); ins.Int(8, member.LoadOrder); ins.Int(9, row.IsWinner ? 1 : 0); }
+                        if (file.IsSet) { ins.Text(7, plugin.Name); ins.Int(8, member.LoadOrder); ins.Int(9, row.Wins); }
                         else { ins.Null(7); ins.Null(8); ins.Null(9); }
                         ins.Blob(10, row.Jsonb); ins.Blob(11, row.Links); ins.Int(12, ++ord);
                         ins.Step();
-                        rows++; jsonBytes += row.JsonBytes;
+                        if (row.Mark != 3) rows++;
+                        jsonBytes += row.JsonBytes;
+                        if (row.NoText && row.Mark != 3) none.Add(job.Sig, plugin.Name, row);
                     }
-                    ConfirmUnchanged(plugin);
+                    ConfirmUnchanged(plugin); NoteNotMerged(plan);
                 }
+                foreach (var (sig, name, reason) in none.Rows(this)) { skip.Text(1, $"text:{sig}:*"); skip.Text(2, name); skip.Null(3); skip.Text(4, reason); skip.Step(); }
             }
             using (var cmd = w.CreateCommand())
             {
@@ -398,7 +413,7 @@ public sealed partial class QueryEngine
             var view = job.View!;
             string type = view.Types[0];
             var plan = ProjectionPlan(view, job.Columns, file.IsSet, null);
-            long rows = 0; int skipped = 0;
+            long rows = 0; int skipped = 0; var none = new NoTexts();
             using var tx = w.BeginTransaction();
             long n;
             using (var count = w.CreateCommand()) { count.CommandText = "SELECT count(*) FROM Proj WHERE Type = $t"; count.Parameters.AddWithValue("$t", type); n = (long)count.ExecuteScalar()!; }
@@ -410,7 +425,7 @@ public sealed partial class QueryEngine
             int first = file.IsSet ? 8 : 5;
             string marks = string.Concat(Enumerable.Repeat(",?", job.Columns.Count + first - 5));
             using (var ins = new BulkInsert(w, $"INSERT INTO {SqlText.Name(table)} VALUES (NULL,?,?,?,?{marks})"))
-            using (var skip = new BulkInsert(w, "INSERT INTO Skipped(Sig, Plugin, FormKey, Reason) VALUES (?,?,?,?)"))
+            using (var skip = new BulkInsert(w, "INSERT INTO Skipped(Sig, Plugin, FormKey, Reason, OfColumns) VALUES (?,?,?,?,?)"))
             {
                 foreach (var (plugin, _) in job.Loads)
                 {
@@ -419,18 +434,20 @@ public sealed partial class QueryEngine
                     {
                         if (row.Skip != null)
                         {
-                            skip.Text(1, job.Sig); skip.Text(2, plugin.Name); skip.Text(3, row.FormKey); skip.Text(4, $"{row.EditorId ?? "(no EditorID)"} ({row.FormKey}): {row.Skip}"); skip.Step();
+                            skip.Text(1, job.Sig); skip.Text(2, plugin.Name); skip.Text(3, row.FormKey); skip.Text(4, $"{row.EditorId ?? "(no EditorID)"} ({row.FormKey}): {row.Skip}"); skip.Text(5, type + "|" + string.Join(",", job.Columns)); skip.Step();
                             skipped++;
                             continue;
                         }
                         ins.Text(1, row.FormKey); ins.Text(2, row.EditorId); ins.Int(3, row.IsOverride ? 1 : 0); ins.Int(4, row.Pos);
-                        if (file.IsSet) { ins.Text(5, plugin.Name); ins.Int(6, member.LoadOrder); ins.Int(7, row.IsWinner ? 1 : 0); }
+                        if (file.IsSet) { ins.Text(5, plugin.Name); ins.Int(6, member.LoadOrder); ins.Int(7, row.Wins); }
                         for (int i = 0; i < job.Columns.Count; i++) ins.Value(first + i, row.Values![i]);
                         ins.Step();
-                        rows++;
+                        if (row.Mark != 3) rows++;
+                        if (row.NoText && row.Mark != 3) none.Add(job.Sig, plugin.Name, row);
                     }
-                    ConfirmUnchanged(plugin);
+                    ConfirmUnchanged(plugin); NoteNotMerged(plan);
                 }
+                foreach (var (sig, name, reason) in none.Rows(this)) { skip.Text(1, $"text:{sig}:{_language}"); skip.Text(2, name); skip.Null(3); skip.Text(4, reason); skip.Text(5, "text:" + type + "|" + string.Join(",", job.Columns)); skip.Step(); }
             }
             // A type's second table of columns: the view joins its tables by FormKey (GAPS S146), so each gets that index
             if (n > 0)
@@ -458,7 +475,6 @@ public sealed partial class QueryEngine
             _readLabels.Add(label); _usedLabels.Add(label);
             string cols = job.Columns.Count == 0 ? "from the header index alone" : $"column{(job.Columns.Count == 1 ? "" : "s")} {string.Join(", ", job.Columns)}" + HowRead(plan, job.Columns.Count);
             _answer.Cost.Read.Add($"{_e.LabelOf(job.Sig)} ({rows:N0}, {cols}) from {Where(job)} in {Took(clock.Elapsed.TotalSeconds)}");
-            if (skipped > 0) Note($"{_e.LabelOf(job.Sig)}: {skipped:N0} record(s) couldn't be read and aren't counted.");
         }
 
         void FillForms(SqliteConnection w, ScratchFile file, ReadJob job)
@@ -476,10 +492,10 @@ public sealed partial class QueryEngine
                         ins.Text(1, row.FormKey); ins.Text(2, row.Sig); ins.Text(3, row.EditorId);
                         if (file.IsSet) ins.Text(4, plugin.Name); else ins.Null(4);
                         ins.Text(5, row.Parent); ins.Int(6, row.IsOverride ? 1 : 0); ins.Int(7, row.Pos);
-                        if (file.IsSet) { ins.Int(8, member.LoadOrder); ins.Int(9, row.IsWinner ? 1 : 0); } else { ins.Null(8); ins.Null(9); }
+                        if (file.IsSet) { ins.Int(8, member.LoadOrder); ins.Int(9, row.Wins); } else { ins.Null(8); ins.Null(9); }
                         ins.Int(10, row.Size); ins.Int(11, row.DataSize); ins.Int(12, row.Compressed ? 1 : 0); ins.Int(13, row.Flags);
                         ins.Step();
-                        rows++;
+                        if (row.Mark != 3) rows++;
                     }
                 }
             }
@@ -553,7 +569,8 @@ public sealed partial class QueryEngine
         string ProjectionSelect(ScratchFile f, ViewSpec view, List<(string Table, HashSet<string> Columns)> tables, HashSet<string> only)
         {
             string plugin = PluginExpr(f, "x");
-            string versions = !_versions ? "" : f.IsSet ? ", x.LoadOrder AS LoadOrder, x.IsWinner AS IsWinner"
+            string sig = _e._schema.SignatureOf(view.Types[0])!;
+            string versions = !_versions ? "" : f.IsSet ? $", x.LoadOrder AS LoadOrder, {WinsOf(f, "x", sig)} AS IsWinner"
                 : $", {(f.Members[0].LoadOrder is int lo ? lo.ToString(CultureInfo.InvariantCulture) : "NULL")} AS LoadOrder, beth_iswinner(x.FormKey, {plugin}) AS IsWinner";
             var json = new ViewBuilder.JsonJoins();
             var cols = new List<string>();
@@ -565,14 +582,38 @@ public sealed partial class QueryEngine
             }
             var from = new System.Text.StringBuilder($"{f.Alias}.{SqlText.Name(tables[0].Table)} x");
             for (int i = 1; i < tables.Count; i++)
-                from.Append($" LEFT JOIN {f.Alias}.{SqlText.Name(tables[i].Table)} x{i + 1} ON x{i + 1}.FormKey = x.FormKey" + (f.IsSet ? $" AND x{i + 1}.Plugin = x.Plugin" : ""));
+                from.Append($" LEFT JOIN {f.Alias}.{SqlText.Name(tables[i].Table)} x{i + 1} ON x{i + 1}.FormKey = x.FormKey" + (f.IsSet ? $" AND x{i + 1}.Plugin = x.Plugin" + (Overlaid(f, sig) ? $" AND x{i + 1}.IsWinner = x.IsWinner" : "") : ""));
             return $"SELECT x.FormKey AS FormKey, x.EditorID AS EditorID, {plugin} AS Plugin, x.IsOverride AS IsOverride{versions}{string.Concat(cols)} FROM {from}{json.From}"
-                + (f.IsSet && _winners ? " WHERE x.IsWinner = 1" : "");
+                + (RowsOfScope(f, "x", sig) is { } rows ? " WHERE " + rows : "");
         }
 
+        // -------------------------------------------------------------- Which rows of a set a scope shows
+        readonly Dictionary<(ScratchFile, string), bool> _overlaid = new();
+
+        /// <summary>The set holds winning partial forms of the signature (null: of any): each has two rows, as its plugin wrote it and as
+        /// the game has it (<see cref="ReadRow.Mark"/>, GAPS S286). Without one, every statement is as it was before there were such rows.</summary>
+        bool Overlaid(ScratchFile f, string? sig)
+        {
+            if (!f.IsSet) return false;
+            if (sig == null) return _e._schema.Signatures.Where(_e._records.CanBePartial).Any(s => Overlaid(f, s));
+            if (!_e._records.CanBePartial(sig)) return false;
+            if (_overlaid.TryGetValue((f, sig), out bool have)) return have;
+            return _overlaid[(f, sig)] = PartialForms.Winners(Index, _e._schema, sig, f.Members.Select(m => Index.Plugin(m.Plugin)).OfType<IndexedPlugin>()).Any();
+        }
+
+        /// <summary>The condition on a set's IsWinner that gives this scope its rows, or null for all of them: over the load order the
+        /// versions that win, a partial form as the game has it (3); else every version as its plugin wrote it.</summary>
+        string? RowsOfScope(ScratchFile f, string alias, string? sig) => !f.IsSet ? null
+            : _winners ? Overlaid(f, sig) ? $"{alias}.IsWinner IN (1, 3)" : $"{alias}.IsWinner = 1"
+            : Overlaid(f, sig) ? $"{alias}.IsWinner < 3" : null;
+
+        /// <summary>A set's IsWinner as the views show it: 1 for the version that wins.</summary>
+        string WinsOf(ScratchFile f, string alias, string? sig) => Overlaid(f, sig) ? $"min({alias}.IsWinner, 1)" : $"{alias}.IsWinner";
+
         // -------------------------------------------------------------- The views
-        ViewBuilder.Member MemberOf(ScratchFile f) => f.IsSet
-            ? new ViewBuilder.Member(f.Alias, null, _winners ? "r.IsWinner = 1" : null, true, null)
+        /// <param name="sig">The signature of the view's records.</param>
+        ViewBuilder.Member MemberOf(ScratchFile f, string sig) => f.IsSet
+            ? new ViewBuilder.Member(f.Alias, null, RowsOfScope(f, "r", sig), true, null, null, WinsOf(f, "r", sig) is { } wins && wins != "r.IsWinner" ? wins : null)
             : new ViewBuilder.Member(f.Alias, f.Members[0].Plugin, null, false, f.Members[0].LoadOrder);
 
         string PluginExpr(ScratchFile f, string alias) => f.IsSet ? $"{alias}.Plugin" : SqlText.Literal(f.Members[0].Plugin) + " COLLATE NOCASE";
@@ -670,7 +711,7 @@ public sealed partial class QueryEngine
                         var (cols, from) = ViewBuilder.ListEntrySql(view, wanted, TableColumns(f, lp.Table), _language);
                         var idx = Enumerable.Range(0, view.Lists.Count).Select(i => i == 0 ? ", x.Idx AS Idx" : $", x.Idx{i + 1} AS Idx{i + 1}");
                         selects.Add($"SELECT x.FormKey AS FormKey, x.EditorID AS EditorID, {PluginExpr(f, "x")} AS Plugin{string.Concat(idx)}{string.Concat(cols.Select(c => ", " + c))} FROM {f.Alias}.{SqlText.Name(lp.Table)} x{from}"
-                            + (f.IsSet && _winners ? " WHERE x.IsWinner = 1" : ""));
+                            + (RowsOfScope(f, "x", sig) is { } its ? " WHERE " + its : ""));
                         continue;
                     }
                     if (!view.IsList && _keyedProj.TryGetValue((f, view.Name), out var kp))
@@ -682,7 +723,7 @@ public sealed partial class QueryEngine
                     if (_keyed.TryGetValue(f, out var keyed) && keyed.ViewSigs.Contains(sig))
                     {
                         // Read by FormKey for this statement: the view reads those rows
-                        var member = MemberOf(f) with { Table = "temp." + SqlText.Name(keyed.Rec) };
+                        var member = MemberOf(f, sig) with { Table = "temp." + SqlText.Name(keyed.Rec) };
                         selects.Add(ViewBuilder.SelectSql(view, member, _language, _versions, only, withJson));
                         if (withJson) NoteJsonSource(view, member);
                         whole = true;
@@ -695,8 +736,8 @@ public sealed partial class QueryEngine
                         selects.Add(tables.Count == 1 ? ProjectionSelect(f, view, $"{f.Alias}.{SqlText.Name(tables[0].Table)}", only) : ProjectionSelect(f, view, tables, only));
                         continue;
                     }
-                    selects.Add(ViewBuilder.SelectSql(view, MemberOf(f), _language, _versions, only, withJson));
-                    if (withJson) NoteJsonSource(view, MemberOf(f));
+                    selects.Add(ViewBuilder.SelectSql(view, MemberOf(f, sig), _language, _versions, only, withJson));
+                    if (withJson) NoteJsonSource(view, MemberOf(f, sig));
                     whole = true;
                 }
                 string one = string.Join(" UNION ALL ", selects);
@@ -730,29 +771,30 @@ public sealed partial class QueryEngine
                 if (special == "Forms" && _keyedFormsMade)
                 {
                     ScratchFile.Exec(_con, "CREATE TEMP VIEW Forms AS SELECT r.FormKey AS FormKey, r.Sig AS Sig, (SELECT t.Type FROM temp.beth_sigtype t WHERE t.Sig = r.Sig) AS Type, r.EditorID AS EditorID, r.Plugin AS Plugin, r.Parent AS Parent, "
-                        + "CASE WHEN r.IsSet = 1 THEN r.IsWinner ELSE beth_iswinner(r.FormKey, r.Plugin) END AS IsWinner, r.IsOverride AS IsOverride, r.Pos AS Pos, r.LoadOrder AS LoadOrder, r.Size AS Size, r.DataSize AS DataSize, "
-                        + $"r.Compressed AS Compressed, r.Flags AS Flags, beth_flagnames(r.Sig, r.Flags) AS FlagNames FROM temp.{KeyedFormsTable} r{(_winners ? " WHERE r.IsSet = 0 OR r.IsWinner = 1" : "")}");
+                        + "CASE WHEN r.IsSet = 1 THEN min(r.IsWinner, 1) ELSE beth_iswinner(r.FormKey, r.Plugin) END AS IsWinner, r.IsOverride AS IsOverride, r.Pos AS Pos, r.LoadOrder AS LoadOrder, r.Size AS Size, r.DataSize AS DataSize, "
+                        + $"r.Compressed AS Compressed, r.Flags AS Flags, beth_flagnames(r.Sig, r.Flags) AS FlagNames FROM temp.{KeyedFormsTable} r{(_winners ? " WHERE r.IsSet = 0 OR r.IsWinner IN (1, 3)" : " WHERE r.IsWinner < 3")}");
                     _ownViews.Add(special);
                     continue;
                 }
                 foreach (var f in _files)
                 {
                     string plugin = PluginExpr(f, "r");
-                    string where = f.IsSet && _winners ? " WHERE r.IsWinner = 1" : "";
+                    string where = RowsOfScope(f, "r", null) is { } its ? " WHERE " + its : "";
+                    string wins = f.IsSet ? WinsOf(f, "r", null) : "r.IsWinner";
                     // The records a byte search found for Links WHERE ToKey, read alone (Session.Keyed.cs)
                     var byBytes = _keyed.TryGetValue(f, out var k) && k.ForLinks ? k : null;
                     switch (special)
                     {
                         case "Records":
                             selects.Add($"SELECT r.FormKey AS FormKey, r.Type AS Type, r.Sig AS Sig, r.EditorID AS EditorID, beth_text(r.Json -> '$.Name', {SqlText.Literal(_language)}) AS Name, {plugin} AS Plugin, r.IsOverride AS IsOverride"
-                                + (_versions ? ", r.LoadOrder AS LoadOrder, r.IsWinner AS IsWinner" : "") + $", beth_j1.value AS Json FROM {f.Alias}.Rec r, json_each(json_array(r.Json)) beth_j1{where}");
+                                + (_versions ? $", r.LoadOrder AS LoadOrder, {wins} AS IsWinner" : "") + $", beth_j1.value AS Json FROM {f.Alias}.Rec r, json_each(json_array(r.Json)) beth_j1{where}");
                             if (byBytes != null) selects[^1] += " UNION ALL " + selects[^1].Replace($" FROM {f.Alias}.Rec r", $" FROM temp.{SqlText.Name(byBytes.Rec)} r");
                             NoteJsonSource($"{f.Alias}.Rec", plugin, where);
                             if (byBytes != null) NoteJsonSource($"temp.{SqlText.Name(byBytes.Rec)}", plugin, where);
                             break;
                         case "Forms":
                             selects.Add($"SELECT r.FormKey AS FormKey, r.Sig AS Sig, (SELECT t.Type FROM temp.beth_sigtype t WHERE t.Sig = r.Sig) AS Type, r.EditorID AS EditorID, {plugin} AS Plugin, r.Parent AS Parent, "
-                                + (f.IsSet ? "r.IsWinner" : $"beth_iswinner(r.FormKey, {plugin})") + " AS IsWinner, r.IsOverride AS IsOverride, r.Pos AS Pos, "
+                                + (f.IsSet ? wins : $"beth_iswinner(r.FormKey, {plugin})") + " AS IsWinner, r.IsOverride AS IsOverride, r.Pos AS Pos, "
                                 + (f.IsSet ? "r.LoadOrder" : f.Members[0].LoadOrder is int lo ? lo.ToString(CultureInfo.InvariantCulture) : "NULL") + $" AS LoadOrder, r.Size AS Size, r.DataSize AS DataSize, r.Compressed AS Compressed, r.Flags AS Flags, beth_flagnames(r.Sig, r.Flags) AS FlagNames FROM {f.Alias}.FormRows r{where}");
                             break;
                         case "Links":
@@ -764,7 +806,7 @@ public sealed partial class QueryEngine
                             // The JSON columns (Flags, Json) stay JSON through the view (GAPS S80)
                             var json = new ViewBuilder.JsonJoins();
                             selects.Add("SELECT " + string.Join(", ", ConditionRows.Columns.Select(c => c == "Plugin" ? $"{plugin} AS Plugin" : ConditionRows.Computed.TryGetValue(c, out var made) ? $"{made} AS {c}" : ConditionRows.JsonColumns.Contains(c) ? json.Column($"json(r.{c})", c) : $"r.{c} AS {c}"))
-                                + (_versions ? ", r.LoadOrder AS LoadOrder, r.IsWinner AS IsWinner" : "") + $" FROM {f.Alias}.CondRows r{json.From}{where}");
+                                + (_versions ? $", r.LoadOrder AS LoadOrder, {wins} AS IsWinner" : "") + $" FROM {f.Alias}.CondRows r{json.From}{where}");
                         }
                             break;
                     }
@@ -792,7 +834,7 @@ public sealed partial class QueryEngine
                 var unread = inScope.Where(s => !_files.All(f => _done[f].ContainsKey(s))).Select(_e.LabelOf).OrderBy(t => t, StringComparer.Ordinal).ToList();
                 if (unread.Count > 0)
                     Note($"Conditions holds the conditions of the record types read so far in this scope: {read.Count:N0} of the {inScope.Count:N0} types here that can hold one ({(read.Count == 0 ? "none yet" : string.Join(", ", read.Take(12)) + (read.Count > 12 ? ", …" : ""))}). "
-                        + $"Not read: {string.Join(", ", unread.Take(12))}{(unread.Count > 12 ? ", …" : "")}. Narrow it (WHERE Type = '…', FormKey = '…', EditorID = '…') and that type is read first, or call again with allow_heavy=true to read every type that can hold a condition. No saved index would make that faster: conditions are read out of each record.");
+                        + $"Not read: {string.Join(", ", unread.Take(12))}{(unread.Count > 12 ? ", …" : "")}. Narrow it (WHERE Type = '…', FormKey = '…', EditorID = '…') and that type is read first, or call again with allow_heavy=true to read every type that can hold one. A type too big to be read among the others (Cell or NavigationMesh of a big plugin) is read only when the query names it: WHERE Type = 'Cell', with allow_heavy=true. No saved index would make that faster: conditions are read out of each record.");
             }
         }
     }

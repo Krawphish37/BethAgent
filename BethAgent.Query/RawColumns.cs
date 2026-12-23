@@ -226,8 +226,30 @@ sealed partial class RawColumn
     {
         var r = Numbered(MakeColumn(type, c, schema), c);
         if (r != null) r.OldBelow = c.Row is { } row ? OldFormsBelow(schema, row) : OldFormsBelow(schema, type, deep: true);
+        if (r != null && c.Row is { Parent: not null } nested) r.Object = RunOf(schema, type, nested);
         return r;
     }
+
+    /// <summary>The object a column's field sits in, where some of its subrecords don't start it (null: none, or all do).</summary>
+    internal ObjectRun? Object;
+
+    /// <summary>An object of the record's own that Mutagen begins at one of <see cref="Starts"/> only
+    /// (<see cref="ObjectStarts"/>), and reads on while the subrecords are its own. One of its others without that is a loose subrecord no
+    /// field holds: a Fallout 4 armor addon's model flags (MO2F) with no model before them (GAPS S277).</summary>
+    internal sealed record ObjectRun(uint[] Starts, uint[] Others);
+
+    static readonly ConcurrentDictionary<(RecordSchema, string, string), ObjectRun?> Runs = new();
+
+    static ObjectRun? RunOf(RecordSchema schema, string type, FieldRow row) => row.Parent!.Def.RefObject is not { } obj ? null : Runs.GetOrAdd((schema, type, row.Parent.PlainPath), k =>
+    {
+        if (ObjectStarts.Of(obj) is not { } triggers) return null;
+        var inside = Rows(schema, type).Where(r => r.Subrecord is { Length: 4 } && r.PlainPath.StartsWith(k.Item3 + ".", StringComparison.Ordinal)).ToList();
+        // (a row's Subrecord is the signature the object has in this place, MO2F; its field's own, MODF)
+        var starts = inside.Where(r => triggers.Contains(r.Def.Subrecord ?? "")).Select(r => Code(r.Subrecord!)).Distinct().ToArray();
+        var others = inside.Select(r => Code(r.Subrecord!)).Distinct().Except(starts).ToArray();
+        return starts.Length == 0 || others.Length == 0 ? null : new ObjectRun(starts, others);
+        static uint Code(string sig) => BinaryPrimitives.ReadUInt32LittleEndian(System.Text.Encoding.ASCII.GetBytes(sig));
+    });
 
     /// <summary>The form version below which a record read at the schema's places goes to Mutagen (0: none): the
     /// highest below which an object on the column's way has bytes only older forms have (FieldDef.OldBytes, or a
@@ -341,7 +363,7 @@ sealed partial class RawColumn
         // XML's layout attributes place it: a package's DataInputVersion, at 8 of its template's PKCU)
         if ((row.Subrecord is { Length: 4 } ? row.Subrecord : def.Custom && def.FilledBy != null && int.TryParse(def.LayoutOffset, out _) ? def.LayoutSubrecord : null) is not { Length: 4 } sub) return null;
         // A text that is its subrecord, whole: Mutagen reads it null-terminated in the game's encoding for texts that
-        // aren't translated (GameConstants.Get(GameInfo.Release).Encodings.NonTranslated)
+        // aren't translated (TextEncodings.NonTranslated)
         int? textSize = c.Kind == "String" && def.Subrecord == sub && (def.TextForm ?? "NullTerminate") == "NullTerminate" && !def.Translated ? -1 : null;
         // An asset's path that is its subrecord, whole (a model's File in MODL): Mutagen's AssetLink keeps the text as
         // read (GivenPath), which DirectColumn gives
@@ -755,7 +777,7 @@ sealed partial class RawColumn
         if (!present) return _absentIsNull ? Outcome.Value : Outcome.Mutagen;
         if (_form == Form.Text)
         {
-            value = BinaryStringUtility.ProcessWholeToZString(content[_offset..], Mutagen.Bethesda.Plugins.Meta.GameConstants.Get(GameInfo.Release).Encodings.NonTranslated);
+            value = BinaryStringUtility.ProcessWholeToZString(content[_offset..], TextEncodings.NonTranslated);
             return Outcome.Value;
         }
         if (_form == Form.Translated)
@@ -830,6 +852,9 @@ sealed partial class RawColumn
                 // The stored number as the enum's own type reads it: a uint-based enum's bit 31 is no negative number
                 bool unsigned = Type.GetTypeCode(Enum.GetUnderlyingType(_enum!)) is TypeCode.Byte or TypeCode.UInt16 or TypeCode.UInt32 or TypeCode.UInt64;
                 long n = size switch { 1 => b[0], 2 => BinaryPrimitives.ReadUInt16LittleEndian(b), 4 => unsigned ? BinaryPrimitives.ReadUInt32LittleEndian(b) : BinaryPrimitives.ReadInt32LittleEndian(b), _ => BinaryPrimitives.ReadInt64LittleEndian(b) };
+                // One or two bytes all ones are -1 where the enum names -1 (None) and not 255 or 65535: Mutagen reads such a
+                // field signed (from 0.55.0-rebuild.3: Fallout 3's and New Vegas's body part type and actor value, a book's skill)
+                if (n == (size == 1 ? 0xFF : 0xFFFF) && size <= 2 && !unsigned && Enum.IsDefined(_enum!, Enum.ToObject(_enum!, -1L)) && !Enum.IsDefined(_enum!, Enum.ToObject(_enum!, n))) n = -1;
                 if (_drop != 0)
                 {
                     n &= ~(long)_drop;
@@ -883,6 +908,14 @@ sealed class RawPlugin
     /// <summary>The plugin keeps its translated texts in strings files: such a text in a record is a 4-byte ID.</summary>
     public bool Localized { get; }
 
+    /// <summary>A text stored with its length (<paramref name="prefix"/> bytes of it first) whose last byte is a zero, inside
+    /// that length: a script name in some Fallout 4 mods. Mutagen's full reader keeps the zero in the text and its overlay
+    /// takes it off, each field by the reader it has, so the bytes don't say what Mutagen gives: read through it (GAPS S277).</summary>
+    internal static bool KeepsZero(ReadOnlySpan<byte> b, int prefix) => prefix > 0 && b.Length > prefix && b[^1] == 0;
+
+    /// <summary>The length in front of a text of this form (0: none, or one Mutagen always stores with a zero).</summary>
+    internal static int PrefixOf(string form) => form switch { "PrependLength" => 4, "PrependLengthUShort" => 2, "PrependLengthUInt8" => 1, _ => 0 };
+
     /// <summary>A text inside a subrecord as Mutagen's StringBinaryTranslation reads one of this form (the XML's binaryType)
     /// in an encoding: up to its first zero, or the length in front of it.</summary>
     internal static string Decode(ReadOnlySpan<byte> b, string form, Mutagen.Bethesda.Strings.IMutagenEncoding encoding) => form switch
@@ -903,7 +936,7 @@ sealed class RawPlugin
         text = null;
         if (_session == null) return false;
         if (_session.Localized) return TryText(b, table, out text);
-        text = FromTable(Decode(b, form, Mutagen.Bethesda.Plugins.Meta.GameConstants.Get(GameInfo.Release).Encodings.NonLocalized));
+        text = FromTable(Decode(b, form, TextEncodings.NonLocalized));
         return true;
     }
 
@@ -952,7 +985,7 @@ sealed class RawPlugin
     {
         Localized = plugin.Header is { Localized: true };
         _resolver = FormIdResolver.For(plugin);
-        _owners = (plugin.Header?.Masters ?? Array.Empty<string>()).Append(plugin.Name).ToArray();
+        _owners = (plugin.Header?.Masters ?? Array.Empty<string>()).Select(PluginSpelling.Name).Append(plugin.Name).ToArray();
         if (session != null && language != null)
         {
             _session = session; _language = language;
@@ -981,7 +1014,7 @@ sealed class RawPlugin
         if (_session == null) return false;
         if (!_session.Localized)
         {
-            text = FromTable(BinaryStringUtility.ProcessWholeToZString(content, Mutagen.Bethesda.Plugins.Meta.GameConstants.Get(GameInfo.Release).Encodings.NonLocalized));
+            text = FromTable(BinaryStringUtility.ProcessWholeToZString(content, TextEncodings.NonLocalized));
             return true;
         }
         if (content.Length != 4 || _session.StringsLookup is not { } lookup) return false;
@@ -999,18 +1032,20 @@ sealed class RawPlugin
     internal static string? LookupText(Mutagen.Bethesda.Strings.IStringsFolderLookup lookup, Mutagen.Bethesda.Strings.StringsSource table, Mutagen.Bethesda.Strings.Language target, Mutagen.Bethesda.Strings.Language? asked, uint id)
     {
         bool inTarget = lookup.TryLookup(table, target, id, out var targetText);
-        if (asked == target) return inTarget ? targetText : null;
-        string? askedText = null;
-        bool inAsked = asked is { } a && lookup.TryLookup(table, a, id, out askedText);
-        // How many languages hold the ID: only whether it is more than one matters
-        int count = (inTarget ? 1 : 0) + (inAsked ? 1 : 0);
-        if (count == 1)
-            foreach (var l in lookup.AvailableLanguages(table))
-            {
-                if (l == target || l == asked) continue;
-                if (lookup.TryLookup(table, l, id, out _)) { count = 2; break; }
-            }
-        return count <= 1 ? (inTarget ? targetText : null) : inAsked ? askedText : null;
+        if (asked == target && inTarget) return targetText;
+        if (asked is { } a && a != target && lookup.TryLookup(table, a, id, out var askedText)) return askedText;
+        // The asked language doesn't have it: a text held in one language alone is given whatever is asked (GAPS S282: also when
+        // that one isn't the language Mutagen reads in), and one held in several isn't
+        int count = inTarget ? 1 : 0;
+        string? only = targetText;
+        foreach (var l in lookup.AvailableLanguages(table))
+        {
+            if (l == target || l == asked || !lookup.TryLookup(table, l, id, out var other)) continue;
+            only ??= other;
+            if (++count == 2) break;
+        }
+        if (count != 1) BethAgent.Records.PluginStrings.Miss();
+        return count == 1 ? only : null;
     }
 
     /// <summary>The FormKey a FormID of this plugin stands for, as text; null when a missing master leaves it open.</summary>
@@ -1036,6 +1071,8 @@ sealed class RawRecordColumns
     readonly bool[] _runRepeat = Array.Empty<bool>();
     readonly uint _end;
     readonly bool _twoMarkers;
+    /// <summary>The objects of the columns that not every subrecord of theirs starts (RawColumn.Object).</summary>
+    readonly RawColumn.ObjectRun[] _objects;
 
     /// <summary>The columns the record's value walk places (RawColumn.Walked), their paths, and what the walk is asked for.</summary>
     readonly int[] _walked;
@@ -1072,6 +1109,7 @@ sealed class RawRecordColumns
         _subs = columns.Where(c => !c.InHeader && c.Marker == 0 && c.Walked == null && c.Typed == null).SelectMany(c => c.ObjectSubrecords.Prepend(c.Subrecord)).Distinct().ToArray();
         var read = columns.Where(c => !c.InHeader && c.Marker == 0 && c.Walked == null && c.Typed == null).SelectMany(c => c.ObjectThereToMutagen ? new[] { c.Subrecord } : c.ObjectSubrecords.Prepend(c.Subrecord)).ToHashSet();
         _seenOnly = _subs.Select(s => !read.Contains(s)).ToArray();
+        _objects = columns.Where(c => !c.InHeader && c.Marker == 0 && c.Walked == null && c.Typed == null && c.Object is { } o && o.Others.Any(_subs.Contains)).Select(c => c.Object!).Distinct().ToArray();
         // (not a column a layout's plan reads, which follows the record's form version itself)
         _oldBelow = columns.Where(c => !c.InHeader && c.Walked == null && c.Typed == null && !c.IsPlanned).Select(c => c.OldBelow).DefaultIfEmpty(0).Max();
         var markers = columns.Where(c => c.Marker != 0).Select(c => c.Marker).Distinct().ToList();
@@ -1105,6 +1143,8 @@ sealed class RawRecordColumns
         Span<int> runStart = stackalloc int[_run.Length], runLength = stackalloc int[_run.Length];
         runStart.Fill(-1);
         bool markerSeen = false, inRun = false; int runLast = -1;
+        Span<bool> open = stackalloc bool[_objects.Length];
+        open.Clear();
         int p = 0, depth = 0; uint big = 0; bool hasBig = false;
         while (p + 6 <= data.Length)
         {
@@ -1114,6 +1154,12 @@ sealed class RawRecordColumns
             if (sig == XXXX && n == 4 && p + 4 <= data.Length) { big = BinaryPrimitives.ReadUInt32LittleEndian(data[p..]); hasBig = true; p += 4; continue; }
             long len = hasBig ? big : n; hasBig = false;
             if (p + len > data.Length) return Left(out left, "a subrecord that runs past the record's end");
+            for (int o = 0; o < _objects.Length && depth == 0; o++)
+            {
+                if (Array.IndexOf(_objects[o].Starts, sig) >= 0) open[o] = true;
+                else if (Array.IndexOf(_objects[o].Others, sig) < 0) open[o] = false;
+                else if (!open[o] && Array.IndexOf(_subs, sig) >= 0) return Left(out left, "a subrecord of an object that nothing before it started");
+            }
             if (sig == BFCB) { depth++; inRun = false; }
             else if (sig == BFCE) { if (depth > 0) depth--; }
             else if (depth == 0 && inRun && _end != 0 && sig == _end) inRun = false;
@@ -1132,7 +1178,7 @@ sealed class RawRecordColumns
                 // An object whose first field is its start (a patrol's XPRD), not an empty marker
                 if (_run.Length > 0 && _run[0] == sig) { runStart[0] = p; runLength[0] = (int)len; runLast = 0; }
             }
-            else if (depth == 0 && inRun && Array.IndexOf(_run, sig) is int ri && (ri > runLast || ri == runLast && _runRepeat[ri]))
+            else if (depth == 0 && inRun && Array.IndexOf(_run, sig) is int ri and >= 0 && (ri > runLast || ri == runLast && _runRepeat[ri]))
             {
                 if (!_runRepeat[ri]) { runStart[ri] = p; runLength[ri] = (int)len; }
                 runLast = ri;

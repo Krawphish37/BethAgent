@@ -45,6 +45,11 @@ public static class RecordClasses
                 return null;
             };
         }
+        // Fallout 4's damage types: from form version 78 a list of actor values with their spells, before it a list of
+        // numbers (ADamageType's CreateFromBinary and its overlay, decompiled). As a DamageType an old one's numbers would
+        // read as links (Fallout4.esm's dtElectrical, form version 71: 42 is no actor value)
+        if (sig == "DMGT" && known.Contains("DamageType") && known.Contains("DamageTypeIndexed"))
+            return raw => raw.FormVersion >= 78 ? "DamageType" : "DamageTypeIndexed";
         var model = schema.Model;
         var layout = model.HandLayouts.FirstOrDefault(h => h.Kind == "Record" && h.Sig == sig);
         // A Switch whose cases name classes, not inside an object or a list of the record: it picks the record's own class

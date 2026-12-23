@@ -17,7 +17,7 @@
 -- param: type | text | optional | One record type (Keyword) or signature (KYWD): only it is listed. Every type is still searched for links.
 -- param: all | number | optional, default 0 | 1 lists the record types the game uses without a link too.
 -- scope: plugins
--- reads: every type
+-- reads: every type, always
 -- column: FormKey | The record nothing points at.
 -- column: Type | Its record type.
 -- column: Sig | Its 4-letter signature.

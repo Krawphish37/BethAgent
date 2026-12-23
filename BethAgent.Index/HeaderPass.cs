@@ -119,7 +119,7 @@ public sealed class FormIdResolver
         var masters = plugin.Header?.Masters ?? Array.Empty<string>();
         var styles = new MasterStyle[masters.Count];
         for (int i = 0; i < styles.Length; i++) styles[i] = i < plugin.MasterStyles.Count ? plugin.MasterStyles[i] : MasterStyle.Missing;
-        var names = new List<string>(masters) { plugin.Name };
+        var names = masters.Select(PluginSpelling.Name).Append(plugin.Name).ToList();
         return new FormIdResolver(styles, plugin.Header?.Style ?? MasterStyle.Full, names);
     }
 

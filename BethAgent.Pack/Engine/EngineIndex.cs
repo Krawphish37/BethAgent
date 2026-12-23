@@ -146,8 +146,12 @@ namespace BethAgent.Engine
                 foreach (var name in r.Removed) v.Notes.Add($"{name} is gone from Data.");
                 foreach (var name in r.Rekeyed) v.Notes.Add($"{name} reads differently now: one of its masters changed size, came or went. Its FormIDs were worked out again.");
                 foreach (var name in r.StringsChanged) v.Notes.Add($"{name}'s string files changed on disk ({r.StringsChanges.GetValueOrDefault(name, "")}): its texts are read from them as they are now.");
-                if (r.LoadOrderChanged) v.Notes.Add("The load order changed (plugins.txt): the winners were worked out again.");
+                if (r.LoadOrderChanged) v.Notes.Add($"The load order changed ({(r.LoadOrderFileChanged ? "plugins.txt" : "a plugin came, went, can't be read, or its date or size flag changed")}): the winners were worked out again.");
             }
+            // An enabled plugin that can't be read was left out of every answer without a word, and another plugin named the
+            // winner of its records (GAPS S279)
+            foreach (var p in Index.EnabledUnread.Take(4))
+                v.Notes.Add($"{p.Name} is enabled and can't be read: {(p.Problems.ReadError ?? "its records couldn't be read").TrimEnd('.')}. Its records aren't in any answer, so another plugin may be named as the winner of a record that it holds.");
             if (r.PassesRun.Count > 0)
             {
                 v.Reads.Add(r.PassesRun.Count <= 3 ? "record headers of " + string.Join(", ", r.PassesRun) : $"record headers of {r.PassesRun.Count} plugins");
@@ -313,7 +317,7 @@ namespace BethAgent.Engine
             if (!_side.TryGetValue(path, out var side) || side.Key != key)
             {
                 if (side.Ix != null) side.Ix.Dispose();
-                side = (key, new HeaderIndex(PluginSource.FromFiles(files), new IndexOptions { ScratchFolder = Folder, VersionText = VersionText, PluginsTxt = "", Ccc = "", StringFiles = new BethAgent.Records.StringFiles(DataFolder), Refusals = new BethAgent.Records.MutagenRefusals(), KeepUnusedSegments = KeepsRemovedParts }));
+                side = (key, new HeaderIndex(PluginSource.FromFiles(files), new IndexOptions { ScratchFolder = Folder, DataFolder = DataFolder, VersionText = VersionText, PluginsTxt = "", Ccc = "", StringFiles = new BethAgent.Records.StringFiles(DataFolder), Refusals = new BethAgent.Records.MutagenRefusals(), KeepUnusedSegments = KeepsRemovedParts }));
                 _side[path] = side;
             }
             side.Ix.Refresh();

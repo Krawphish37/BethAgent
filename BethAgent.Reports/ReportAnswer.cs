@@ -53,6 +53,11 @@ public abstract class ReportAnswer
     /// <summary>Why the answer has no rows, when it has none.</summary>
     public string? EmptyReason { get; set; }
 
+    /// <summary>The rows of the whole answer and what one is called, set by <see cref="ToText(ReportTextOptions?, out int)"/>:
+    /// the last page of a cut answer has no [more] line to count them from (GAPS S279).</summary>
+    public int RowCount { get; private set; }
+    public string RowNoun { get; private set; } = "rows";
+
     protected abstract void Render(ReportBody body, ReportTextOptions options);
     protected abstract void Fill(JsonObject json);
 
@@ -76,6 +81,7 @@ public abstract class ReportAnswer
         options ??= new ReportTextOptions();
         var body = new ReportBody();
         Render(body, options);
+        RowCount = body.Rows.Count; RowNoun = body.RowNoun;
         var sb = new StringBuilder();
         foreach (var h in body.Head) sb.Append(h).Append('\n');
         int start = Math.Clamp(options.Cursor, 0, body.Rows.Count), at = start, used = 0;

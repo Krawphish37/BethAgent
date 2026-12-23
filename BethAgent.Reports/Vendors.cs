@@ -1,6 +1,8 @@
 // Vendors the way the game finds them. A faction with vendor data names its merchant container
 // (Faction.MerchantContainer, VENC): a placed chest. What that chest's base container holds is the faction's stock,
-// and an NPC in the faction (Npc.Factions) sells it. sources reads this once per run, from the factions of the
+// and an NPC in the faction (Npc.Factions) sells it. In Oblivion, Fallout 3 and New Vegas factions have no such field: the
+// merchant's own placed actor names the chest (PlacedNpc.MerchantContainer, XMRC), so there the placed actors are read the
+// same way, and the seller is the actor's NPC (GAPS S279). sources reads this once per run, from the factions of the
 // searched plugins and their masters, and only when it first meets a container, or a master's list that nothing
 // searched holds, or a list a script adds to.
 // The factions' merchant containers and the chests' bases are first read from the files' bytes (the VENC and NAME
@@ -13,29 +15,37 @@ using BethAgent.Records;
 
 namespace BethAgent.Reports;
 
-/// <summary>One vendor: a faction with vendor data and the chest it sells from.</summary>
+/// <summary>One vendor: a faction with vendor data, or a placed merchant, and the chest it sells from.</summary>
 public sealed class VendorChest
 {
-    /// <summary>The faction (FormKey).</summary>
+    /// <summary>The faction (FormKey); empty where a placed merchant names the chest itself (<see cref="Merchant"/>).</summary>
     public required string Faction { get; init; }
-    /// <summary>The faction's merchant container: a placed chest (FormKey).</summary>
+    /// <summary>The placed actor that names the chest as its own (FormKey), in the games whose factions name none.</summary>
+    public string? Merchant { get; init; }
+    /// <summary>What names the chest: the faction, or the placed merchant.</summary>
+    public string Seller => Merchant ?? Faction;
+    /// <summary>The faction's or the merchant's merchant container: a placed chest (FormKey).</summary>
     public required string Chest { get; init; }
     /// <summary>The chest's base container (FormKey).</summary>
     public required string Container { get; init; }
     /// <summary>The cell the chest is placed in (FormKey), when the header index knows it.</summary>
     public string? Cell { get; init; }
-    /// <summary>The faction's Vendor flag (DATA 0x4000).</summary>
+    /// <summary>The cell the placed merchant stands in (FormKey): it can be far from its chest (GAPS S282). Null for a faction.</summary>
+    public string? MerchantCell { get; init; }
+    /// <summary>The faction's Vendor flag (DATA 0x4000); true for a placed merchant, which has no such flag.</summary>
     public bool VendorFlag { get; init; }
-    /// <summary>The NPCs in the faction (FormKeys), filled when first asked for.</summary>
+    /// <summary>The NPCs in the faction (FormKeys), filled when first asked for; the placed merchant's NPC.</summary>
     public List<string> Npcs { get; } = new();
     /// <summary>Its place among the factions, by their FormKeys.</summary>
     internal int Order { get; init; }
 
-    public JsonObject ToJson() => new()
+    public JsonObject ToJson()
     {
-        ["faction"] = Faction, ["chest"] = Chest, ["container"] = Container, ["cell"] = Cell, ["vendorFlag"] = VendorFlag,
-        ["npcs"] = new JsonArray(Npcs.Select(n => (JsonNode)n).ToArray()),
-    };
+        var o = new JsonObject { [Merchant == null ? "faction" : "merchant"] = Seller, ["chest"] = Chest, ["container"] = Container, ["cell"] = Cell };
+        if (Merchant == null) o["vendorFlag"] = VendorFlag; else o["merchantCell"] = MerchantCell;
+        o["npcs"] = new JsonArray(Npcs.Select(n => (JsonNode)n).ToArray());
+        return o;
+    }
 }
 
 /// <summary>The vendors of a set of plugins: which container each faction's chest is, and which lists those containers hold.</summary>
@@ -62,10 +72,21 @@ public sealed class VendorIndex
     /// <summary>How many lists deep a container's stock is followed.</summary>
     public int Depth { get; init; } = 6;
 
+    /// <summary>The plugins read, and what each of them is checked with: ActorPlaces looks through the same ones.</summary>
+    internal IReadOnlyList<(RecordEngine Engine, IndexedPlugin Plugin)> Plugins => _plugins;
+    internal ReadScope Scope => _scope;
+
+    /// <summary>True where the game's factions name a merchant container (Skyrim, Fallout 4, Starfield); in the older games the
+    /// placed merchant does (GAPS S279).</summary>
+    public bool ByFaction { get; }
+    /// <summary>What was looked through for merchant containers: "factions" or "placed actors".</summary>
+    string Holders => ByFaction ? "factions" : "placed actors";
+
     public VendorIndex(ReportSession session, ReadScope scope, IEnumerable<(RecordEngine Engine, IndexedPlugin Plugin)> plugins)
     {
         _s = session; _scope = scope; _walker = new LinkWalker(session.Schema);
         _plugins = plugins.ToList();
+        ByFaction = session.Schema.Prop("Faction", "MerchantContainer") != null;
     }
 
     /// <summary>
@@ -95,7 +116,7 @@ public sealed class VendorIndex
 
     /// <summary>What reading the vendors cost, for the answer's notes. Null while nothing was read.</summary>
     public string? Cost => _candidates == null ? null :
-        $"{_withVenc:N0} of {_factions:N0} factions of {_plugins.Count:N0} plugins had a merchant container: {_chests:N0} vendor chests on {_bases:N0} containers (from the files' bytes; {_factionsRead:N0} factions and {_chestsRead:N0} chests read through Mutagen)" +
+        $"{_withVenc:N0} of {_factions:N0} {Holders} of {_plugins.Count:N0} plugins had a merchant container: {_chests:N0} vendor chests on {_bases:N0} containers (from the files' bytes; {_factionsRead:N0} {Holders} and {_chestsRead:N0} chests read through Mutagen)" +
         (_byList != null ? $", {_listsRead:N0} containers and lists read for their stock" : "") +
         (_npcsRead ? $", {_npcsSieved:N0} NPCs looked through for a vendor faction's FormID and {_npcsRead2:N0} of them read" : "") +
         (_unread > 0 ? $", {_unread:N0} records couldn't be read" : "") + $" ({_seconds:F1} s)";
@@ -120,16 +141,17 @@ public sealed class VendorIndex
     /// <summary>Every vendor found, in the order of the factions' FormKeys.</summary>
     public IReadOnlyList<VendorChest> All { get { Build(); return _all!; } }
 
-    /// <summary>The NPCs in a vendor's faction (FormKeys). The NPCs of the plugins are read once, the first time.</summary>
+    /// <summary>The NPCs in a vendor's faction (FormKeys). The NPCs of the plugins are read once, the first time. A placed
+    /// merchant's NPC is known with the merchant.</summary>
     public IReadOnlyList<string> Npcs(VendorChest v)
     {
-        BuildNpcs();
+        if (v.Merchant == null) BuildNpcs();
         return v.Npcs;
     }
 
     // ------------------------------------------------------------------ Reading
     /// <summary>The version of a record the plugins see: the last of them that holds it, else the one the game uses.</summary>
-    Hit? Find(string formKey)
+    internal Hit? Find(string formKey)
     {
         if (!HeaderIndex.TryParseFormKey(formKey, out var owner, out var id)) return null;
         for (int i = _plugins.Count - 1; i >= 0; i--)
@@ -137,15 +159,15 @@ public sealed class VendorIndex
         return _s.Winner(owner, id);
     }
 
-    RecordView? Read(Hit hit)
+    internal RecordView? Read(Hit hit)
     {
         _scope.Touch(hit.Engine, hit.Plugin.Name);
-        try { return _s.Compare.View(hit.Engine, hit.Ref); }
+        try { return hit.Won ? _s.Compare.AsGame(hit.Engine, hit.Ref) : _s.Compare.View(hit.Engine, hit.Ref); }
         catch (CompareException) { _unread++; return null; }
     }
 
     /// <summary>Each FormKey of a signature in the plugins, with the version the last of them holds.</summary>
-    Dictionary<string, Hit> Winners(string signature)
+    internal Dictionary<string, Hit> Winners(string signature)
     {
         var winners = new Dictionary<string, Hit>(StringComparer.OrdinalIgnoreCase);
         foreach (var (engine, p) in _plugins)
@@ -180,9 +202,11 @@ public sealed class VendorIndex
     {
         if (_candidates != null) return;
         var clock = Stopwatch.StartNew();
-        var factions = Winners("FACT").OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        // (a placed actor that is deleted sells nothing: it names no chest)
+        var factions = (ByFaction ? Winners("FACT") : Winners("ACHR").Concat(Winners("ACRE")).Where(a => (a.Value.Entry.Flags & 0x20) == 0))
+            .OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase).ToList();
         _factions = factions.Count;
-        var venc = Subrecord(factions.Select(f => f.Value).ToList(), "VENC");
+        var venc = Subrecord(factions.Select(f => f.Value).ToList(), ByFaction ? "VENC" : "XMRC");
         var candidates = new List<Candidate>();
         var chests = new List<(Candidate Candidate, Hit Chest)>();
         for (int i = 0; i < factions.Count; i++)
@@ -220,9 +244,20 @@ public sealed class VendorIndex
     /// FormID, two of them, another length); Mutagen then decides. (The shared record pipeline of J29/J35 can take this
     /// loop over when it lands.)
     /// </summary>
-    List<(bool Told, string? Link)> Subrecord(List<Hit> hits, string sub)
+    List<(bool Told, string? Link)> Subrecord(List<Hit> hits, string sub) => FromBytes<(bool Told, string? Link)>(hits, (raw, ids) =>
     {
-        var result = new (bool, string?)[hits.Count];
+        var found = raw.Subrecords.Where(x => x.Signature == sub).ToList();
+        if (found.Count == 0) return (true, null);
+        if (found.Count > 1 || found[0].Length != 4) return (false, null);
+        uint id = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(raw.Content(found[0]));
+        return id != 0 && ids.TryResolve(id, out string owner, out uint local) ? (true, $"{local:X6}:{owner}") : (false, null);
+    }, (false, null));
+
+    /// <summary>What <paramref name="take"/> gets from each record's own bytes, read on all cores (one thread a plugin):
+    /// <paramref name="unread"/> for a record that couldn't be read.</summary>
+    internal List<T> FromBytes<T>(List<Hit> hits, Func<RawRecord, FormIdResolver, T> take, T unread)
+    {
+        var result = new T[hits.Count];
         foreach (var p in hits.Select(h => h.Plugin).Distinct()) _scope.TouchBytes(p);
         var byPlugin = Enumerable.Range(0, hits.Count).GroupBy(i => hits[i].Plugin.Path, StringComparer.OrdinalIgnoreCase).ToList();
         Parallel.ForEach(byPlugin, group =>
@@ -234,13 +269,8 @@ public sealed class VendorIndex
                 var e = hits[i].Entry;
                 RawRecord raw;
                 try { raw = RawRecord.Read(file, e.Offset); }
-                catch (Exception ex) when (ex is RecordException or IOException or InvalidDataException or ArgumentException) { result[i] = (false, null); continue; }
-                if (raw.StoredSize != e.Size || raw.Signature != hits[i].Signature) { result[i] = (false, null); continue; }
-                var found = raw.Subrecords.Where(x => x.Signature == sub).ToList();
-                if (found.Count == 0) { result[i] = (true, null); continue; }
-                if (found.Count > 1 || found[0].Length != 4) { result[i] = (false, null); continue; }
-                uint id = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(raw.Content(found[0]));
-                result[i] = id != 0 && p.FormIds.TryResolve(id, out string owner, out uint local) ? (true, $"{local:X6}:{owner}") : (false, null);
+                catch (Exception ex) when (ex is RecordException or IOException or InvalidDataException or ArgumentException) { result[i] = unread; continue; }
+                result[i] = raw.StoredSize != e.Size || raw.Signature != hits[i].Signature ? unread : take(raw, p.FormIds);
             }
         });
         return result.ToList();
@@ -267,10 +297,12 @@ public sealed class VendorIndex
             var flags = view.Json["Flags"] is JsonArray fa ? fa.Select(ReportSession.Str).ToList() : new List<string?> { ReportSession.Str(view.Json["Flags"]) };
             var v = new VendorChest
             {
-                Faction = c.Faction, Chest = chestKey, Container = ReportSession.Canon(baseLink), Order = c.Order,
+                Faction = ByFaction ? c.Faction : "", Merchant = ByFaction ? null : c.Faction, Chest = chestKey, Container = ReportSession.Canon(baseLink), Order = c.Order,
                 Cell = chest.Info.Parent == null ? null : ReportSession.Canon(chest.Info.Parent),
-                VendorFlag = flags.Any(f => f != null && f.Split(new[] { ',', ' ', '|' }, StringSplitOptions.RemoveEmptyEntries).Contains("Vendor", StringComparer.Ordinal)),
+                MerchantCell = ByFaction || view.Info.Parent == null ? null : ReportSession.Canon(view.Info.Parent),
+                VendorFlag = !ByFaction || flags.Any(f => f != null && f.Split(new[] { ',', ' ', '|' }, StringSplitOptions.RemoveEmptyEntries).Contains("Vendor", StringComparer.Ordinal)),
             };
+            if (!ByFaction && ReportSession.IsLink(view.Json["Base"], out var actor)) v.Npcs.Add(ReportSession.Canon(actor));
             if (!_byContainer.TryGetValue(v.Container, out var list)) _byContainer[v.Container] = list = new List<VendorChest>();
             list.Add(v);
             // In the order of the factions' FormKeys, as when every faction was read in turn
@@ -372,7 +404,7 @@ public sealed class VendorIndex
     /// <summary>The NPCs of the plugins that are in a vendor faction (Npc.Factions).</summary>
     void BuildNpcs()
     {
-        if (_npcsRead) return;
+        if (_npcsRead || !ByFaction) return;
         Build();
         _npcsRead = true;
         if (_all!.Count == 0) return;

@@ -47,7 +47,7 @@ ACRE		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0
 ACTI	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
 ACTI		\Record Header\FormID	FormKey	record header	0	0	0	
 ACTI		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-ACTI	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+ACTI	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 ACTI	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 ACTI	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 ACTI	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
@@ -59,7 +59,7 @@ ALCH	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0
 ALCH		\Record Header\FormID	FormKey	record header	0	0	0	
 ALCH	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
 ALCH		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-ALCH	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+ALCH	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 ALCH	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 ALCH	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 ALCH	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
@@ -74,7 +74,7 @@ AMMO	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0
 AMMO		\Record Header\FormID	FormKey	record header	0	0	0	
 AMMO	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
 AMMO		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-AMMO	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+AMMO	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 AMMO	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 AMMO	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 AMMO		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
@@ -82,7 +82,7 @@ ANIO	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0
 ANIO		\Record Header\FormID	FormKey	record header	0	0	0	
 ANIO	DATA	\DATA - Idle Animation	IdleAnimation	same subrecord	0	0	0	
 ANIO		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-ANIO	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+ANIO	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 ANIO	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 ANIO		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
 APPA	DATA	\DATA - Data	Data	same subrecord	0	0	0	
@@ -94,7 +94,7 @@ APPA	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0
 APPA		\Record Header\FormID	FormKey	record header	0	0	0	
 APPA	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
 APPA		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-APPA	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+APPA	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 APPA	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 APPA	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 APPA	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
@@ -123,17 +123,17 @@ ARMO	DATA	\DATA - Data\Health	Data.Health	same place	0	0	0
 ARMO	DATA	\DATA - Data\Value	Data.Value	same place	0	0	0	
 ARMO	DATA	\DATA - Data\Weight	Data.Weight	same place	0	0	0	
 ARMO	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
-ARMO	MO3B	\Female\Biped Model\MO3B - Model Information	FemaleBipedModel.BoundRadius	same subrecord	0	0	0	
+ARMO	MO3B	\Female\Biped Model\MO3B - Bound Radius	FemaleBipedModel.BoundRadius	same subrecord	0	0	0	
 ARMO	MOD3	\Female\Biped Model\MOD3 - Model Filename	FemaleBipedModel.File	same subrecord	0	0	0	
 ARMO	ICO2	\Female\ICO2 - Icon Image	FemaleIcon	same subrecord	0	0	0	
-ARMO	MO4B	\Female\World Model\MO4B - Model Information	FemaleWorldModel.BoundRadius	same subrecord	0	0	0	
+ARMO	MO4B	\Female\World Model\MO4B - Bound Radius	FemaleWorldModel.BoundRadius	same subrecord	0	0	0	
 ARMO	MOD4	\Female\World Model\MOD4 - Model Filename	FemaleWorldModel.File	same subrecord	0	0	0	
 ARMO		\Record Header\FormID	FormKey	record header	0	0	0	
 ARMO		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-ARMO	MODB	\Male\Biped Model\MODB - Model Information	MaleBipedModel.BoundRadius	same subrecord	0	0	0	
+ARMO	MODB	\Male\Biped Model\MODB - Bound Radius	MaleBipedModel.BoundRadius	same subrecord	0	0	0	
 ARMO	MODL	\Male\Biped Model\MODL - Model Filename	MaleBipedModel.File	same subrecord	0	0	0	
 ARMO	ICON	\Male\ICON - Icon Image	MaleIcon	same subrecord	0	0	0	
-ARMO	MO2B	\Male\World Model\MO2B - Model Information	MaleWorldModel.BoundRadius	same subrecord	0	0	0	
+ARMO	MO2B	\Male\World Model\MO2B - Bound Radius	MaleWorldModel.BoundRadius	same subrecord	0	0	0	
 ARMO	MOD2	\Male\World Model\MOD2 - Model Filename	MaleWorldModel.File	same subrecord	0	0	0	
 ARMO	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 ARMO	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
@@ -150,7 +150,7 @@ BOOK	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0
 BOOK		\Record Header\FormID	FormKey	record header	0	0	0	
 BOOK	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
 BOOK		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-BOOK	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+BOOK	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 BOOK	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 BOOK	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 BOOK	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
@@ -217,7 +217,7 @@ CLMT	TNAM	\TNAM - Timing\Sunset\End	Data.SunsetEnd	same place	0	0	0
 CLMT	TNAM	\TNAM - Timing\Volatility	Data.Volatility	same place	0	0	0	
 CLMT		\Record Header\FormID	FormKey	record header	0	0	0	
 CLMT		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-CLMT	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+CLMT	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 CLMT	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 CLMT	GNAM	\GNAM - Sun Glare Texture	SunGlareTexture	same subrecord	0	0	0	
 CLMT	FNAM	\FNAM - Sun Texture	SunTexture	same subrecord	0	0	0	
@@ -248,17 +248,17 @@ CLOT	DATA	\DATA - Data	Data	same subrecord	0	0	0
 CLOT	DATA	\DATA - Data\Value	Data.Value	same place	0	0	0	
 CLOT	DATA	\DATA - Data\Weight	Data.Weight	same place	0	0	0	
 CLOT	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
-CLOT	MO3B	\Female\Biped Model\MO3B - Model Information	FemaleBipedModel.BoundRadius	same subrecord	0	0	0	
+CLOT	MO3B	\Female\Biped Model\MO3B - Bound Radius	FemaleBipedModel.BoundRadius	same subrecord	0	0	0	
 CLOT	MOD3	\Female\Biped Model\MOD3 - Model Filename	FemaleBipedModel.File	same subrecord	0	0	0	
 CLOT	ICO2	\Female\ICO2 - Icon Image	FemaleIcon	same subrecord	0	0	0	
-CLOT	MO4B	\Female\World Model\MO4B - Model Information	FemaleWorldModel.BoundRadius	same subrecord	0	0	0	
+CLOT	MO4B	\Female\World Model\MO4B - Bound Radius	FemaleWorldModel.BoundRadius	same subrecord	0	0	0	
 CLOT	MOD4	\Female\World Model\MOD4 - Model Filename	FemaleWorldModel.File	same subrecord	0	0	0	
 CLOT		\Record Header\FormID	FormKey	record header	0	0	0	
 CLOT		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-CLOT	MODB	\Male\Biped Model\MODB - Model Information	MaleBipedModel.BoundRadius	same subrecord	0	0	0	
+CLOT	MODB	\Male\Biped Model\MODB - Bound Radius	MaleBipedModel.BoundRadius	same subrecord	0	0	0	
 CLOT	MODL	\Male\Biped Model\MODL - Model Filename	MaleBipedModel.File	same subrecord	0	0	0	
 CLOT	ICON	\Male\ICON - Icon Image	MaleIcon	same subrecord	0	0	0	
-CLOT	MO2B	\Male\World Model\MO2B - Model Information	MaleWorldModel.BoundRadius	same subrecord	0	0	0	
+CLOT	MO2B	\Male\World Model\MO2B - Bound Radius	MaleWorldModel.BoundRadius	same subrecord	0	0	0	
 CLOT	MOD2	\Male\World Model\MOD2 - Model Filename	MaleWorldModel.File	same subrecord	0	0	0	
 CLOT	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 CLOT	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
@@ -274,7 +274,7 @@ CONT	CNTO	\Items\CNTO - Item	Items[*]	same subrecord	0	0	0
 CONT	CNTO	\Items\CNTO - Item\Count	Items[*].Count	same place	0	0	0	
 CONT	CNTO	\Items\CNTO - Item\Item	Items[*].Item	same place	0	0	0	
 CONT		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-CONT	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+CONT	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 CONT	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 CONT	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 CONT	SNAM	\SNAM - Open Sound	OpenSound	same subrecord	0	0	0	
@@ -347,7 +347,7 @@ CREA	CNTO	\Items\CNTO - Item	Items[*]	same subrecord	0	0	0
 CREA	CNTO	\Items\CNTO - Item\Count	Items[*].Count	same place	0	0	0	
 CREA	CNTO	\Items\CNTO - Item\Item	Items[*].Item	same place	0	0	0	
 CREA		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-CREA	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+CREA	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 CREA	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 CREA	NIFZ	\NIFZ - Model List	Models[*]	same subrecord	0	0	0	
 CREA	NIFT	\NIFT - Model List Textures	NIFT	same subrecord	0	0	0	
@@ -446,7 +446,7 @@ DOOR	FNAM	\FNAM - Flags\Oblivion Gate	Flags.OblivionGate	same bit	0	0	0
 DOOR		\Record Header\FormID	FormKey	record header	0	0	0	
 DOOR	BNAM	\BNAM - Loop Sound	LoopSound	same subrecord	0	0	0	
 DOOR		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-DOOR	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+DOOR	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 DOOR	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 DOOR	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 DOOR	SNAM	\SNAM - Open Sound	OpenSound	same subrecord	0	0	0	
@@ -561,7 +561,7 @@ FLOR	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0
 FLOR		\Record Header\FormID	FormKey	record header	0	0	0	
 FLOR	PFIG	\PFIG - Ingredient	Ingredient	same subrecord	0	0	0	
 FLOR		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-FLOR	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+FLOR	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 FLOR	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 FLOR	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 FLOR	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
@@ -575,7 +575,7 @@ FURN	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0
 FURN		\Record Header\FormID	FormKey	record header	0	0	0	
 FURN		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
 FURN	MNAM	\MNAM - Marker Flags	MarkerFlags	same subrecord	0	0	0	
-FURN	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+FURN	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 FURN	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 FURN	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 FURN	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
@@ -604,7 +604,7 @@ GRAS	DATA	\DATA - Data\Wave Period	Data.WavePeriod	same place	0	0	0
 GRAS	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
 GRAS		\Record Header\FormID	FormKey	record header	0	0	0	
 GRAS		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-GRAS	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+GRAS	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 GRAS	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 GRAS		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
 HAIR	DATA	\DATA - Flags	Flags	same subrecord	0	0	0	
@@ -615,7 +615,7 @@ HAIR	DATA	\DATA - Flags\Playable	Flags.Playable	same bit	0	0	0
 HAIR		\Record Header\FormID	FormKey	record header	0	0	0	
 HAIR	ICON	\ICON - Texture	Icon	same subrecord	0	0	0	
 HAIR		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-HAIR	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+HAIR	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 HAIR	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 HAIR	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 HAIR		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
@@ -623,7 +623,7 @@ IDLE	ANAM	\ANAM - Animation Group Section	AnimationGroupSection	same subrecord	0
 IDLE	CTDA	\Conditions\CTDA - Condition	Conditions[*]	same subrecord	0	0	0	
 IDLE		\Record Header\FormID	FormKey	record header	0	0	0	
 IDLE		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-IDLE	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+IDLE	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 IDLE	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 IDLE		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
 INFO	TCLT	\Choices\TCLT - Choice	Choices[*]	same subrecord	0	0	0	
@@ -681,7 +681,7 @@ INGR	FULL	\Effects\Effect\Script Effect\FULL - Name	Effects[*].ScriptEffect.Name
 INGR		\Record Header\FormID	FormKey	record header	0	0	0	
 INGR	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
 INGR		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-INGR	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+INGR	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 INGR	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 INGR	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 INGR	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
@@ -694,7 +694,7 @@ KEYM	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0
 KEYM		\Record Header\FormID	FormKey	record header	0	0	0	
 KEYM	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
 KEYM		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-KEYM	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+KEYM	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 KEYM	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 KEYM	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 KEYM	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
@@ -734,7 +734,7 @@ LIGH	FNAM	\FNAM - Fade value	Fade	same subrecord	0	0	0
 LIGH		\Record Header\FormID	FormKey	record header	0	0	0	
 LIGH	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
 LIGH		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-LIGH	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+LIGH	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 LIGH	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 LIGH	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 LIGH	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
@@ -831,12 +831,12 @@ MGEF	DATA	\DATA - Data\Constant Effect barter factor	Data.SubData.ConstantEffect
 MGEF	DATA	\DATA - Data\Constant Effect enchantment factor	Data.SubData.ConstantEffectEnchantmentFactor	same place	0	0	0	
 MGEF	DATA	\DATA - Data\Enchant effect	Data.SubData.EnchantEffect	same place	0	0	0	
 MGEF	DATA	\DATA - Data\Hit sound	Data.SubData.HitSound	same place	0	0	0	
-MGEF	DATA	\DATA - Data\Assoc. Item	Data.Unused	same place	0	0	0	
+MGEF	DATA	\DATA - Data\Assoc. Item	Data.UnknownLink	same place	0	0	0	
 MGEF	EDID	\EDID - Magic Effect Code	EditorID	same subrecord	0	0	0	
 MGEF		\Record Header\FormID	FormKey	record header	0	0	0	
 MGEF	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
 MGEF		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-MGEF	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+MGEF	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 MGEF	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 MGEF		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
 MISC	DATA	\DATA	Data	same subrecord	0	0	0	
@@ -846,7 +846,7 @@ MISC	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0
 MISC		\Record Header\FormID	FormKey	record header	0	0	0	
 MISC	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
 MISC		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-MISC	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+MISC	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 MISC	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 MISC	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 MISC	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
@@ -901,7 +901,7 @@ NPC_	CNTO	\Items\CNTO - Item	Items[*]	same subrecord	0	0	0
 NPC_	CNTO	\Items\CNTO - Item\Count	Items[*].Count	same place	0	0	0	
 NPC_	CNTO	\Items\CNTO - Item\Item	Items[*].Item	same place	0	0	0	
 NPC_		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-NPC_	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+NPC_	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 NPC_	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 NPC_	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 NPC_	RNAM	\RNAM - Race	Race	same subrecord	0	0	0	
@@ -954,7 +954,7 @@ PACK	PSDT	\PSDT - Schedule\Month	Schedule.Month	same place	0	0	0
 PACK	PSDT	\PSDT - Schedule\Time	Schedule.Time	same place	0	0	0	
 PACK	PTDT	\PTDT - Target	Target	same subrecord	0	0	0	
 PACK	PTDT	\PTDT - Target\Count	Target.Count	same place	0	0	0	
-PACK	PTDT	\PTDT - Target\Target	Target.Object	same place	0	0	0	
+PACK	PTDT	\PTDT - Target\Target	Target.ObjectRecord	same place	0	0	0	
 PACK	PTDT	\PTDT - Target\Type	Target.ObjectType	same place	0	0	0	Object ID=ObjectID (1); Object Type=ObjectType (1); Specific Reference=SpecificReference (1)
 PACK		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
 PGRD		\Record Header\FormID	FormKey	record header	0	0	0	
@@ -965,7 +965,6 @@ PGRD	PGRI	\PGRI - Inter-Cell Connections\Inter-Cell Connection\Y	InterCellConnec
 PGRD	PGRI	\PGRI - Inter-Cell Connections\Inter-Cell Connection\Z	InterCellConnections[*].Point.Z	same place	0	0	0	
 PGRD		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
 PGRD	PGAG	\PGAG - Auto-Generated Point Sets	PGAG	same subrecord	0	0	0	
-PGRD	DATA	\DATA - Point Count	PointToPointConnections[*]	same subrecord	0	0	0	
 PGRD	PGRL	\Point-to-Reference Mappings\PGRL - Point-to-Reference Mapping	PointToReferenceMappings[*]	same subrecord	0	0	0	
 PGRD	PGRL	\Point-to-Reference Mappings\PGRL - Point-to-Reference Mapping\Reference	PointToReferenceMappings[*].Reference	same place	0	0	0	
 PGRD		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
@@ -1000,11 +999,11 @@ QUST	QSTA	\Targets\Target\QSTA - Target\Target	Targets[*].Data.Target	same place
 QUST		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
 RACE	ICON	\Female Body Data\Parts\Part\ICON - Icon Filename	BodyData.Female.BodyParts[*].Icon	same subrecord	0	0	0	
 RACE	INDX	\Female Body Data\Parts\Part\INDX - Index	BodyData.Female.BodyParts[*].Index	same subrecord	0	0	0	
-RACE	MODB	\Female Body Data\Model\MODB - Model Information	BodyData.Female.Model.BoundRadius	same subrecord	0	0	0	
+RACE	MODB	\Female Body Data\Model\MODB - Bound Radius	BodyData.Female.Model.BoundRadius	same subrecord	0	0	0	
 RACE	MODL	\Female Body Data\Model\MODL - Model Filename	BodyData.Female.Model.File	same subrecord	0	0	0	
 RACE	ICON	\Male Body Data\Parts\Part\ICON - Icon Filename	BodyData.Male.BodyParts[*].Icon	same subrecord	0	0	0	
 RACE	INDX	\Male Body Data\Parts\Part\INDX - Index	BodyData.Male.BodyParts[*].Index	same subrecord	0	0	0	
-RACE	MODB	\Male Body Data\Model\MODB - Model Information	BodyData.Male.Model.BoundRadius	same subrecord	0	0	0	
+RACE	MODB	\Male Body Data\Model\MODB - Bound Radius	BodyData.Male.Model.BoundRadius	same subrecord	0	0	0	
 RACE	MODL	\Male Body Data\Model\MODL - Model Filename	BodyData.Male.Model.File	same subrecord	0	0	0	
 RACE	DATA	\DATA	Data	same subrecord	0	0	0	
 RACE	DATA	\DATA\Playable	Data.Flags	same place	0	0	0	
@@ -1032,10 +1031,6 @@ RACE	DATA	\DATA\Skill Boosts\Skill Boost #6\Skill	Data.SkillBoost6.Skill	same pl
 RACE	DATA	\DATA\Unused	Data.Unused	same place	0	0	0	
 RACE	CNAM	\CNAM - Default Hair Color	DefaultHairColor	same subrecord	0	0	0	
 RACE	ENAM	\ENAM - Eyes\Eye	Eyes[*]	same subrecord	0	0	0	
-RACE	ICON	\Male Body Data\Parts\Part\ICON - Icon Filename	FaceData[*].Icon	same subrecord	0	0	0	
-RACE	INDX	\Male Body Data\Parts\Part\INDX - Index	FaceData[*].Index	same subrecord	0	0	0	
-RACE	MODB	\Male Body Data\Model\MODB - Model Information	FaceData[*].Model.BoundRadius	same subrecord	0	0	0	
-RACE	MODL	\Male Body Data\Model\MODL - Model Filename	FaceData[*].Model.File	same subrecord	0	0	0	
 RACE	FGGA	\Facegen Data\FGGA - Facegen Asymmetric Geometry	FaceGenData.AsymmetricGeometry	same subrecord	0	0	0	
 RACE	FGGS	\Facegen Data\FGGS - Facegen Symmetric Geometry	FaceGenData.SymmetricGeometry	same subrecord	0	0	0	
 RACE	FGTS	\Facegen Data\FGTS - Facegen Symmetric Texture	FaceGenData.SymmetricTexture	same subrecord	0	0	0	
@@ -1045,14 +1040,14 @@ RACE		\Record Header\FormID	FormKey	record header	0	0	0
 RACE	HNAM	\HNAM - Hairs\Hair	Hairs[*]	same subrecord	0	0	0	
 RACE		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
 RACE	FULL	\FULL - Name	Name	same subrecord	0	0	0	
-RACE	ATTR	\ATTR - Base Attributes\Male\Agility	RaceStats.Female.Agility	same place	0	0	0	
-RACE	ATTR	\ATTR - Base Attributes\Male\Endurance	RaceStats.Female.Endurance	same place	0	0	0	
-RACE	ATTR	\ATTR - Base Attributes\Male\Intelligence	RaceStats.Female.Intelligence	same place	0	0	0	
-RACE	ATTR	\ATTR - Base Attributes\Male\Luck	RaceStats.Female.Luck	same place	0	0	0	
-RACE	ATTR	\ATTR - Base Attributes\Male\Personality	RaceStats.Female.Personality	same place	0	0	0	
-RACE	ATTR	\ATTR - Base Attributes\Male\Speed	RaceStats.Female.Speed	same place	0	0	0	
-RACE	ATTR	\ATTR - Base Attributes\Male\Strength	RaceStats.Female.Strength	same place	0	0	0	
-RACE	ATTR	\ATTR - Base Attributes\Male\Willpower	RaceStats.Female.Willpower	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Female\Agility	RaceStats.Female.Agility	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Female\Endurance	RaceStats.Female.Endurance	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Female\Intelligence	RaceStats.Female.Intelligence	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Female\Luck	RaceStats.Female.Luck	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Female\Personality	RaceStats.Female.Personality	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Female\Speed	RaceStats.Female.Speed	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Female\Strength	RaceStats.Female.Strength	same place	0	0	0	
+RACE	ATTR	\ATTR - Base Attributes\Female\Willpower	RaceStats.Female.Willpower	same place	0	0	0	
 RACE	ATTR	\ATTR - Base Attributes\Male\Agility	RaceStats.Male.Agility	same place	0	0	0	
 RACE	ATTR	\ATTR - Base Attributes\Male\Endurance	RaceStats.Male.Endurance	same place	0	0	0	
 RACE	ATTR	\ATTR - Base Attributes\Male\Intelligence	RaceStats.Male.Intelligence	same place	0	0	0	
@@ -1176,7 +1171,7 @@ SGST	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0
 SGST		\Record Header\FormID	FormKey	record header	0	0	0	
 SGST	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
 SGST		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-SGST	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+SGST	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 SGST	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 SGST	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 SGST	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
@@ -1204,7 +1199,7 @@ SLGM		\Record Header\FormID	FormKey	record header	0	0	0
 SLGM	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
 SLGM		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
 SLGM	SLCP	\SLCP - Maximum Capacity	MaximumCapacity	same subrecord	0	0	0	
-SLGM	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+SLGM	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 SLGM	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 SLGM	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 SLGM	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
@@ -1225,7 +1220,7 @@ SPEL		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0
 STAT	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
 STAT		\Record Header\FormID	FormKey	record header	0	0	0	
 STAT		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-STAT	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+STAT	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 STAT	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 STAT		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
 TES4	CNAM	\CNAM - Author	Author	same subrecord	0	0	0	
@@ -1254,7 +1249,7 @@ TREE	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0
 TREE		\Record Header\FormID	FormKey	record header	0	0	0	
 TREE	ICON	\ICON - Leaf Texture	Icon	same subrecord	0	0	0	
 TREE		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-TREE	MODB	\SPT File\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+TREE	MODB	\SPT File\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 TREE	MODL	\SPT File\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 TREE	SNAM	\SNAM - SpeedTree Seeds\SpeedTree Seed	SpeedTreeSeeds[*]	same subrecord	0	0	0	
 TREE		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
@@ -1296,7 +1291,7 @@ WEAP	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0
 WEAP		\Record Header\FormID	FormKey	record header	0	0	0	
 WEAP	ICON	\ICON - Icon Filename	Icon	same subrecord	0	0	0	
 WEAP		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-WEAP	MODB	\Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+WEAP	MODB	\Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 WEAP	MODL	\Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 WEAP	FULL	\FULL - Name	Name	same subrecord	0	0	0	
 WEAP	SCRI	\SCRI - Script	Script	same subrecord	0	0	0	
@@ -1365,7 +1360,7 @@ WTHR	HNAM	\HNAM - HDR Data\Target LUM	HDRData.TargetLum	same place	0	0	0
 WTHR	HNAM	\HNAM - HDR Data\Tree Dimmer	HDRData.TreeDimmer	same place	0	0	0	
 WTHR	HNAM	\HNAM - HDR Data\Upper LUM Clamp	HDRData.UpperLumClamp	same place	0	0	0	
 WTHR		\Record Header\Record Flags	MajorRecordFlagsRaw	record header	0	0	0	
-WTHR	MODB	\Precipitation Model\MODB - Model Information	Model.BoundRadius	same subrecord	0	0	0	
+WTHR	MODB	\Precipitation Model\MODB - Bound Radius	Model.BoundRadius	same subrecord	0	0	0	
 WTHR	MODL	\Precipitation Model\MODL - Model Filename	Model.File	same subrecord	0	0	0	
 WTHR	SNAM	\Sounds\SNAM - Sound	Sounds[*]	same subrecord	0	0	0	
 WTHR	SNAM	\Sounds\SNAM - Sound\Sound	Sounds[*].Sound	same place	0	0	0	

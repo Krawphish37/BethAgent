@@ -12,12 +12,11 @@
 -- column: FormKey | The enchantment.
 -- column: EditorID | Its EditorID.
 -- column: Name | Its name in the game.
--- column: CastType | How it works: ConstantEffect (worn or carried), FireAndForget (on a hit), Concentration.
--- column: TargetType | What it works on: Self, Touch, Aimed and so on.
--- column: Cost | Its enchantment cost.
--- column: Amount | Its charge amount.
--- column: BaseEnchantment | The enchantment it is a version of, by EditorID.
--- column: WornRestrictions | The form list of keywords an item must have to take it, by EditorID.
+-- column: CastType | How it works: ConstantEffect (worn or carried), FireAndForget (on a hit), Concentration. (xEdit's name for it; the field is Unknown3.)
+-- column: TargetType | What it works on: Self, Touch, Aimed and so on. (xEdit's name for it; the field is Unknown5.)
+-- column: Cost | Its enchantment cost. (xEdit's name for it; the field is Unknown1.)
+-- column: Amount | Its charge amount. (xEdit's name for it; the field is Unknown4.)
+-- column: BaseEnchantment | The enchantment it is a version of, by EditorID. (xEdit's name for it; the field is Unknown7.)
 -- column: Idx | The effect's place in the list, from 0.
 -- column: Effect | The magic effect's EditorID.
 -- column: EffectName | The magic effect's name in the game.
@@ -29,9 +28,10 @@
 -- column: IsOverride | 1 when the plugin changes a record of one of its masters.
 -- column: Plugin | The plugin the row was read from.
 -- example: plugin=Starfield.esm pattern=Clothing
-SELECT s.FormKey, s.EditorID, display(s.Name) AS Name, s.CastType, s.TargetType, s.EnchantmentCost AS Cost, s.EnchantmentAmount AS Amount,
-       edid(s.BaseEnchantment) AS BaseEnchantment, edid(s.WornRestrictions) AS WornRestrictions,
-       e.Idx, coalesce(edid(e.BaseEffect), e.BaseEffect) AS Effect, name(e.BaseEffect) AS EffectName,
+SELECT s.FormKey, s.EditorID, display(s.Name) AS Name,
+       CASE s.Unknown3 WHEN 0 THEN 'ConstantEffect' WHEN 1 THEN 'FireAndForget' WHEN 2 THEN 'Concentration' WHEN 3 THEN 'Scroll' ELSE s.Unknown3 END AS CastType,
+       CASE s.Unknown5 WHEN 0 THEN 'Self' WHEN 1 THEN 'Touch' WHEN 2 THEN 'Aimed' WHEN 3 THEN 'TargetActor' WHEN 4 THEN 'TargetLocation' ELSE s.Unknown5 END AS TargetType,
+       s.Unknown1 AS Cost, s.Unknown4 AS Amount, edid(s.Unknown7) AS BaseEnchantment, e.Idx, coalesce(edid(e.BaseEffect), e.BaseEffect) AS Effect, name(e.BaseEffect) AS EffectName,
        e.Data_Magnitude AS Magnitude, edid(e.Magnitude) AS MagnitudeFrom, e.Data_Area AS Area, e.Data_Duration AS Duration, edid(e.Duration) AS DurationFrom,
        s.IsOverride, s.Plugin
 FROM ObjectEffect s LEFT JOIN ObjectEffect_Effects e ON e.FormKey = s.FormKey AND e.Plugin = s.Plugin

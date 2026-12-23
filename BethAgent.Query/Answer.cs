@@ -71,6 +71,8 @@ public sealed class AnswerCost
     public List<string> Read { get; } = new();
     /// <summary>Record types the query used that were already in the scratch tables.</summary>
     public List<string> AlreadyRead { get; } = new();
+    /// <summary>What a query that wrote gigabytes of working files says of them; null for any other.</summary>
+    public string? Wrote { get; set; }
     public long PeakWorkingSetMB { get; set; }
     /// <summary>Where the time went, step by step (the scope, opening the tables, the checks, the reads, the SQL).</summary>
     public List<string> Steps { get; } = new();
@@ -82,6 +84,7 @@ public sealed class AnswerCost
             var parts = new List<string> { Seconds < 0.0995 ? $"{Seconds * 1000:F0} ms" : Seconds.ToString("F2", CultureInfo.InvariantCulture) + " s" };
             if (Read.Count > 0) parts.Add("read " + string.Join(", ", Read));
             if (AlreadyRead.Count > 0) parts.Add(string.Join(", ", AlreadyRead) + " already read");
+            if (Wrote != null) parts.Add(Wrote);
             return string.Join("; ", parts);
         }
     }
@@ -141,6 +144,9 @@ public sealed class QueryAnswer
 {
     /// <summary>The longest value the text form shows whole.</summary>
     public const int TextCell = 600;
+    /// <summary>What the text form says when it cut one. (Until GAPS S279 it said that asking for the column alone gives it
+    /// whole, which is cut the same.) Its first words are what the tools look for.</summary>
+    public const string CutNote = "Long values were cut to fit: the text form shows the first 600 characters of one. The JSON form gives them whole (format json; command line: --json).";
     public List<string> Columns { get; } = new();
     /// <summary>The rows of this page.</summary>
     public List<object?[]> Rows { get; } = new();
@@ -239,7 +245,7 @@ public sealed class QueryAnswer
                 sb.Append($"[more] {(Offset == 0 ? $"{shown:N0}" : $"rows {Offset + 1:N0} to {after:N0}")} of {TotalRows:N0} rows shown. Next: cursor \"{CursorAt(after)}\".\n");
         }
         var notes = new List<string>(Notes);
-        if (cutCell) notes.Add("Long values were cut to fit; ask for that column alone, or use the JSON form of the answer, to get them whole.");
+        if (cutCell) notes.Add(CutNote);
         foreach (var n in notes) sb.Append("[notes] ").Append(n).Append('\n');
         if (Sources.Count > 0 || LoadOrder != null)
         {

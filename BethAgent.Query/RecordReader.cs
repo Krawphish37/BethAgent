@@ -20,6 +20,11 @@ sealed class ReadRow
     public string Sig = "";
     public string? Parent;
     public bool IsOverride, IsWinner;
+    /// <summary>For a winning partial form (GAPS S286), which of its two rows this is: 2, the version as its plugin wrote it, which
+    /// the plugins and versions scopes show; 3, the record the game has, laid over the version under it, which the winners scope shows.</summary>
+    public byte Mark;
+    /// <summary>What a set's IsWinner column holds: 0, 1, or the <see cref="Mark"/> (Session.RowsOfScope).</summary>
+    public int Wins => Mark != 0 ? Mark : IsWinner ? 1 : 0;
     public long Pos;
     /// <summary>For the Forms table: the record's bytes after its header as stored, as read (inflated), and whether
     /// it is compressed (GAPS S81).</summary>
@@ -33,6 +38,8 @@ sealed class ReadRow
     public int JsonBytes;
     /// <summary>Why the record isn't in the table, when it couldn't be read.</summary>
     public string? Skip;
+    /// <summary>A text of the record has an ID that gave no text: its strings file is missing, broken or without the ID.</summary>
+    public bool NoText;   // (of a partial form's two rows, the one as written says it for its plugin; the version under it has a row of its own)
     /// <summary>The projected columns, when only named columns were read.</summary>
     public object?[]? Values;
     /// <summary>A list view's rows of the record (its list places, then its columns), when a list's named columns were read.</summary>
@@ -328,6 +335,10 @@ sealed class ReadPlan
     /// <summary>With <see cref="List"/>: the same columns from the record's own bytes (RawLists.cs, GAPS S123). A record
     /// the bytes can't answer is read through Mutagen with <see cref="List"/>.</summary>
     public RawList? RawList;
+    /// <summary>With <see cref="List"/> or every column of <see cref="Direct"/>: the same values from the record's JSON, for
+    /// a record whose object holds one that isn't read straight from it (NotStraightException). Null: there is no such way.</summary>
+    public string? ListFallbackSql;
+    public Lazy<string>? DirectFallbackSql;
     /// <summary>With <see cref="Full"/> off: a list view's rows taken out of each record's JSON, the record's JSON let
     /// go at once (ViewBuilder.ListProjectSql, GAPS S58), and how many values a row has (its places, then its columns).</summary>
     public string? ListSql;
@@ -360,6 +371,8 @@ sealed class ReadPlan
     /// <see cref="RawList"/>) that were read through Mutagen instead, because their bytes alone don't say the answer.
     /// The read's cost line says so.</summary>
     public long ViaMutagen;
+    /// <summary>Winning partial forms that couldn't be laid over the version under them, each with why: their row is as written.</summary>
+    public readonly ConcurrentBag<(RecordRef Top, string Why)> NotMerged = new();
 
     /// <summary>True when the records are opened through Mutagen (not the header index alone).</summary>
     public bool Reads => Full || ProjectSql != null || Direct != null || List != null || ListSql != null;
@@ -462,6 +475,15 @@ sealed class RecordReader : IDisposable
         var rawPlugin = raw ? new RawPlugin(plugin, plan.Reads ? _engine.Sessions.Get(plugin.Name) : null, plan.TextLanguage) : null;
         var types = new string?[seg.Signatures.Count];
         var index = _engine.Index;
+        // The winning partial forms among them, with what they lie on: found, and those plugins opened, before the reading threads start
+        Dictionary<int, PartialChain>? partial = null;
+        if (plan.Winners && seg.Signatures.Any(s => _engine.CanBePartial(s.Signature)))
+            foreach (int at in entries)
+                if ((seg[at].Flags & PartialForms.Flag) != 0 && _engine.PartialWinner(new RecordRef(plugin.Id, at)) is { Why: null } chain)
+                {
+                    try { if (plan.Reads) _engine.OpenPartial(chain); (partial ??= new())[at] = chain; }
+                    catch (RecordException e) { plan.NotMerged.Add((chain.Top, e.Message.TrimEnd('.'))); }
+                }
         var options = new PipelineOptions
         {
             Threads = _threads, Cancel = cancel,
@@ -477,6 +499,17 @@ sealed class RecordReader : IDisposable
         };
         var rows = RecordPipeline.Read<ReadRow>(new[] { new ReadSet { Plugin = plugin, Entries = entries } }, (in PipelineRecord r, List<ReadRow> output) =>
         {
+            int from = output.Count;
+            One(in r, output);
+            if (partial == null || !partial.TryGetValue(r.EntryIndex, out var chain)) return;
+            // Two rows of it: as written, and as the game has it
+            var game = Process(r.Ref, plan, chain);   // (null: the plan's filter leaves it out)
+            if (game?.Skip is { } why) { plan.NotMerged.Add((r.Ref, why.TrimEnd('.'))); return; }
+            for (int i = from; i < output.Count; i++) output[i].Mark = 2;
+            if (game != null) { game.Mark = 3; output.Add(game); }
+        }, options);
+        void One(in PipelineRecord r, List<ReadRow> output)
+        {
             // A signature several record types share: only the plan's type's records give rows. Which type a record is,
             // its bytes say (RecordClasses); where they don't, Mutagen's read does (Process)
             bool mine = true;
@@ -486,6 +519,7 @@ sealed class RecordReader : IDisposable
                 if (cls != null && cls != plan.OnlyType) return;
                 mine = cls != null;
             }
+            int missed = PluginStrings.MissedHere;
             if (!mine) { if (raw) Interlocked.Increment(ref plan.ViaMutagen); if (Process(r.Ref, plan) is { } read) output.Add(read); return; }
             // (a row from the header index alone, of a record the bytes say is the type's)
             if (plan.OnlyType != null && !plan.Reads && !raw)
@@ -508,7 +542,7 @@ sealed class RecordReader : IDisposable
                     var row = new ReadRow { FormKey = index.FormKeyOf(r.Ref), EditorId = seg.EditorId(r.EntryIndex), IsOverride = e.Owner < seg.SelfOwner, Pos = e.Offset };
                     if (plan.Winners) row.IsWinner = index.IsWinner(r.Ref);
                     if (e.IsUnresolved) row.Skip = "its FormID can't be resolved: a master of the plugin is missing";
-                    else { row.Type = plan.OnlyType ?? (types[e.Signature] ??= _engine.TypeFor(seg.SignatureOf(e))); row.ListRows = listRows; }
+                    else { row.Type = plan.OnlyType ?? (types[e.Signature] ??= _engine.TypeFor(seg.SignatureOf(e))); row.ListRows = listRows; row.NoText = PluginStrings.MissedHere != missed; }
                     output.Add(row);
                     return;
                 }
@@ -525,14 +559,14 @@ sealed class RecordReader : IDisposable
                     var row = new ReadRow { FormKey = index.FormKeyOf(r.Ref), EditorId = seg.EditorId(r.EntryIndex), IsOverride = e.Owner < seg.SelfOwner, Pos = e.Offset };
                     if (plan.Winners) row.IsWinner = index.IsWinner(r.Ref);
                     if (e.IsUnresolved) row.Skip = "its FormID can't be resolved: a master of the plugin is missing";
-                    else { row.Type = plan.OnlyType ?? (types[e.Signature] ??= _engine.TypeFor(seg.SignatureOf(e))); row.Values = values; }
+                    else { row.Type = plan.OnlyType ?? (types[e.Signature] ??= _engine.TypeFor(seg.SignatureOf(e))); row.Values = values; row.NoText = PluginStrings.MissedHere != missed; }
                     output.Add(row);
                     return;
                 }
             }
             if (raw) Interlocked.Increment(ref plan.ViaMutagen);
             if (Process(r.Ref, plan) is { } made) output.Add(made);
-        }, options);
+        }
         if (plan.Filter != null) rows = rows.ToList().OrderBy(x => x.Pos);
         foreach (var row in rows) yield return row;
     }
@@ -558,6 +592,13 @@ sealed class RecordReader : IDisposable
             long data = zipped && p.Data.Length >= 4 ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(p.Data) : p.Header.Size;
             output.Add(new ReadRow { FormKey = info.FormKey, EditorId = info.EditorId, IsOverride = info.IsOverride, Pos = info.Offset, Parent = info.Parent, Sig = info.Signature, IsWinner = winners && index.IsWinner(r),
                 Size = p.Header.Size, DataSize = data, Compressed = zipped, Flags = p.Header.Flags });
+            // A winning partial form without an EditorID has that of the version under it in the game: two rows, as a read record's (Mark)
+            if (winners && info.EditorId == null && (p.Header.Flags & PartialForms.Flag) != 0 && _engine.PartialWinner(r) is { Why: null } chain && PartialForms.EditorIdUnder(index, chain) is { } named)
+            {
+                var own = output[^1]; own.Mark = 2;
+                output.Add(new ReadRow { FormKey = own.FormKey, EditorId = named, IsOverride = own.IsOverride, Pos = own.Pos, Parent = own.Parent, Sig = own.Sig, IsWinner = own.IsWinner,
+                    Size = own.Size, DataSize = own.DataSize, Compressed = own.Compressed, Flags = own.Flags, Mark = 3 });
+            }
         }, new PipelineOptions { Threads = _threads, Cancel = cancel, Data = PipelineData.Stored, PieceRecords = 8192, PieceBytes = long.MaxValue }))
             yield return row;
     }
@@ -574,30 +615,42 @@ sealed class RecordReader : IDisposable
     /// <summary>One record read through Mutagen (or from the header index alone), made into its row; null when the
     /// plan's filter leaves it out. Each record is read, turned into JSON and let go before the next one is read: a
     /// record that lives no longer than that costs the garbage collector nothing.</summary>
-    ReadRow? Process(RecordRef r, ReadPlan plan)
+    /// <param name="chain">For a winning partial form, the versions under it: the row is that of the record the game has.</param>
+    ReadRow? Process(RecordRef r, ReadPlan plan, PartialChain? chain = null)
     {
         var index = _engine.Index;
         var info = index.Describe(r);
         var row = new ReadRow { FormKey = info.FormKey, EditorId = info.EditorId, IsOverride = info.IsOverride, Pos = info.Offset };
         if (plan.Winners) row.IsWinner = index.IsWinner(r);
         // (a type that shares its signature: the record is opened even for a row of the header index alone, to know its type)
-        if (!plan.Reads && plan.OnlyType == null) return row;
+        if (!plan.Reads && plan.OnlyType == null)
+        {
+            if (chain != null) row.EditorId ??= PartialForms.EditorIdUnder(index, chain);
+            return row;
+        }
         if (info.Unresolved) { row.Skip = "its FormID can't be resolved: a master of the plugin is missing"; return row; }
         LoadedRecord? rec = null;
+        int missed = PluginStrings.MissedHere;
         bool gated = _directGate != null && _engine.IsDirect(info);
         if (gated) _directGate!.Wait();
-        try { rec = _engine.Load(r, info); }
+        try { rec = chain != null ? _engine.LoadAsGame(r, chain) : _engine.Load(r, info); }
         catch (RecordException e) { row.Skip = e.Message; }
         catch (Exception e) when (e is not OperationCanceledException) { row.Skip = Failure(e); }
         finally { if (gated) _directGate!.Release(); }
+        if (rec?.NotLaid != null) { row.Skip = rec.NotLaid.Why; return row; }   // (the caller has the row as written, and says why)
         // A record of another type of the signature isn't a row of this read
         if (rec != null && plan.OnlyType != null && rec.Type != plan.OnlyType) return null;
+        if (rec?.Partial != null) row.EditorId = rec.Record.EditorID ?? row.EditorId;
         if (rec != null && plan.Reads) Finish(rec, row, plan, _maker.Value!);
         else if (rec != null) row.Type = rec.Type;
+        row.NoText = PluginStrings.MissedHere != missed;
         if (row.Skip == null && plan.Filter != null && row.Values != null && !plan.Filter.Accept(row.Values[plan.Filter.Column])) return null;
         return row;
     }
 
+
+    /// <summary>Signs as they are, as the serializer writes them: the look for "&lt;ID=" below reads the bytes (GAPS S287).</summary>
+    static readonly System.Text.Json.JsonSerializerOptions AsTheSerializer = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>A record that was read becomes its row: its JSON, then its links and JSONB, or the named columns.</summary>
     void Finish(LoadedRecord rec, ReadRow row, ReadPlan plan, JsonbMaker maker)
@@ -605,42 +658,61 @@ sealed class RecordReader : IDisposable
         try
         {
             row.Type = rec.Type;
-            DirectColumn.TextSession = rec.Session.Localized ? null : rec.Session;
-            if (!plan.Full && plan.List != null)
+            bool again = false;   // read from the JSON after all
+            // (a merged record's fields come from two plugins, and a text read straight from the object asks one plugin's strings)
+            bool merged = rec.Partial != null;
+            DirectColumn.TextSession = rec.Session.Localized || merged ? null : rec.Session;
+            if (merged && !plan.Full && (plan.List != null && plan.ListFallbackSql != null || plan.Direct != null && plan.DirectFallbackSql != null)) again = true;
+            if (!again && !plan.Full && plan.List != null)
             {
-                row.ListRows = plan.List.Read(rec.Record);
-                return;
+                try { row.ListRows = plan.List.Read(rec.Record); return; }
+                catch (NotStraightException) when (plan.ListFallbackSql != null) { again = true; }
             }
-            if (!plan.Full && plan.Direct != null && plan.ProjectSql == null)
+            if (!again && !plan.Full && plan.Direct != null && plan.ProjectSql == null)
             {
                 // Every column straight from the object: no JSON
-                var direct = new object?[plan.Direct.Length];
-                for (int i = 0; i < direct.Length; i++) direct[i] = plan.Direct[i]!.Read(rec.Record);
-                row.Values = direct;
-                return;
+                try
+                {
+                    var direct = new object?[plan.Direct.Length];
+                    for (int i = 0; i < direct.Length; i++) direct[i] = plan.Direct[i]!.Read(rec.Record);
+                    row.Values = direct;
+                    return;
+                }
+                catch (NotStraightException) when (plan.DirectFallbackSql != null) { again = true; }
             }
             // A record that holds others has its children taken out of its JSON first. Every other record's JSON
             // comes as the serializer's own UTF-8, in memory the serializer writes again for the next record.
             ReadOnlySpan<byte> utf8 = _engine.Schema.HoldsRecords(rec.Type) && !(!plan.Full && plan.Unsplit)
-                ? Encoding.UTF8.GetBytes(_engine.Json(rec).ToJsonString())
+                ? Encoding.UTF8.GetBytes(_engine.Json(rec).ToJsonString(AsTheSerializer))
                 : RecordSerializer.ToUtf8(rec.Record);
+            // Each link's plugin as the file in Data spells it (GAPS S247)
+            utf8 = PluginSpelling.Fix(utf8);
             // A plugin that isn't localized but ships strings tables: each tagged text says what its tables hold for it
             // (GAPS S190, TagTexts.cs)
-            if (!rec.Session.Localized && utf8.IndexOf("<ID="u8) >= 0 && rec.Session.TagTexts?.WithTables(utf8) is { } withTables) utf8 = withTables;
+            // (of a merged record, each field from the plugin it comes from)
+            if (merged && utf8.IndexOf("<ID="u8) >= 0)
+            {
+                var fields = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(utf8)!;
+                _engine.AddTables(rec, fields);
+                utf8 = Encoding.UTF8.GetBytes(fields.ToJsonString(AsTheSerializer));
+            }
+            else if (!merged && !rec.Session.Localized && utf8.IndexOf("<ID="u8) >= 0 && rec.Session.TagTexts?.WithTables(utf8) is { } withTables) utf8 = withTables;
             row.JsonBytes = utf8.Length;
-            if (!plan.Full && plan.ListSql != null) row.ListRows = maker.ProjectRows(utf8, plan.ListSql, plan.ListValues);
+            if (!plan.Full && (plan.ListSql ?? (again ? plan.ListFallbackSql : null)) is { } listSql) row.ListRows = maker.ProjectRows(utf8, listSql, plan.ListValues);
             else if (plan.Full)
             {
                 row.Links = LinkWalker.Walk(utf8, out _);
                 row.Jsonb = maker.ToJsonb(utf8);
             }
             else if (plan.Direct == null) row.Values = maker.Project(utf8, plan.ProjectSql!, plan.ProjectColumns);
+            else if (again) row.Values = maker.Project(utf8, plan.DirectFallbackSql!.Value, plan.Direct.Length);
             else
             {
                 // Some columns from the JSON, the rest straight from the object
                 var fromJson = maker.Project(utf8, plan.ProjectSql!, plan.ProjectColumns);
                 var values = new object?[plan.Direct.Length];
-                for (int i = 0, j = 0; i < values.Length; i++) values[i] = plan.Direct[i] is { } d ? d.Read(rec.Record) : fromJson[j++];
+                try { for (int i = 0, j = 0; i < values.Length; i++) values[i] = plan.Direct[i] is { } d ? d.Read(rec.Record) : fromJson[j++]; }
+                catch (NotStraightException) when (plan.DirectFallbackSql != null) { values = maker.Project(utf8, plan.DirectFallbackSql.Value, values.Length); }
                 row.Values = values;
             }
         }

@@ -32,6 +32,11 @@
 //    their defaults); an optional Sub without a field that isn't there names the lists its children name, empty;
 //    ReflectionFormLinks (no bytes: the FormIDs Mutagen's ReflectionData.FindFormIds finds in the bytes the Bytes
 //    before it read, each a FormID value at its place).
+//  - BethAgent's own layouts (BethAgent.SchemaGen/inputs/<game>/HandReadLayouts.xml, GAPS S252) add: the variable
+//    #formVersion (the record's form version, for a Switch: an explosion's DATA, a furniture's markers); a Case value
+//    a..b (the numbers from a to b, both included); a count $a/N (the count divided by N, which must divide it: a
+//    cell's XCRI); and Segments runs="SIG,SIG" (an item that starts with one of these takes only the run of them: a
+//    Fallout 4 collection alias).
 //
 // The file's own comment describes each element; this follows it. A place the walk can't follow (a subrecord that
 // isn't there, a value no Case takes, a class other than the one Mutagen made) stops that branch and is said in
@@ -151,6 +156,20 @@ internal sealed class HandLayoutWalk
         return w;
     }
 
+    /// <summary>The FormIDs one Define lays out in one subrecord, each by its field's path in the Define and its offset:
+    /// Fallout 3's, New Vegas's and Oblivion's Condition in a CTDA no record layout reaches (a quest objective target's
+    /// conditions), as Mutagen's hand-written reader reads it (GAPS S252). Null when the game has no such Define, or
+    /// the subrecord doesn't fit it.</summary>
+    public static List<(string Field, int Offset)>? DefineLinks(SchemaModel m, RawRecord raw, int sub, string define)
+    {
+        var w = new HandLayoutWalk(m, raw, false, _ => null);
+        if (!w._defines.TryGetValue(define, out var d)) return null;
+        w._layout = "Define " + define;
+        try { w.Content(d, sub, "", new Dictionary<string, Var>(StringComparer.Ordinal)); }
+        catch (Stop) { return null; }
+        return w.Values.Values.Where(v => v.Kind == "FormID" && v.Sub == sub).Select(v => (v.Path, v.Offset)).ToList();
+    }
+
     /// <summary>Every signature the items of a record type's Segments element starting at <paramref name="start"/> may
     /// hold (a perk effect's PRKE … PRKF), from the layout alone. Null when the record type's layout has none.</summary>
     public static HashSet<string>? SegmentSigsOf(SchemaModel m, string recordSig, string start)
@@ -204,6 +223,15 @@ internal sealed class HandLayoutWalk
     long Count(string? count, Dictionary<string, Var> vars, string what)
     {
         if (count == null) throw new Stop($"{what} has no count");
+        // $a/2 (Fallout 4's XCRI: its count of uint32s, two to each reference, FillBinaryCombinedMeshLogicCustom): the
+        // count divided by a number, which must divide it (else Mutagen refuses the record: not laid out)
+        if (count.Contains('/'))
+        {
+            var parts = count.Split('/');
+            long whole = Count(parts[0].Trim(), vars, what), by = long.Parse(parts[1].Trim(), CultureInfo.InvariantCulture);
+            if (by <= 0 || whole % by != 0) throw new Stop($"{what}: the count {whole} isn't a multiple of {by}");
+            return whole / by;
+        }
         // $a*$b (a navmesh's grid arrays: gridSize x gridSize): the product of its parts
         if (count.Contains('*'))
         {
@@ -225,10 +253,32 @@ internal sealed class HandLayoutWalk
             // A field a subrecord (or a run of one subrecord each) holds whole, named in the object it stands in (a pattern
             // swap's Data, a patrol's Topics). Not a Segments' list or an Object at this level: Mutagen's generated reader
             // reads those (a weapon's object templates, a patrol), and the layout names what hand-written code reads in them
-            if (Named != null && e.Name.LocalName is "Sub" or "SubRepeat" && A(e, "field") is { } own) Name(path, own);
+            // An optional one of the record's own that isn't there names only its first step: naming the objects on a dotted
+            // field's way says they are there (an Anchorage object with linked rooms and no patrol read its patrol script's
+            // numbers as 0: GAPS S261)
+            if (Named != null && e.Name.LocalName is "Sub" or "SubRepeat" && A(e, "field") is { } own)
+                Name(path, path.Length == 0 && own.Contains('.') && A(e, "optional") == "true" && Next(A(e, "sig")!, cursor, to) < 0 ? own[..own.IndexOf('.')] : own);
             switch (e.Name.LocalName)
             {
                 case "Note": break;
+                case "Require":
+                {
+                    // bits="MNAM:3FFFFF" field="MarkerParameters": Mutagen's reader adds an item to the list for each bit set
+                    // there that the list has none for (Fallout 4's FurnitureBinaryCreateTranslation.FillBinaryFlags2). The
+                    // bytes hold no such item, so a value walk says the list isn't followed; its links are all there
+                    if (Named == null) break;
+                    if (A(e, "bits")?.Split(':') is not { Length: 2 } need) throw new Stop("a Require without bits");
+                    int holder = -1;
+                    for (int i = from; i < to && holder < 0; i++) if (Sig(i) == need[0] && _raw.Subrecords[i].Length >= 4) holder = i;
+                    if (holder < 0) break;
+                    uint bits = BinaryPrimitives.ReadUInt32LittleEndian(_raw.Content(_raw.Subrecords[holder])) & Convert.ToUInt32(need[1], 16);
+                    if (bits == 0) break;
+                    string wanted = $"{Join(path, A(e, "field"))}[{31 - System.Numerics.BitOperations.LeadingZeroCount(bits)}]";
+                    if (Values.Keys.Any(k => k.StartsWith(wanted, StringComparison.Ordinal))) break;
+                    Problems.Add($"{_layout}: {need[0]} names more items than {A(e, "field")} holds");
+                    StoppedAt.Add(Join(path, A(e, "field")));
+                    break;
+                }
                 case "Generated":
                 {
                     // Subrecords the generated code reads, passed over where the walk stands (an object's run, a patrol's INAM)
@@ -283,6 +333,7 @@ internal sealed class HandLayoutWalk
                     var subs = e.Elements().Where(x => x.Name.LocalName == "Sub").ToList();
                     var generated = e.Elements().Where(x => x.Name.LocalName == "Generated").SelectMany(x => (A(x, "sigs") ?? "").Split(',')).ToHashSet(StringComparer.Ordinal);
                     int j = cursor;
+                    Dictionary<object, int>? met = null;
                     for (; j < to; j++)
                     {
                         var sub = subs.FirstOrDefault(s => A(s, "sig") == Sig(j));
@@ -290,7 +341,16 @@ internal sealed class HandLayoutWalk
                         {
                             // (named in the object it stands in, as a Sub outside the block is: a package input's Target in PTDA)
                             if (Named != null && A(sub, "field") is { } subField) Name(path, subField);
-                            Content(sub, j, Join(path, A(sub, "field")), vars);
+                            // (one that comes twice: the last one's values, as Mutagen's readers of such a block keep them)
+                            bool was = _replace; _replace = true;
+                            // (all of them: a list in it may be shorter this time)
+                            // (a Sub with no field of its own, an IDLA whose list is a Repeat's: by the subrecord the values came from)
+                            if ((met ??= new(ReferenceEqualityComparer.Instance)).TryGetValue(sub, out int first) && A(sub, "field") == null)
+                                foreach (string gone in Values.Where(v => v.Value.Sub == first).Select(v => v.Key).ToList()) Values.Remove(gone);
+                            bool twice = met.ContainsKey(sub); met[sub] = j;
+                            if (A(sub, "field") is { } again && twice)
+                                foreach (string gone in Values.Keys.Where(v => v.StartsWith(Join(path, again), StringComparison.Ordinal) && (v.Length == Join(path, again).Length || v[Join(path, again).Length] is '.' or '[')).ToList()) Values.Remove(gone);
+                            try { Content(sub, j, Join(path, A(sub, "field")), vars); } finally { _replace = was; }
                         }
                         else if (!generated.Contains(Sig(j))) break;
                         else Passed.Add(j);
@@ -304,10 +364,18 @@ internal sealed class HandLayoutWalk
                     // last="SIG": an item ends with its first subrecord of that signature, which may be the one it starts
                     // with (an NPC sound: CS3S, or CS3K then CS3S; profiler.4)
                     string? last = A(e, "last");
+                    // runs="SIG,SIG": an item that starts with one of these takes only the run of them from its start,
+                    // with no end marker (a Fallout 4 collection alias: its ALCS and ALMI, CollectionAlias items read
+                    // while the next subrecord is one of them; GAPS S252)
+                    var runSigs = A(e, "runs")?.Split(',').ToHashSet(StringComparer.Ordinal);
                     bool generated = A(e, "reader") == "generated";
                     string list = Join(path, A(e, "field"));
                     var holds = SigsOf(e);
                     SegmentSigs[Unindexed(list)] = holds;
+                    // (a second run of the same list's keys: the first run's are each the last that was named, as Mutagen
+                    // keeps them there)
+                    // (keyed runs alone: a package's inputs are cut from the ANAM blocks first, a list of the same name)
+                    HashSet<string>? met = A(e, "key") != null && !_keyRuns.Add(list) ? new(StringComparer.Ordinal) : null;
                     int k = 0, j = cursor;
                     // at="cursor": the list is where the walk stands, or it has no items
                     if (A(e, "at") != "cursor") while (j < to && !starts.Contains(Sig(j)) && Sig(j) != stopAt) j++;
@@ -318,7 +386,9 @@ internal sealed class HandLayoutWalk
                     while (j < to && starts.Contains(Sig(j)))
                     {
                         int s = j, x = j + 1;
-                        if (last != null)
+                        if (runSigs != null && runSigs.Contains(Sig(s)))
+                            while (x < to && runSigs.Contains(Sig(x))) x++;
+                        else if (last != null)
                         {
                             x = s;
                             while (x < to && Sig(x) != last && (x == s || (!starts.Contains(Sig(x)) && Sig(x) != stopAt))) x++;
@@ -339,6 +409,9 @@ internal sealed class HandLayoutWalk
                         string item;
                         try { item = A(e, "field") == null ? path : key != null ? $"{list}[{Keyed(list, key, s)}]" : $"{list}[{k}]"; }
                         catch (Stop st) { Problems.Add($"{_layout}: {list}: {st.Message}"); StoppedAt.Add(list); k++; j = x; continue; }
+                        // A key named twice in one run: Mutagen keeps the first one's values and holds the second as unread
+                        // (a package input after the procedure tree, from 0.55.0-rebuild.3: DragonWar.esp 960986)
+                        if (key != null && met != null && !met.Add(item)) { k++; j = x; continue; }
                         if (A(e, "field") != null && key == null) { Segments[item] = (s, x); CutBy[item] = _layout; }
                         var v = new Dictionary<string, Var>(vars, StringComparer.Ordinal);
                         if (A(e, "index") is { } ix) v[ix] = new Var(-1, 0, 0, k, null);
@@ -347,8 +420,9 @@ internal sealed class HandLayoutWalk
                         // key=: the entry's Key is the number at offset 0 of its start subrecord
                         if (key != null) Values.TryAdd($"{item}.Key", new Value($"{item}.Key", s, 0, KeySize(key), key, null, null, 0, 0, false, _layout));
                         int c = A(e, "skipStart") == "true" ? s + 1 : s;
-                        // A later value of a keyed entry replaces an earlier one, as Mutagen's reader sets it again
-                        bool was = _replace; _replace = key != null;
+                        // A later value of a keyed entry, or of a block of the object's own (a second RDAT of one type),
+                        // replaces an earlier one, as Mutagen's reader sets it again
+                        bool was = _replace; _replace = key != null || A(e, "field") == null;
                         try { Subs(e.Elements(), ref c, s, x, item, v); }
                         catch (Stop st) { Problems.Add($"{_layout}: {item}: {st.Message}"); StoppedAt.Add(item); }
                         finally { _replace = was; }
@@ -439,9 +513,26 @@ internal sealed class HandLayoutWalk
     }
 
     bool _replace;
+    readonly HashSet<string> _keyRuns = new(StringComparer.Ordinal);
 
     /// <summary>The variable every subrecord's content has: its length in bytes (a Switch on="#length").</summary>
     const string LengthVar = "#length";
+    /// <summary>The variable every subrecord's content has too: the record's form version (a Switch on="#formVersion":
+    /// Skyrim's EXPL DATA, whose older forms Mutagen reads in another order, GAPS S252).</summary>
+    const string FormVersionVar = "#formVersion";
+    /// <summary>The variable a Sub with formids="true" has: 1 when its content is FormIDs, else 0 (a Switch on="#formids":
+    /// a Skyrim navmesh's ONAM, which one record fills with something else).</summary>
+    const string FormIdsVar = "#formids";
+
+    /// <summary>Mutagen's rule for it (Skyrim's NavigationMeshBinaryCreateTranslation.AreFormIDs): whole FormIDs, one
+    /// alone whatever its number, several when each has an object ID of 0x800 or more.</summary>
+    static bool AreFormIds(ReadOnlySpan<byte> c)
+    {
+        if (c.Length == 0 || c.Length % 4 != 0) return false;
+        for (int i = 0; c.Length > 4 && i < c.Length; i += 4) if ((BinaryPrimitives.ReadUInt32LittleEndian(c[i..]) & 0xFFFFFF) < 0x800) return false;
+        return true;
+    }
+
     /// <summary>The variable a Repeat keeps for NotLast: 1 on its last item.</summary>
     const string LastVar = " last";
     /// <summary>The variable a Bytes element keeps for a ReflectionFormLinks after it: the bytes it read.</summary>
@@ -511,7 +602,14 @@ internal sealed class HandLayoutWalk
             // A number is compared as a number: a Case may give it in hex (value="0x10", NPC_'s race override sections, C57)
             static long? Num(string s) => s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) && long.TryParse(s.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out long h) ? h
                 : long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out long d) ? d : null;
-            pick = cases.FirstOrDefault(c => (A(c, "value") ?? "").Split(',').Any(x => v.Number is long n2 ? Num(x.Trim()) == (n2 & mask) : string.Equals(x, val, StringComparison.Ordinal))) ?? def;
+            // A range a..b takes the numbers from a to b, both included (a form version: value="0..28", GAPS S252)
+            static bool Takes(string x, long n)
+            {
+                int dots = x.IndexOf("..", StringComparison.Ordinal);
+                if (dots < 0) return Num(x) == n;
+                return Num(x[..dots].Trim()) is long lo && Num(x[(dots + 2)..].Trim()) is long hi && n >= lo && n <= hi;
+            }
+            pick = cases.FirstOrDefault(c => (A(c, "value") ?? "").Split(',').Any(x => v.Number is long n2 ? Takes(x.Trim(), n2 & mask) : string.Equals(x, val, StringComparison.Ordinal))) ?? def;
             said = $"{on} = {(v.Number != null ? val : "\"" + val + "\"")}";
         }
         if (pick == null) throw new Stop($"no Case takes {said}");
@@ -540,6 +638,8 @@ internal sealed class HandLayoutWalk
         // their length: Fallout 3's INFO DATA of 3 or 4 bytes). BethAgent's own addition to the layout language: only the
         // files in BethAgent.SchemaGen\inputs use it, and the compiled plan (LayoutPlan) leaves such a Switch to this walk
         vars[LengthVar] = new Var(sub, 0, 0, s.Length, null);
+        vars[FormVersionVar] = new Var(sub, 0, 0, _raw.FormVersion, null);
+        if (A(element, "formids") == "true") vars[FormIdsVar] = new Var(sub, 0, 0, AreFormIds(_raw.Content(_raw.Subrecords[sub])) ? 1 : 0, null);
         try { Content(element.Elements(), c, path, vars, null); }
         catch (Stop) { StoppedAt.Add(path); throw; }
         if (c.P != c.Length) { Problems.Add($"{_layout}: {Sig(sub)} at {path}: the layout describes {c.P} of its {c.Length} bytes"); StoppedAt.Add(path); }
@@ -809,10 +909,18 @@ internal sealed class HandLayoutWalk
     void Name(string path, string field)
     {
         if (field == ".") return;
-        int dot = field.IndexOf('.');
-        string first = dot < 0 ? field : field[..dot];
-        if (!Named!.TryGetValue(path, out var set)) Named[path] = set = new HashSet<string>(StringComparer.Ordinal);
-        set.Add(first);
+        // Each object on a dotted field's way is named in the one above it (field="EmbeddedScript.MetadataSummary": the
+        // item names EmbeddedScript, EmbeddedScript names MetadataSummary), so the value walk opens each of them and says
+        // the fields of it the layout doesn't name unread. Before, an object between them (a Fallout 3 terminal menu
+        // item's EmbeddedScript) was named nowhere, and its other fields (CompiledScript, SourceCode) went unsaid: a list
+        // view read them as NULL from the bytes (GAPS S252)
+        string at = path;
+        foreach (string part in field.Split('.'))
+        {
+            if (!Named!.TryGetValue(at, out var set)) Named[at] = set = new HashSet<string>(StringComparer.Ordinal);
+            set.Add(part);
+            at = Join(at, part);
+        }
     }
 
     void Add(string path, int sub, int offset, int size, string kind, string? encoding)

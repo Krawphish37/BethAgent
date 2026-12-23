@@ -5,11 +5,12 @@
 -- record of the plugin (it may still be run by a quest stage, a line of dialogue or another script).
 -- Scripts written straight into a quest stage, a terminal entry, a dialogue line or a perk entry are not links
 -- and are not counted here: the scripts report reads those.
+-- The script a magic effect runs (a base effect of the Script kind) counts too.
 -- param: plugin | text | needed | The plugin to read, by file name. Several with commas.
 -- param: type | text | optional | One record type (Weapon) or signature (WEAP): only it is read.
 -- param: script | pattern | optional | A part of the script's EditorID.
 -- scope: plugins
--- reads: every type with Script
+-- reads: every type with Script or Archetype
 -- column: Script | The script's EditorID.
 -- column: ScriptKey | The script's FormKey.
 -- column: Records | How many records name the script.
@@ -23,7 +24,12 @@
 CREATE TEMP TABLE named AS
 SELECT r.Json ->> '$.Script' AS S, r.Type, r.FormKey, r.EditorID, r.Plugin
 FROM Records r
-WHERE json_type(r.Json, '$.Script') = 'text' AND r.Json ->> '$.Script' <> 'Null' AND (:type IS NULL OR r.Sig = :type);
+WHERE json_type(r.Json, '$.Script') = 'text' AND r.Json ->> '$.Script' <> 'Null' AND (:type IS NULL OR r.Sig = :type)
+UNION ALL
+SELECT r.Json ->> '$.Archetype.Association', r.Type, r.FormKey, r.EditorID, r.Plugin
+FROM Records r
+WHERE r.Json ->> '$.Archetype.MutagenObjectType' = 'MagicEffectScriptArchetype' AND coalesce(r.Json ->> '$.Archetype.Association', 'Null') <> 'Null'
+  AND (:type IS NULL OR r.Sig = :type);
 CREATE INDEX named_script ON named(S COLLATE NOCASE);
 -- table: Scripts and the records that name them
 SELECT edid(u.S) AS Script, u.S AS ScriptKey, count(DISTINCT u.FormKey) AS Records,

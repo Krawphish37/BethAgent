@@ -42,7 +42,7 @@ public sealed partial class QueryEngine
         readonly List<(ScratchFile File, List<RecordRef> Refs, bool ForLinks, string Sig, string Why)> _keyedJobs = new();
 
         /// <summary>A read is done by key when the whole read would take this long or more (by its estimate), or is heavy.</summary>
-        const double KeyedSeconds = 1.0;
+        double KeyedSeconds => _e._options.SlowSeconds;
 
         void DropKeyed()
         {
@@ -86,7 +86,7 @@ public sealed partial class QueryEngine
         void MakeKeyedForms()
         {
             var clock = Stopwatch.StartNew();
-            ScratchFile.Exec(_con, $"DROP TABLE IF EXISTS temp.{KeyedFormsTable}; CREATE TEMP TABLE {KeyedFormsTable}(FormKey TEXT COLLATE NOCASE, Sig TEXT, EditorID TEXT, Plugin TEXT COLLATE NOCASE, Parent TEXT, IsOverride INT, Pos INT, LoadOrder INT, IsWinner INT, IsSet INT, Size INT, DataSize INT, Compressed INT, Flags INT)");
+            ScratchFile.Exec(_con, $"DROP TABLE IF EXISTS temp.{KeyedFormsTable}; CREATE TEMP TABLE {KeyedFormsTable}(FormKey TEXT COLLATE NOCASE, Sig TEXT, EditorID TEXT COLLATE NOCASE, Plugin TEXT COLLATE NOCASE, Parent TEXT COLLATE NOCASE, IsOverride INT, Pos INT, LoadOrder INT, IsWinner INT, IsSet INT, Size INT, DataSize INT, Compressed INT, Flags INT)");
             _keyedFormsMade = true;
             long rows = 0;
             bool byEditorId = _keyedForms == null;
@@ -103,6 +103,12 @@ public sealed partial class QueryEngine
                         foreach (var r in refs)
                             if (members.ContainsKey(Index.Plugins[r.Plugin].Name))
                                 (byPlugin.TryGetValue(r.Plugin, out var l) ? l : byPlugin[r.Plugin] = new List<int>()).Add(r.Entry);
+                        // (an EditorID that a winning partial form leaves to the version under it is that winner's too)
+                        if (byEditorId && Overlaid(file, null))
+                            foreach (var r in refs)
+                                if (Index.Describe(r) is { Unresolved: false } d && _e._records.CanBePartial(d.Signature) && Index.Versions(d.FormKey) is { Winner: >= 0 } all && all.Holders[all.Winner] is var top
+                                    && Index.Plugins[top.Plugin].Segment!.EditorId(top.Entry) == null && _e._records.PartialWinner(top) is { Why: null })
+                                    (byPlugin.TryGetValue(top.Plugin, out var l) ? l : byPlugin[top.Plugin] = new List<int>()).Add(top.Entry);
                     }
                     foreach (var (pluginAt, entries) in byPlugin)
                     {
@@ -113,7 +119,7 @@ public sealed partial class QueryEngine
                             ins.Text(1, row.FormKey); ins.Text(2, row.Sig); ins.Text(3, row.EditorId); ins.Text(4, plugin.Name);
                             ins.Text(5, row.Parent); ins.Int(6, row.IsOverride ? 1 : 0); ins.Int(7, row.Pos);
                             if (member.LoadOrder is int lo) ins.Int(8, lo); else ins.Null(8);
-                            ins.Int(9, row.IsWinner ? 1 : 0); ins.Int(10, file.IsSet ? 1 : 0);
+                            ins.Int(9, row.Wins); ins.Int(10, file.IsSet ? 1 : 0);
                             ins.Int(11, row.Size); ins.Int(12, row.DataSize); ins.Int(13, row.Compressed ? 1 : 0); ins.Int(14, row.Flags);
                             ins.Step();
                             rows++;
@@ -138,7 +144,8 @@ public sealed partial class QueryEngine
         /// <summary>Reads the keyed records this statement needs into the temporary tables.</summary>
         void RunKeyed()
         {
-            foreach (var (file, refs, forLinks, sig, why) in _keyedJobs)
+            // (those read for their links first: a record is read once, and read by a typed view alone its links weren't taken)
+            foreach (var (file, refs, forLinks, sig, why) in _keyedJobs.OrderBy(j => j.ForLinks ? 0 : 1).ToList())
             {
                 var clock = Stopwatch.StartNew();
                 var k = KeyedOf(file);
@@ -161,23 +168,24 @@ public sealed partial class QueryEngine
                         foreach (var row in _e._reader.ReadEntries(plugin, group.Select(r => r.Entry).ToArray(), plan, _req.Cancel))
                         {
                             if (row.Skip != null) { skipped++; firstSkip ??= $"{plugin.Name}: {row.EditorId ?? "(no EditorID)"} ({row.FormKey}): {row.Skip}"; continue; }
+                            if (row.NoText && row.Mark != 3 && !forLinks) _noTexts.Add(sig, plugin.Name, row);
                             string rowSig = _e._schema.SignatureOf(row.Type) ?? sig;
                             ins.Text(1, row.Type); ins.Text(2, rowSig); ins.Text(3, row.FormKey); ins.Text(4, row.EditorId); ins.Int(5, row.IsOverride ? 1 : 0); ins.Int(6, row.Pos);
-                            if (file.IsSet) { ins.Text(7, plugin.Name); ins.Int(8, member.LoadOrder); ins.Int(9, row.IsWinner ? 1 : 0); }
+                            if (file.IsSet) { ins.Text(7, plugin.Name); ins.Int(8, member.LoadOrder); ins.Int(9, row.Wins); }
                             else { ins.Null(7); ins.Null(8); ins.Null(9); }
                             ins.Blob(10, row.Jsonb); ins.Blob(11, row.Links); ins.Int(12, ++seq);
                             ins.Step();
-                            rows++;
+                            if (row.Mark != 3) rows++;
                             if (forLinks && row.Links != null)
                                 foreach (var (field, idx, path, to) in LinkWalker.Lines(row.Links))
                                 {
                                     lnk.Text(1, row.FormKey); lnk.Text(2, row.Type); lnk.Text(3, field); lnk.Int(4, idx); lnk.Text(5, _e._index.SeenKeyOrSame(to)); lnk.Text(6, path);
-                                    lnk.Text(7, file.IsSet ? plugin.Name : null); lnk.Int(8, file.IsSet ? (row.IsWinner ? 1 : 0) : null);
+                                    lnk.Text(7, file.IsSet ? plugin.Name : null); lnk.Int(8, file.IsSet ? row.Wins : null);
                                     lnk.Step();
                                     links++;
                                 }
                         }
-                        ConfirmUnchanged(plugin);
+                        ConfirmUnchanged(plugin); NoteNotMerged(plan);
                     }
                     tx.Commit();
                 }
@@ -223,6 +231,8 @@ public sealed partial class QueryEngine
         {
             var keys = new List<object>();
             if (toks.Any(t => t.Is("NATURAL"))) return null;
+            // The column under every name the statement passes it on by (GAPS S278)
+            if (SqlText.NamesOf(toks, column) is not { } names) return null;
             Tok At(int i) => i >= 0 && i < toks.Count ? toks[i] : new Tok(TokKind.Punct, ";", 0, 0, 0);
             // A value ends here: nothing after it continues the expression
             bool Ends(int i) => i >= toks.Count || At(i).IsPunct(")") || At(i).IsPunct(";") || At(i).IsPunct(",")
@@ -240,7 +250,7 @@ public sealed partial class QueryEngine
             }
             for (int i = 0; i < toks.Count; i++)
             {
-                if (!toks[i].IsName || !toks[i].Text.Equals(column, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!toks[i].IsName || !names.Contains(toks[i].Text)) continue;
                 var next = At(i + 1);
                 if (next.IsPunct(".")) continue;   // a table or alias of that name
                 int before = i - 1;

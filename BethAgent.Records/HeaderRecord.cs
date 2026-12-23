@@ -55,7 +55,8 @@ public sealed partial class RecordEngine
         var raw = RawRecord.Read(session, 0);
         if (raw.Signature != "TES4")
             throw new RecordException($"{p.Name} doesn't start with a TES4 record any more (it starts with {raw.Signature}). The plugin changed: run the command again.");
-        var read = new BinaryReadParameters { MasterFlagsLookup = session.MasterFlags, ThrowOnUnknownSubrecord = false, Parallel = false, FileShare = PluginSession.Sharing };
+        var read = new BinaryReadParameters { MasterFlagsLookup = session.MasterFlags, ThrowOnUnknownSubrecord = false, Parallel = false, FileShare = PluginSession.Sharing,
+            StringsParam = new Mutagen.Bethesda.Strings.StringsReadParameters { NonTranslatedEncodingOverride = TextEncodings.NonTranslated, NonLocalizedEncodingOverride = TextEncodings.NonLocalized } };
         IGameModHeaderGetter header;
 #if !GAME_STARFIELD
         // Mutagen reads a header alone only for Starfield (the fork's CreateFromPath): here it is the opened plugin's

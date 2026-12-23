@@ -34,7 +34,7 @@ public static partial class T
                 }
                 foreach (var c in NewCases)
                 {
-                    var (text, isError) = await Tool(one, c.Tool, c.Args);
+                    var (text, isError) = await ToolCollected(one, c.Tool, c.Args);
                     baseNew[c.Name] = $"isError {isError}\n{NormalNew(text)}";
                 }
             }
@@ -114,7 +114,7 @@ public static partial class T
                         {
                             if (client == null) throw new IOException("no adapter");
                             using var limit = new CancellationTokenSource(150000);
-                            var (text, isError) = await Tool(client, c.Tool, c.Args, limit.Token);
+                            var (text, isError) = await ToolCollected(client, c.Tool, c.Args, limit.Token);
                             Judge("new", c, $"isError {isError}\n{NormalNew(text)}", baseNew[c.Name], sw.ElapsedMilliseconds);
                         }
                         catch (OperationCanceledException) { Interlocked.Increment(ref total); Interlocked.Increment(ref hangs); }
@@ -158,7 +158,7 @@ public static partial class T
                                     try
                                     {
                                         if (!string.Equals(Path.GetFullPath(p.MainModule!.FileName), Path.GetFullPath(Mcp), StringComparison.OrdinalIgnoreCase)) continue;
-                                        if (!MineByHome(p.Id, Path.GetFileName(Mcp).Equals(Path.GetFileName(Exe), StringComparison.OrdinalIgnoreCase) ? " mcp " : null)) continue;
+                                        if (!Mine(p.Id, Path.GetFileName(Mcp).Equals(Path.GetFileName(Exe), StringComparison.OrdinalIgnoreCase) ? " mcp" : null)) continue;
                                         p.Kill(); adaptersKilled++;
                                         break;
                                     }
@@ -217,18 +217,57 @@ public static partial class T
         Check("soak: the service still answers afterwards", after.Code == 0 && after.Out.Contains("mod_ccAtom74_Barrel_Standard"));
     }
 
-    /// <summary>True when that MCP server process was started for this test's home (so the user's own are never touched).</summary>
-    static bool MineByHome(int pid, string? alsoHolds = null)
+    /// <summary>
+    /// A tool call as an agent makes it: a call that comes back "still working" with a job number (one that takes longer
+    /// than the MCP server waits) is collected with beth_job, as the answer says to.
+    /// </summary>
+    static async Task<(string Text, bool IsError)> ToolCollected(McpClient client, string tool, Dictionary<string, object?> args, CancellationToken ct = default)
     {
+        var (text, isError) = await Tool(client, tool, args, ct);
+        while (!isError && text.StartsWith("Still working on it (job ", StringComparison.Ordinal))
+        {
+            string job = text["Still working on it (job ".Length..].Split(':')[0];
+            (text, isError) = await Tool(client, "beth_job", new() { ["job"] = job, ["wait_seconds"] = 45 }, ct);
+        }
+        return (text, isError);
+    }
+
+    /// <summary>
+    /// True when that process was started by this test: one of its descendants (the MCP client library starts each server
+    /// through cmd.exe). The user's own MCP servers are never touched. (It was the test home in the server's command line;
+    /// the home is now given by BETHAGENT_HOME, see StartMcp.) With the release's one program, its command line must also
+    /// hold <paramref name="holds"/> (" mcp"): the command-line clients are the same program, and the test's children too.
+    /// </summary>
+    static bool Mine(int pid, string? holds = null)
+    {
+        if (holds != null)
+        {
+            try
+            {
+                var q = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+                q.ArgumentList.Add("-NoProfile"); q.ArgumentList.Add("-Command");
+                q.ArgumentList.Add($"(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine");
+                using var qp = Process.Start(q)!;
+                string cmd = qp.StandardOutput.ReadToEnd();
+                qp.WaitForExit(10000);
+                if (!cmd.TrimEnd().EndsWith(holds, StringComparison.OrdinalIgnoreCase)) return false;
+            }
+            catch (Exception) { return false; }
+        }
         try
         {
             var psi = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
             psi.ArgumentList.Add("-NoProfile"); psi.ArgumentList.Add("-Command");
-            psi.ArgumentList.Add($"(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine");
+            psi.ArgumentList.Add("Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }");
             using var p = Process.Start(psi)!;
-            string cmd = p.StandardOutput.ReadToEnd();
+            var parent = new Dictionary<int, int>();
+            foreach (var line in p.StandardOutput.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                if (line.Split(' ') is [var a, var b] && int.TryParse(a, out int id) && int.TryParse(b, out int up)) parent[id] = up;
             p.WaitForExit(10000);
-            return cmd.Contains(Home, StringComparison.OrdinalIgnoreCase) && (alsoHolds == null || cmd.Contains(alsoHolds, StringComparison.OrdinalIgnoreCase));
+            int me = Environment.ProcessId;
+            for (int i = 0, cur = pid; i < 16 && parent.TryGetValue(cur, out int up); i++, cur = up)
+                if (up == me) return true;
+            return false;
         }
         catch (Exception) { return false; }
     }
