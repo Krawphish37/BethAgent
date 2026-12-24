@@ -60,6 +60,24 @@ You need Windows 10 or 11 (x64) and the game. Nothing else has to be installed: 
 
 **The games** are found by themselves for Steam installs (GOG and Xbox app installs are looked for too; that wasn't tested). Any other location, or a game BethAgent doesn't find: `beth.cmd --game <name> SetData "<path to Data>"`. A game you don't have costs nothing but its part of the folder.
 
+**A copy of the game outside Steam's folder** (a portable game, MO2's "Stock Game") works the same once you have named its `Data` folder: `beth.cmd --game Skyrim SetData "D:\Portable\Skyrim\Data"`. BethAgent remembers it.
+
+### With Mod Organizer 2
+MO2 keeps your mods in folders of its own. Only a program that MO2 starts sees them in the game's `Data` folder, so **BethAgent's service has to be started from MO2.** Started any other way, it sees only what really lies in `Data`, and not your profile's load order.
+
+1. **Add BethAgent to MO2's list of programs** (the list beside the Run button, **Edit**, then add an executable). With BethAgent in `C:\Modding\BethAgent`:
+   - Binary: `C:\Modding\BethAgent\bin\BethAgent.exe`
+   - Start in: `C:\Modding\BethAgent`
+   - Arguments: `Service restart`
+2. **Choose your profile and run it from MO2.** It ends a service that was started outside MO2, and starts one that sees the profile's mods and load order. MO2 says that it is locked while the service runs: press **Unlock** and go on.
+3. **Ask as always.** Your agent and `beth.cmd` don't have to be started from MO2: they ask the service that runs. `beth.cmd Service status` says `Started by Mod Organizer 2` when it is the right one.
+
+**After a change in MO2** (a mod added, removed or updated, another order, another profile), run it from MO2 again. The same after a restart of the PC, before your first question: an agent that finds no service starts one by itself, outside MO2.
+
+**A portable or "Stock Game" folder with MO2:** name the `Data` folder of the game that MO2 manages with `SetData`, as above, then run BethAgent from MO2.
+
+Tested with MO2 2.5.2 and Skyrim Special Edition. Versions of BethAgent before 1.1.1 crash when MO2 starts them. **Vortex** needs none of this: it puts its mods into `Data` itself.
+
 **Disk space:** about 265 MB unpacked; for a big Starfield load order about 1 GB of indexes that stay, and 1 to 2 GB of working files that come and go (see "What is on disk").
 
 **Champollion is included.** The `scripts` report decompiles Papyrus scripts with [Champollion](https://github.com/Orvid/Champollion) 1.3.2, the unchanged official release, in `tools\champollion\`. It is a separate program under the LGPL-3.0 (`licenses\Champollion.LGPL-3.0.txt`). To use another copy, set its path in `bethagent.json`.
@@ -216,7 +234,7 @@ The memory settings and `workerGarbageCollector` are worked out from your PC whe
 | Setting | What it does | Values | Default, and what it does |
 |---|---|---|---|
 | `workers` | How many commands run at once, each in its own worker program | 0, or 1 and up | 0: one per 2 GB of `serviceMaxMB`, at least 2, at most 8 and at most the cores less 2: **2 / 4 / 8 / 8** workers on an 8 / 16 / 32 / 64 GB PC |
-| `serviceMaxMB` | All workers together may hold this much memory; above it no new command starts | 0, or 1,024 and up (MB) | 0: half the PC's memory: **4 / 8 / 16 / 32 GB** |
+| `serviceMaxMB` | The service and all its workers together may hold this much memory; above it no new command starts | 0, or 1,024 and up (MB) | 0: half the PC's memory: **4 / 8 / 16 / 32 GB** |
 | `workerMaxMB` | One command is stopped, with a clear error, when its worker passes this much memory (a heavy command and the indexer's jobs have their own allowance). A SQL query is held to it too: a statement that would pass it stops a little under it with what to narrow, and big sorts and groups write what doesn't fit to temporary files (in the scratch folder) instead of growing in memory, up to 4 times this per query (4 to 32 GB) | 0, or 512 and up (MB) | 0: a third of `serviceMaxMB`, 1.5 to 6 GB: **1.5 / 2.7 / 5.3 / 6 GB** |
 | `workerRecycleMB` | A worker that a command left holding more than this is replaced by a fresh one | 0, or 256 and up (MB) | 0: half of `workerMaxMB`, 1 to 3 GB: **1 / 1.3 / 2.7 / 3 GB** |
 | `memoryFloorMB` | While commands run and Windows has less than this available, the indexer gives way, then the biggest command is stopped with one line (`Error: the PC was short of memory …`, exit code 8) and can be asked again | 0, or 256 and up (MB) | 0: the larger of 1.5 GB and 5% of the PC's memory: **1.5 / 1.5 / 1.6 / 3.2 GB** |
@@ -271,7 +289,7 @@ git clone -b bethagent-games https://github.com/Krawphish37/Mutagen.Bethesda.Ser
 (GitHub often times out showing pages of the Mutagen repository, which is very large; cloning always works.)
 
 ## Status
-Version `1.1.0`. Checked on one PC (Steam installs):
+Version `1.1.1`. Checked on one PC (Steam installs):
 - **Every game answers:** the six games answer through the agent tools, the command line and one service at once.
 - **Read from the bytes where it can:** most fields a query names are read straight from the records' bytes, which is what makes a question fast. Before a release every such field is compared with Mutagen's reading of the same record, on a sample of every record type of each game's main file and on the whole of an expansion or DLC (`build/columns-check.sh`): about 390 million values for 1.1, none different. Skyrim.esm and Fallout4.esm were compared whole for 1.1 too: 1.7 billion values, none different.
 - **Starfield:** the same records and values as SFSearch reads on one expansion file (65,496 records), under official Mutagen's field names where SFSearch's differ.

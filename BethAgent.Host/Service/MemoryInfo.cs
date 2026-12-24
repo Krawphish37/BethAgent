@@ -21,6 +21,8 @@ namespace BethAgent.Service
         [StructLayout(LayoutKind.Sequential)]
         struct ProcessMemoryCountersEx { public uint Cb, PageFaultCount; public UIntPtr PeakWorkingSetSize, WorkingSetSize, QuotaPeakPagedPoolUsage, QuotaPagedPoolUsage, QuotaPeakNonPagedPoolUsage, QuotaNonPagedPoolUsage, PagefileUsage, PeakPagefileUsage, PrivateUsage; }
 
+        [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandleW(string name);
         [DllImport("kernel32.dll", SetLastError = true)] static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx m);
         [DllImport("kernel32.dll", SetLastError = true)] static extern bool K32GetProcessMemoryInfo(IntPtr process, ref ProcessMemoryCountersEx counters, uint cb);
 
@@ -62,6 +64,18 @@ namespace BethAgent.Service
             }
             catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { return -1; }
         }
+
+        /// <summary>This process's own private memory, in MB. -1 when it can't be read.</summary>
+        public static long OwnPrivateMB()
+        {
+            if (!OperatingSystem.IsWindows()) return Environment.WorkingSet / 1048576;
+            var c = new ProcessMemoryCountersEx { Cb = (uint)Marshal.SizeOf<ProcessMemoryCountersEx>() };
+            return K32GetProcessMemoryInfo(GetCurrentProcess(), ref c, c.Cb) ? (long)(c.PrivateUsage.ToUInt64() / 1048576) : -1;
+        }
+
+        /// <summary>Mod Organizer 2 started this program (GAPS S301): its file system library is loaded in the process, so Data has the
+        /// mods of the MO2 profile in it, and plugins.txt is the profile's.</summary>
+        public static bool UnderMo2 => OperatingSystem.IsWindows() && GetModuleHandleW("usvfs_x64.dll") != IntPtr.Zero;
 
         /// <summary>"7.5" for 7,680 MB: one decimal, none when it is a whole number.</summary>
         public static string GB(long mb) => (mb / 1024.0).ToString("0.#", CultureInfo.InvariantCulture);

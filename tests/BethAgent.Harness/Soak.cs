@@ -44,7 +44,7 @@ public static class Soak
         res.Times = Regex.Match(o, @"time per command[^\n]+").Value.Trim();
         // The calls of the 12 new tools among them (through an MCP server that lists the new tools), and what the workers hold at the end
         res.NewTools = Regex.Match(o, @"new tools: ([^\n]+)").Groups[1].Value.Trim() is { Length: > 0 } nt ? "of the 12 new tools: " + nt : "";
-        var mem = Regex.Match(await sut.ServiceStatus(), @"the workers together hold (\d+) MB");
+        var mem = Regex.Match(await sut.ServiceStatus(), @"together (\d+) MB of the");
         if (mem.Success) res.Memory = $"the workers together hold {int.Parse(mem.Groups[1].Value):N0} MB at the end";
         if (code != 0 && res.Wrong == 0 && res.Hangs == 0) res.Problem = "the soak test failed a check: " + string.Join("; ", o.Split('\n').Where(l => l.StartsWith("FAIL")).Select(l => l.Trim()));
         return res;

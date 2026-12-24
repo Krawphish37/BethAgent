@@ -70,8 +70,8 @@ namespace BethAgent.Service
     {
         public bool Done { get; set; }
         public string? Job { get; set; }
-        public string Out { get; set; } = "";
-        public string Err { get; set; } = "";
+        [JsonConverter(typeof(LongText))] public string Out { get; set; } = "";
+        [JsonConverter(typeof(LongText))] public string Err { get; set; } = "";
         public int Code { get; set; }
         public long Ms { get; set; }
         /// <summary>Set when the service couldn't run the request at all (busy, unknown job, stopped).</summary>
@@ -82,7 +82,7 @@ namespace BethAgent.Service
 
         // ---- The structured form's parts. Only in replies to requests that asked for them.
         /// <summary>The answer's text: all of it, or one page.</summary>
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Answer { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonConverter(typeof(LongText))] public string? Answer { get; set; }
         /// <summary>Set when the answer has more than one page.</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public MoreInfo? More { get; set; }
         /// <summary>Warnings the agent must read (what a command wrote to stderr, and the service's own).</summary>
@@ -215,8 +215,8 @@ namespace BethAgent.Service
         /// <summary>ready | blocked | unblocked | done | heavy</summary>
         public string Evt { get; set; } = "";
         public string? Job { get; set; }
-        public string? Out { get; set; }
-        public string? Err { get; set; }
+        [JsonConverter(typeof(LongText))] public string? Out { get; set; }
+        [JsonConverter(typeof(LongText))] public string? Err { get; set; }
         public int Code { get; set; }
         public long Ms { get; set; }
         public long MemMB { get; set; }
@@ -247,6 +247,26 @@ namespace BethAgent.Service
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int OpenPlugins { get; set; }
     }
 
+    /// <summary>
+    /// A text of any length as JSON, written a piece at a time. Written whole, .NET makes room for six times its length and keeps
+    /// that buffer for the next one, for each thread that ever wrote: answers of some millions of characters left the service with
+    /// gigabytes (GAPS S296).
+    /// </summary>
+    public sealed class LongText : JsonConverter<string>
+    {
+        const int Piece = 16 << 10;
+        public override string? Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) => reader.GetString();
+        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
+        {
+            if (value.Length <= Piece) { writer.WriteStringValue(value); return; }
+            for (int at = 0; at < value.Length; at += Piece)
+            {
+                writer.WriteStringValueSegment(value.AsSpan(at, Math.Min(Piece, value.Length - at)), at + Piece >= value.Length);
+                if (writer.BytesPending > 4 * Piece) writer.Flush();
+            }
+        }
+    }
+
     public static class Wire
     {
         static readonly JsonSerializerOptions Options = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -259,6 +279,17 @@ namespace BethAgent.Service
 
         public static string Serialize<T>(T value) => JsonSerializer.Serialize(value, Options);
         public static T? Deserialize<T>(string line) => JsonSerializer.Deserialize<T>(line, Options);
+
+        /// <summary>An answer this long is sent with <see cref="Send"/>.</summary>
+        public const int LongAnswer = 256 << 10;
+
+        /// <summary>One line of JSON, written to the pipe as it is made: for a long answer, which would be a text of its own size in memory first.</summary>
+        public static void Send<T>(Stream s, T value)
+        {
+            using (var w = new Utf8JsonWriter(s, new JsonWriterOptions { SkipValidation = true })) JsonSerializer.Serialize(w, value, Options);
+            s.WriteByte((byte)'\n');
+            s.Flush();
+        }
 
         public static StreamReader Reader(Stream s) => new(s, Utf8, false, 1 << 16, leaveOpen: true);
         public static StreamWriter Writer(Stream s) => new(s, Utf8, 1 << 16, leaveOpen: true) { AutoFlush = false, NewLine = "\n" };

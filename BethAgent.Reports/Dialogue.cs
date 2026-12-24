@@ -114,7 +114,7 @@ public sealed class DialogueTopic
     public string? Quest { get; init; }
     /// <summary>True when the version read is a partial form: it holds some of its fields only, and the rest read as their defaults here.</summary>
     public bool Partial { get; init; }
-    /// <summary>The version that wins is a partial form, and the topic is shown as the game has it: "A.esp's partial form over B.esm's version" (GAPS S286).</summary>
+    /// <summary>The version that wins is a partial form, and the topic is shown laid together: "A.esp's partial form over B.esm's version" (GAPS S286).</summary>
     public string? Merged { get; init; }
     /// <summary>The version that wins is a partial form that couldn't be laid over the version under it: says so, and why.</summary>
     public string? NotLaid { get; init; }
@@ -127,7 +127,7 @@ public sealed class DialogueTopic
     {
         var o = new JsonObject { ["record"] = Label, ["formKey"] = FormKey, ["readFrom"] = Plugin, ["category"] = Category, ["subtype"] = Subtype, ["priority"] = Priority };
         if (Partial) { o["partialForm"] = true; o["versionUnderIt"] = Under; }
-        if (Merged != null) o["asTheGameHasIt"] = Merged;
+        if (Merged != null) o["laidTogether"] = Merged;
         if (NotLaid != null) o["notLaid"] = NotLaid;
         o["lines"] = new JsonArray(Lines.Select(l => (JsonNode)l.ToJson()).ToArray());
         return o;
@@ -485,10 +485,10 @@ public sealed class DialogueReport
             }
             if (side == null) answer.Sources.Add(_s.Compare.LoadOrderLine());
             if (answer.Topics.Count(t => t.Merged != null) is > 0 and var merged)
-                answer.Notes.Add($"{Plural(merged, "topic")} {(merged == 1 ? "is" : "are")} shown as the game has {(merged == 1 ? "it" : "them")}: the version that wins is a partial form (record flag 0x4000), which holds only what its plugin changes, laid over the version before it in the load order. The row says which; dialogue <topic> --in <plugin> shows one as its plugin wrote it.");
+                answer.Notes.Add($"{Plural(merged, "topic")} {(merged == 1 ? "is" : "are")} shown laid together: the version that wins is a partial form (record flag 0x4000), which holds only what its plugin changes, and lies over the version before it in the load order. The game may use less of it than that. The row says which; dialogue <topic> --in <plugin> shows one as its plugin wrote it.");
             var partials = answer.Topics.Where(t => t.Partial).ToList();
             if (partials.Count > 0)
-                answer.Notes.Add($"{Plural(partials.Count, "topic")} {(partials.Count == 1 ? "was" : "were")} read from a partial form (record flag 0x4000): it holds only some of the topic's fields, and the game keeps the others from the version under it. " +
+                answer.Notes.Add($"{Plural(partials.Count, "topic")} {(partials.Count == 1 ? "was" : "were")} read from a partial form (record flag 0x4000): it holds only some of the topic's fields, and the others are those of the version under it. " +
                     $"{(side != null ? $"This is {side.Name}'s version as it is written" : partials.Any(t => t.NotLaid != null) ? "They couldn't be laid over the version under them (the row says why)" : "Nothing was found that they could be laid over")}: the category, subtype and priority such a topic leaves out are shown as their defaults. The versions under them: " +
                     string.Join("; ", partials.Take(8).Select(t => $"{t.Label} of {t.Plugin} over {t.Under ?? "no other version"}")) + (partials.Count > 8 ? $"; and {N(partials.Count - 8)} more (each topic's own row says it)" : "") +
                     $". dialogue <topic> --in <plugin> reads that version.");

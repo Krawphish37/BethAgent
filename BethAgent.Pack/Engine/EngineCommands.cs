@@ -95,7 +95,7 @@ namespace BethAgent.Engine
             foreach (var v in Verbs) sb.Append($"| {v.Verb} | {v.Tool ?? "(through beth_run)"} | {v.What} |\n");
             sb.Append("Each verb takes its tool's arguments as options: record Eon --view versions is beth_record {record: \"Eon\", view: \"versions\"}. <verb> --help shows them; --json gives the answer's parts as one JSON object.\n");
             sb.Append(ExitCodes).Append('\n');
-            sb.Append("The older commands of BethAgent 1.x were removed in 2.0: a name of theirs that no verb has now (Names, Inspect, Delta, ...) answers with the verb to use. From 2.0 to 2.6.0 twelve verbs were written with a 2 at the end (query2, refs2, check2, ...): those names still run the verb.\n");
+            sb.Append("The names of SFSearch's verbs with a 2 at the end (query2, refs2, check2, ...) run the same verb.\n");
             if (Extensions.Summary() is { } addOns) sb.Append("Add-on commands run by their name too. ").Append(addOns.TrimEnd()).Append('\n');
             return sb.ToString();
         }

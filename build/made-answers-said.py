@@ -179,7 +179,7 @@ def fallout4():
         [r'"On an alias"; if IsSneaking on QuestAlias 12 = 1 AND IsSneaking on LinkedReference by keyword madeBench \(000804:Fallout4\.esm\) = 1'])
     g.plugin('Mod.esp', ['Fallout4.esm'], g.top('QUST', r('QUST', 0x810, s('EDID', z('madeQuest')), flags=0x4000), g.group(0x810, 10, r('DIAL', 0x820, s('EDID', z('madeTopic')), flags=0x4000))))
     g.ask('a partial form that wins is said to be one, with the version under it', ('dialogue', 'madeTopic'),
-        [r"Mod\.esp's partial form over Fallout4\.esm's version", r'\[notes\] 1 topic is shown as the game has it', r'"Stay safe"'])
+        [r"Mod\.esp's partial form over Fallout4\.esm's version", r'\[notes\] 1 topic is shown laid together', r'"Stay safe"'])
     g.ask('the version under it, asked for by its plugin', ('dialogue', 'madeTopic', '--in', 'Fallout4.esm'), [r'"Stay safe"'], [r'partial form'])
 
 def older(name):
@@ -359,7 +359,7 @@ def partial_cell_questions(g):
     sql('the same by its EditorID', bare + "EditorID = 'partBare';", [whole])
     sql('the same among all cells', "SELECT count(*), count(DISTINCT FormKey) FROM Cell WHERE LightingTemplate = '0009F0:Base.esp' AND WaterHeight > 12;", [r'\| 1 \| 1 \|'])
     sql('as each plugin wrote it', "SELECT Plugin, Name, WaterHeight FROM Cell WHERE FormKey = '000953:Base.esp' ORDER BY LoadOrder;", [r'\| Base\.esp \| Bare Cell \| 12\.5 \|\s*\n\| Mid\.esp \| +\| +\|'], [r'laid over'], 'versions')
-    g.ask('the same in record', ('record', '000953:Base.esp'), [r'partBare \(000953:Base\.esp\)', r'Bare Cell', r'0009F0:Base\.esp', r'12\.5', r'Shown as the game has it: ' + OVER])
+    g.ask('the same in record', ('record', '000953:Base.esp'), [r'partBare \(000953:Base\.esp\)', r'Bare Cell', r'0009F0:Base\.esp', r'12\.5', r'Shown laid together: ' + OVER])
     g.ask('find and refs give the EditorID of the version under it', ('find', '000953:Base.esp'), [r'partBare \(000953:Base\.esp\)'], [r'\[no EditorID\]'])
     g.ask('the same in refs', ('refs', '000953:Base.esp'), [r'partBare \(000953:Base\.esp\)'], [r'\[no EditorID\]'])
     g.ask('refs: its lighting is still a link of it', ('refs', '000940:Base.esp'), [r"partBare[^\n]*\| Base\.esp \| yes, under Mid\.esp's partial form \|"])
@@ -399,11 +399,11 @@ def partial_texts_and_long_ids(g, sql):
     REFUSED = r"Long\.esp's partial form, as written: [^\n]*Light\.esl's version"
     sql("an ID above a light plugin's size: as written, and why", "SELECT EditorID, Name, ParentLocation FROM Location WHERE FormKey = '000D10:Light.esl';", [r'\| longPlace \| +\| +\|', REFUSED], [r'Long Under Name', r'longPlace \([^)]*\): Long\.esp\'s partial form over'])
     sql('the same by name()', "SELECT 'name: ' || ifnull(name('000D10:Light.esl'), 'none');", [r'\| name: none \|'])
-    g.ask('the same in record', ('record', 'longPlace'), [r'longPlace \(000D10:Light\.esl\)', REFUSED.replace(', as written: [^\\n]*', "[^\\n]*can't be laid over anything here: [^\\n]*").replace("Long\\.esp's partial form", "Long\\.esp's version is a partial form")], [r'Long Under Name', r'Shown as the game has it'])
+    g.ask('the same in record', ('record', 'longPlace'), [r'longPlace \(000D10:Light\.esl\)', REFUSED.replace(', as written: [^\\n]*', "[^\\n]*can't be laid over anything here: [^\\n]*").replace("Long\\.esp's partial form", "Long\\.esp's version is a partial form")], [r'Long Under Name', r'Shown laid together'])
     g.ask('the same in refs out of it', ('refs', 'longPlace', '--direction', 'out'), [r'madeWord', REFUSED], [r'longParent'])
     g.ask('and into what only the version under it names', ('refs', '000D11:Light.esl'), [r'longPlace[^\n]*\| Light\.esl \| no: Long\.esp wins \|', REFUSED])
     g.ask('the same in find --text', ('find', '--text', 'Long Under Name'), [r"the game uses Long\.esp's version", REFUSED])
-    g.ask('the same in dialogue', ('dialogue', 'longTopic'), [r'longTopic', r'priority 70', r'"A long line"', r'partial form'], [r'as the game has it'])
+    g.ask('the same in dialogue', ('dialogue', 'longTopic'), [r'longTopic', r'priority 70', r'"A long line"', r'partial form'], [r'(?i)laid together:'])
 
 def partial(name):
     """Questions about partial forms: the record the game has where the version that wins is asked for, else as written (GAPS S286)."""
@@ -437,13 +437,13 @@ def partial(name):
     sql('its name by name()', "SELECT name('000910:Base.esp');", [r'\| Over Quest \|'])
     sql('scope versions: every version as written', "SELECT Plugin, Name, IsWinner FROM Quest WHERE EditorID = 'partQuest' ORDER BY LoadOrder;", [r'\| Base\.esp \| Under Quest \| 0 \|\s*\n\| Mid\.esp \| Over Quest \| 0 \|\s*\n\| Top\.esp \| +\| 1 \|'], [r'laid over'], '--scope', 'versions')
     sql('a plugin named: as it wrote it', "SELECT Name, Plugin FROM Quest WHERE EditorID = 'partQuest';", [r'\| +\| Top\.esp \|'], [r'Over Quest'], '--plugins', 'Top.esp')
-    g.ask('record', ('record', 'partQuest'), [r'Over Quest', r'Priority \(DNAM\): 30', r'Shown as the game has it: ' + LAID], [r'Under Quest'])
+    g.ask('record', ('record', 'partQuest'), [r'Over Quest', r'Priority \(DNAM\): 30', r'Shown laid together: ' + LAID], [r'Under Quest'])
     g.ask('record: named fields, and the JSON', ('record', 'partQuest', '--fields', 'Name,Data.Priority'), [r'Over Quest', r'30'])
     g.ask('record with a plugin named: as written', ('record', 'partQuest', '--plugin', 'Mid.esp'), [r'Over Quest', r'as written'], [r'Priority \(DNAM\): 30'])
-    g.ask('the bytes: as written', ('record', 'partQuest', '--view', 'raw'), [r'flags 00004000', r'INDX'], [r'FULL', r'as the game has it'])
-    g.ask('verify: as written', ('record', 'partQuest', '--view', 'verify'), [r'(?i)equal|identical|same'], [r'as the game has it'])
+    g.ask('the bytes: as written', ('record', 'partQuest', '--view', 'raw'), [r'flags 00004000', r'INDX'], [r'FULL', r'(?i)laid together:'])
+    g.ask('verify: as written', ('record', 'partQuest', '--view', 'verify'), [r'(?i)equal|identical|same'], [r'Shown laid together'])
     g.ask('dialogue', ('dialogue', 'partTopic'), [r'"A line under"', r'"A line from Mid"', r"Mid\.esp's partial form over Base\.esp's version"], [r'priority 60', r'defaults'])
-    g.ask('dialogue in one plugin: as written', ('dialogue', 'partTopic', '--in', 'Mid.esp'), [r'"A line from Mid"', r'partial form'], [r'"A line under"', r'as the game has'])
+    g.ask('dialogue in one plugin: as written', ('dialogue', 'partTopic', '--in', 'Mid.esp'), [r'"A line from Mid"', r'partial form'], [r'"A line under"', r'(?i)laid together:'])
     g.ask('refs: a link the partial form leaves to the version under it counts', ('refs', '000941:Base.esp'), [r"partPlace[^\n]*\| Base\.esp \| yes, under Mid\.esp's partial form \|"])
     g.ask("refs: one it replaces doesn't", ('refs', '000910:Base.esp', '--types', 'QUST'), [r'\| Top\.esp \| yes \|'])
     g.ask('refs out of it', ('refs', 'partPlace', '--direction', 'out'), [r'partParent', r'partWord', r'partOtherWord'])
@@ -452,21 +452,21 @@ def partial(name):
     g.ask('find gives its name', ('find', 'partQuest'), [r'Over Quest'])
     g.ask('find by the name of the version under it', ('find', '000920:Base.esp'), [r'Under Topic'])
     g.ask('find --text: a text the game keeps', ('find', '--text', 'Under Topic'), [r"the game keeps it under Mid\.esp's partial form"])
-    g.ask('find --text: a text a partial form replaces', ('find', '--text', 'Under Quest'), [r"the game uses Top\.esp's version"])
+    g.ask('find --text: a text a partial form replaces', ('find', '--text', 'Under Quest'), [r"\(Top\.esp's partial form over it has another\)"])
     partial_cell_questions(g)
     if name == 'Fallout4':
         sql('a worldspace with no flags of its own: its own map offset and bounds, the name, flags and water of the version under it',
             "SELECT Name, Flags, WorldMapOffsetScale, WorldMapCellOffset, ObjectBoundsMin, ObjectBoundsMax, LandDefaults_DefaultWaterHeight FROM Worldspace WHERE EditorID = 'partWorld';", [r'\| Under World \| \["SmallWorld"\] \| 5(\.0)? \| 6, 7, 8 \| -9, -9 \| 9, 9 \| -4096(\.0)? \|', r"Mid\.esp's partial form over Base\.esp's version"])
         sql('a worldspace with a name only: the rest is the version under it',
             "SELECT Name, Flags, WorldMapOffsetScale, WorldMapCellOffset, ObjectBoundsMin, ObjectBoundsMax, LandDefaults_DefaultWaterHeight FROM Worldspace WHERE FormKey = '000955:Base.esp';", [r'\| Over World \| \["SmallWorld"\] \| 1(\.0)? \| 2, 3, 4 \| -8, -8 \| 8, 8 \| -4096(\.0)? \|'])
-        g.ask('the same in record', ('record', 'partWorld'), [r'Under World', r'SmallWorld', r"Shown as the game has it: Mid\.esp's partial form over Base\.esp's version"])
+        g.ask('the same in record', ('record', 'partWorld'), [r'Under World', r'SmallWorld', r"Shown laid together: Mid\.esp's partial form over Base\.esp's version"])
     g.ask('profile says that it counts them as written', ('profile', 'Location.Name'), [r'(?i)partial form[^\n]*as its plugin wrote it'])
     # ---- what can't be laid over anything is shown as written, and why
     sql('nothing under it', "SELECT Data_Priority FROM Quest WHERE EditorID = 'oddNothing';", [r'\| 7 \|', r'oddNothing[^;]*as written: no version under it'])
     sql('a deleted version under it, and one of another type', "SELECT Name, Data_Priority, EditorID FROM Quest WHERE EditorID IN ('oddGone', 'oddPlace');", [r'\| +\| 7 \| oddGone \|', r'\| +\| 7 \| oddPlace \|', r"Gone\.esp's, is deleted", r"Odds\.esp's, is of another type \(LCTN\)"])
     g.ask('and nothing under it in record', ('record', 'oddNothing'), [r"can't be laid over anything here: no version under it"])
-    sql('one that deletes the record: as written, and said', "SELECT Name, Data_Priority, EditorID FROM Quest WHERE FormKey = '000A74:Odds.esp';", [r'\| oddDeleted \|', r"oddDeleted[^;]*as written: it deletes the record"], [r'Deleted name', r'\| 7 \|', r'shown as the game has it'])
-    g.ask('the same in record', ('record', '000A74:Odds.esp'), [r'it deletes the record', r"Last\.esp's version is a partial form"], [r'Deleted name', r'Priority \(DNAM\): 7', r'Shown as the game has it'])
+    sql('one that deletes the record: as written, and said', "SELECT Name, Data_Priority, EditorID FROM Quest WHERE FormKey = '000A74:Odds.esp';", [r'\| oddDeleted \|', r"oddDeleted[^;]*as written: it deletes the record"], [r'Deleted name', r'\| 7 \|', r"oddDeleted \([^)]*\): Last\.esp's partial form over"])
+    g.ask('the same in record', ('record', '000A74:Odds.esp'), [r'it deletes the record', r"Last\.esp's version is a partial form"], [r'Deleted name', r'Priority \(DNAM\): 7', r'Shown laid together'])
     if name == 'Fallout4': partial_texts_and_long_ids(g, sql)
     if name == 'Fallout4': return   # (of a FormKey held twice there, Mutagen reads the later one: the plugin isn't refused)
     sql('a version Mutagen refuses is passed over, and named', "SELECT Name, Data_Priority FROM Quest WHERE EditorID = 'oddRefused';", [r'\| Read name \| 7 \|'], [r'Refused name'])

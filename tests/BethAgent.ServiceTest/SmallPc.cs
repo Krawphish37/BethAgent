@@ -69,7 +69,7 @@ public static partial class T
             int pcMax = ServiceConfig.PcDefaults.WorkerMaxMB(budget);
             Check("smallpc: Service config gives this PC's defaults, and says they come from the PC",
                 real.Contains($"Workers: {pcWorkers} at once (workers, from this PC") && real.Contains($"One command: {MemoryInfo.GB(pcMax)} GB (workerMaxMB, from this PC")
-                && real.Contains($"The workers together: {MemoryInfo.GB(budget)} GB (serviceMaxMB, from this PC: half its memory)"),
+                && real.Contains($"The service and its workers together: {MemoryInfo.GB(budget)} GB (serviceMaxMB, from this PC: half its memory)"),
                 $"this PC: {total} MB, {Environment.ProcessorCount} cores: {Line(real, "Workers:")} / {Line(real, "One command:")}");
 
             // 2. Real settings: 3 workers, 2.5 GB a command

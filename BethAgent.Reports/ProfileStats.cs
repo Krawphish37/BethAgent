@@ -327,7 +327,7 @@ public sealed class TypeStatsReport(ReportSession session)
         foreach (var r in RecordPipeline.Read<Stepped>(sets, (in PipelineRecord rec, List<Stepped> output) =>
         {
             string rsig = rec.Plugin.Segment!.SignatureOf(rec.Header);
-            if (rec.Problem != PipelineProblem.None) { output.Add(new Stepped(rec.Set, rsig, rec.Header.Size, -1, rec.Header.IsCompressed, null, null, null)); return; }
+            if (rec.Problem != PipelineProblem.None) { output.Add(new Stepped(rec.Set, rsig, rec.Header.Size, -1, rec.Header.IsCompressed, null, null, null) { Entry = rec.EntryIndex }); return; }
             var (r0, owner, localized, sigOf) = resolvers[rec.Set];
             output.Add(Step(rec.Set, rsig, rec.Header.Size, rec.Header.IsCompressed, rec.Head, rec.Data, PlanOf(rsig), r0, owner, localized, sigOf, walkers) with { Plugin = rec.Plugin.Id, Entry = rec.EntryIndex });
         }))
@@ -336,7 +336,7 @@ public sealed class TypeStatsReport(ReportSession session)
                 byType[r.RecordSig] = t = new TypeStats { Sig = r.RecordSig, Name = names.GetValueOrDefault(r.RecordSig) ?? r.RecordSig };
             t.Records++;
             t.FileBytes += r.Stored + GameInfo.HeaderLength;
-            if (r.Subs == null) { t.Unreadable++; answer.Unreadable++; continue; }
+            if (r.Subs == null) { t.Unreadable++; answer.Unreadable++; answer.CouldNotRead(index, new RecordRef(sets[r.Set].Plugin.Id, r.Entry)); continue; }
             if (r.Problem != null)
             {
                 t.WalkProblems++;
@@ -383,7 +383,7 @@ public sealed class TypeStatsReport(ReportSession session)
         answer.Read.Add($"the subrecords of {ReportAnswer.N(answer.Records)} records of {ReportAnswer.Plural(answer.PluginsRead, "plugin")}, from the files' bytes on {PipelineOptions.DefaultThreads} threads (no record read through Mutagen)");
         foreach (var t in answer.Types.Where(t => t.WalkProblems > 0))
             answer.Notes.Add($"{t.Sig}: in {ReportAnswer.Plural(t.WalkProblems, "record")} the byte walk couldn't follow every link field (its links found before that are counted): {string.Join("; ", t.WalkProblemSamples.Select(x => $"{x.Why} ({index.Describe(new RecordRef(x.Plugin, x.Entry)).Label})"))}.");
-        if (answer.Unreadable > 0) answer.Notes.Add($"{ReportAnswer.Plural(answer.Unreadable, "record")} couldn't be read from the file (cut short, or compressed data that doesn't inflate): counted in the records and their size in the file, not in what they hold.");
+        if (answer.Unreadable > 0) answer.Notes.Add(answer.UnreadLine(answer.Unreadable, "only counted in the records and their size in the file, not in what they hold"));
         if (set.WinnersOnly) answer.Notes.Add("@winners: each record counts once, in the version the game uses.");
         set.SayLeftOut(answer.Notes, onlyType);
         return answer;

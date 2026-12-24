@@ -748,10 +748,10 @@ namespace BethAgent.Engine
                         try
                         {
                             kept = EngineRecords.For(eng, main, language).KeptInGame(new RecordRef(sp.P.Id, h.Entry), h.Field, out var laid);
-                            if (laid is { Why: not null }) answer.Note($"{ProblemNotes.Label(info)}: the game has {PartialForms.Say(main, laid)}.");
+                            if (laid is { Why: not null }) answer.Note($"{ProblemNotes.Label(info)}: what wins is {PartialForms.Say(main, laid)}.");
                         }
                         catch (RecordException) { }
-                        inCell += kept == true ? $" (the game keeps it under {over}'s partial form)" : $" (the game uses {over}'s version)";
+                        inCell += kept == true ? $" (the game keeps it under {over}'s partial form)" : kept == false ? $" ({over}'s partial form over it has another)" : $" (the game uses {over}'s version)";
                     }
                     answer.Line($"| {Cell(ProblemNotes.Label(info))} | {Cell(types.Label(info.Signature))} | {Cell(h.Field)} | {Cell(Around(h.Text, pattern))} | {Cell(inCell)} |");
                 }

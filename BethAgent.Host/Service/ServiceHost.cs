@@ -133,6 +133,15 @@ namespace BethAgent.Service
         static Job? _heavy;
         static readonly List<Worker> _heavyWaiters = new();
         static long _heavyRan, _heavyNoMemory, _heavyNotAllowed;
+        // What the service itself holds (GAPS S296). A finished answer is kept for up to an hour: for the next pages of a long one,
+        // for a caller that comes back with the job's number. Kept whole they came to 23.5 GB in a busy hour, and status
+        // spoke of the workers alone. So all of them together may take this much; above it the ones their callers already
+        // have go first, the oldest first.
+        const long KeptMaxBytes = 256L << 20;
+        static long _keptBytes, _passedBytes, _ownMB;
+        static DateTime _gaveBack = DateTime.MinValue;
+        static int _quietRounds;
+
         /// <summary>Calls cancelled by their key before the service had made their job (kept a minute).</summary>
         static readonly Dictionary<string, DateTime> _cancelledKeys = new();
 
@@ -146,6 +155,9 @@ namespace BethAgent.Service
             public string Game = "";
             public DateTime Created = DateTime.Now;
             public DateTime? Started, Finished;
+            /// <summary>What its answer takes while it is kept, and whether its caller has all of it.</summary>
+            public long KeptBytes;
+            public bool Given;
             public int Attempts;
             public bool Cancelled;
             public Worker? On;
@@ -239,7 +251,7 @@ namespace BethAgent.Service
             File.WriteAllText(Wire.MarkerPath(_home), $"{Environment.ProcessId}|{DateTime.Now:o}|{_exe}");
             Log($"Service started: process {Environment.ProcessId}, {Workers} workers; the service itself on .NET's {(System.Runtime.GCSettings.IsServerGC ? "server" : "workstation")} garbage collector");
             if (Home.OldDataLine(_home) is { } oldData) Log(oldData);
-            Log($"Scratch folder {_scratch}: {_scratchNote}. Workers together may hold {ServiceMaxMB} MB; a worker is stopped above {HardMB} MB.");
+            Log($"Scratch folder {_scratch}: {_scratchNote}. The service and its workers together may hold {ServiceMaxMB} MB; a worker is stopped above {HardMB} MB.");
             Log($"Indexes folder {(UsePacks ? Path.Combine(_home, "games", "<game>", "indexes") : Path.Combine(_home, "indexes"))}: {_indexesNote}.");
             Log(Cfg.MemoryLines()); // with the rewrite of an older bethagent.json, when this start made it (fix S20)
             try
@@ -450,9 +462,16 @@ namespace BethAgent.Service
                     try { req = line == null ? null : Wire.Deserialize<Request>(line); }
                     catch (System.Text.Json.JsonException) { }
                     reply = req == null ? new Reply { Done = true, Code = 2, Error = "The request couldn't be read." } : await Answer(req);
-                    using var w = Wire.Writer(pipe);
-                    await w.WriteLineAsync(Wire.Serialize(reply));
-                    await w.FlushAsync();
+                    if (reply.Out.Length + reply.Err.Length + (reply.Answer?.Length ?? 0) > Wire.LongAnswer) await Task.Run(() => Wire.Send(pipe, reply));
+                    else
+                    {
+                        using var w = Wire.Writer(pipe);
+                        await w.WriteLineAsync(Wire.Serialize(reply));
+                        await w.FlushAsync();
+                    }
+                    // The caller has the whole answer, or its last page: it is the first to go when the kept ones take too much
+                    if (reply.Done && reply.Job is { } id && req?.Op is "run" or "job" or "more" && reply.More?.Cursor?.StartsWith(id + "@", StringComparison.Ordinal) != true)
+                        lock (Gate) if (_jobs.TryGetValue(id, out var given)) given.Given = true;
                     if (req?.Op == "stop") { await Task.Delay(200); Stopping.Cancel(); }
                 }
             }
@@ -478,7 +497,7 @@ namespace BethAgent.Service
                         if (req.Cursor != null) return More(req);
                         Job? j;
                         lock (Gate) _jobs.TryGetValue(req.Job ?? "", out j);
-                        if (j == null) return Shape(null, new Reply { Done = true, Code = 2, Error = $"No job {req.Job} (results are kept for an hour)." }, req);
+                        if (j == null) return Shape(null, new Reply { Done = true, Code = 2, Error = $"No job {req.Job} (results are kept for up to an hour)." }, req);
                         return Shape(j, await Wait(j, req.WaitMs), req);
                     }
                 case "run":
@@ -614,7 +633,7 @@ namespace BethAgent.Service
                 if (at > 0 && int.TryParse(cursor[(at + 1)..], out line) && line >= 0) _jobs.TryGetValue(cursor[..at], out j);
             if (j == null || !j.Done.Task.IsCompletedSuccessfully)
             {
-                const string gone = "Error: that cursor is no longer kept (answers are kept for an hour, and not across a service restart). Fix: run the command again.";
+                const string gone = "Error: that cursor is no longer kept (answers are kept for up to an hour, long ones shorter when there are many, and not across a service restart). Fix: run the command again.";
                 return new Reply { Done = true, Code = 2, Error = gone, Failure = new FailInfo { Message = gone, Fix = "run the command again." } };
             }
             return Page(j, j.Done.Task.Result, line, req.PageChars > 0 ? req.PageChars : DefaultPageChars);
@@ -827,6 +846,8 @@ namespace BethAgent.Service
         }
 
         static long WorkersMB() => _workers.Where(w => !w.Retiring).Sum(w => w.MemMB);
+        /// <summary>The workers and the service itself: what serviceMaxMB is held against.</summary>
+        static long TogetherMB() => WorkersMB() + _ownMB;
 
         static void Pump()
         {
@@ -835,16 +856,16 @@ namespace BethAgent.Service
             {
                 bool busy = _workers.Any(w => w.Current != null);
                 if (!MemoryOk() && busy) break;
-                if (WorkersMB() > ServiceMaxMB)
+                if (TogetherMB() > ServiceMaxMB)
                 {
-                    // The workers together are over the service's limit. Idle ones give their memory back first, biggest
+                    // The service and its workers together are over the service's limit. Idle ones give their memory back first, biggest
                     // first. If the busy ones alone are over it, nothing new starts until one finishes.
                     foreach (var idle in _workers.Where(w => w.Ready && w.Current == null && !w.Retiring && w.MemMB > 256).OrderByDescending(w => w.MemMB).ToList())
                     {
-                        if (WorkersMB() <= ServiceMaxMB) break;
-                        Retire(idle, $"the workers together held more than the service's {ServiceMaxMB} MB");
+                        if (TogetherMB() <= ServiceMaxMB) break;
+                        Retire(idle, $"the service and its workers together held more than the service's {ServiceMaxMB} MB");
                     }
-                    if (WorkersMB() > ServiceMaxMB && busy) break;
+                    if (TogetherMB() > ServiceMaxMB && busy) break;
                 }
                 // Never more commands at once than the setting (fix S21): workers above it exist only while others wait
                 // for the heavy lane or another's build, and don't count while they wait
@@ -884,7 +905,7 @@ namespace BethAgent.Service
                 spare = 0;
                 if (GameWanting() is { } alone && Spawn(game: alone)) { spare++; Log($"Memory: {MemoryInfo.AvailableMB()} MB available, under the {Cfg.HoldNewWorkBelowMB} MB new work waits for. Nothing else runs, so one worker starts for {alone} all the same."); }
             }
-            for (int started = 0; started < 64 && memoryOk && (WorkersMB() <= ServiceMaxMB || !_workers.Any(w => w.Current != null)); started++)
+            for (int started = 0; started < 64 && memoryOk && (TogetherMB() <= ServiceMaxMB || !_workers.Any(w => w.Current != null)); started++)
             {
                 // The game whose waiting commands have the fewest workers free or starting; else one more kept ready
                 string? game = GameWanting() ?? (spare < MinIdle ? _lastGame : null);
@@ -1413,6 +1434,43 @@ namespace BethAgent.Service
             job.On = null;
             job.Done.TrySetResult(reply);
             ReleaseHeavy(job);
+            job.KeptBytes = 4096 + 2L * (reply.Out.Length + reply.Err.Length + (reply.Error?.Length ?? 0));
+            _keptBytes += job.KeptBytes; _passedBytes += job.KeptBytes;
+            if (_keptBytes <= KeptMaxBytes) return;
+            // Too much together: the long ones go, those their callers have first, the oldest first. Not the one just made: whoever
+            // waits for it has it, and the next page of it may be asked. (A caller that waits for a dropped one still gets it.)
+            foreach (var old in _jobs.Values.Where(j => j.Finished != null && j != job).OrderBy(j => j.KeptBytes < 256 << 10).ThenBy(j => !j.Given).ThenBy(j => j.Finished).ToList())
+            {
+                if (_keptBytes <= KeptMaxBytes) break;
+                Forget(old);
+            }
+        }
+
+        /// <summary>A finished job and its answer aren't kept any longer (call with Gate held).</summary>
+        static void Forget(Job job)
+        {
+            if (!_jobs.Remove(job.Id)) return;
+            _keptBytes -= job.KeptBytes; job.KeptBytes = 0;
+        }
+
+        /// <summary>
+        /// The service's own memory, once a second. What answers have left behind in it goes back to Windows: .NET keeps freed
+        /// memory for itself for as long as the PC has some, which on a big one is gigabytes. After many long answers at once, or a
+        /// minute after the last; not when the service holds little more than the answers it keeps.
+        /// </summary>
+        static void GiveBack()
+        {
+            _ownMB = Math.Max(0, MemoryInfo.OwnPrivateMB());
+            long passed = Interlocked.Read(ref _passedBytes), kept = Interlocked.Read(ref _keptBytes) >> 20;
+            var since = DateTime.Now - _gaveBack;
+            if (passed > 0) _quietRounds = 0;
+            // (four rounds more once it is quiet: .NET lets its buffers for reuse go only when it cleans up a minute after their last use)
+            if (_ownMB < 256 + kept + kept / 2 || _quietRounds >= 4 || since < TimeSpan.FromSeconds(passed > KeptMaxBytes ? 5 : 60)) return;
+            if (passed == 0) _quietRounds++;
+            lock (Gate) _passedBytes -= passed;
+            GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            _gaveBack = DateTime.Now;
+            _ownMB = Math.Max(0, MemoryInfo.OwnPrivateMB());
         }
 
         static void Kill(Worker w, string reason)
@@ -1472,13 +1530,14 @@ namespace BethAgent.Service
                         foreach (var k in _cancelledKeys.Where(kv => DateTime.Now - kv.Value > TimeSpan.FromMinutes(1)).Select(kv => kv.Key).ToList())
                             _cancelledKeys.Remove(k);
                         foreach (var id in _jobs.Where(kv => kv.Value.Finished is { } f && DateTime.Now - f > TimeSpan.FromHours(1)).Select(kv => kv.Key).ToList())
-                            _jobs.Remove(id);
+                            Forget(_jobs[id]);
                         foreach (var lane in _lanes.Where(kv => kv.Value.Count == 0).Select(kv => kv.Key).ToList())
                             if (!_jobs.Values.Any(j => j.Agent == lane && !j.Done.Task.IsCompleted)) { _lanes.Remove(lane); _laneOrder.Remove(lane); }
                         if (_rr >= _laneOrder.Count) _rr = 0;
                         RetireExtraIdle();
                         Pump();
                     }
+                    GiveBack();
                     if (DateTime.Now - lastGc > TimeSpan.FromSeconds(60)) { lastGc = DateTime.Now; CleanFiles(); }
                     lock (Gate) { IndexSweep(); Pump(); }
                 }
@@ -1534,6 +1593,7 @@ namespace BethAgent.Service
             lock (Gate)
             {
                 sb.AppendLine($"Service running since {Started:yyyy-MM-dd HH:mm} (process {Environment.ProcessId}). Answered {_served} command(s): {_failed} with errors, {_crashed} worker crash(es), {_retried} retried, {_killed} stopped (time, memory or cancel), {_rejected} turned away (busy).");
+                if (MemoryInfo.UnderMo2) sb.AppendLine("Started by Mod Organizer 2: it reads the mods and the load order of the MO2 profile it was started with. After a change in MO2, run 'Service restart' from MO2 again.");
                 sb.AppendLine($"Workers: {_workers.Count} (up to {Workers} running at once; {MinIdle} kept ready{(_extraRetired > 0 ? $"; {_extraRetired} started while others waited retired once idle" : "")}). Each command may take {JobTimeout.TotalMinutes:0} min; a worker is replaced after {RecycleJobs} commands or {RecycleMB / 1024.0:0.#} GB.");
                 if (UsePacks) sb.AppendLine($"Game packs: {(Packs.All().Count == 0 ? "none" : string.Join(", ", Packs.All().Select(p => p.Game)))}{(Packs.Default() is { } d && Packs.All().Count > 1 ? $" (used when no game is named: {d.Game})" : "")}. Each game's indexes and state are in its own folder under {Path.Combine(_home, "games")}.");
                 if (UsePacks) foreach (var refused in Packs.Refused()) sb.AppendLine("  Not used: " + Packs.RefusedLine(refused)["Error: ".Length..]);
@@ -1554,9 +1614,9 @@ namespace BethAgent.Service
                 int idxQueued = _lanes.TryGetValue(IndexLane, out var il) ? il.Count : 0;
                 sb.AppendLine($"Indexer: {(idx != null ? $"running on worker {idx.Id}" : "idle")}; {idxQueued} waiting. Since start: {_indexRan} run(s), gave way to an agent {_indexGaveWay} time(s).");
                 sb.AppendLine($"History (changes): {(!HistoryOn ? "no look by the service (historyLook is off in bethagent.json): only changes takes one" : $"looked at with the header index, at the start and {ServiceConfig.EveryText(Cfg.PluginCheckSeconds)} while idle (pluginCheckSeconds); the last: {_historyState}")}");
-                long total = MemoryInfo.TotalMB(), together = WorkersMB();
+                long total = MemoryInfo.TotalMB(), together = TogetherMB();
                 long avail = MemoryInfo.AvailableMB();
-                sb.AppendLine($"Memory: the workers together hold {together} MB of the {ServiceMaxMB} MB the service may use{(together > ServiceMaxMB ? " (over: no new command starts until some is given back)" : "")}. "
+                sb.AppendLine($"Memory: the workers hold {together - _ownMB} MB and the service itself {_ownMB} MB (finished answers it keeps for up to an hour: {_keptBytes >> 20} MB, at most {KeptMaxBytes >> 20}), together {together} MB of the {ServiceMaxMB} MB the service may use{(together > ServiceMaxMB ? " (over: no new command starts until some is given back)" : "")}. "
                     + $"A worker is stopped above {HardMB / 1024.0:0.#} GB. Windows has {avail} MB available of {total} MB{(avail >= 0 && avail < FloorMB ? $", under the floor of {FloorMB} MB" : _short ? ", just above the floor: new commands wait" : "")}. "
                     + $"Since start: the PC ran short {_shortEpisodes} time(s){(_shortEpisodes > 0 ? $" (lowest {_lowestAvailMB} MB available)" : "")}, the indexer gave way {_shortPauses} time(s) for it, {_shortStops} command(s) stopped for it.");
                 foreach (var line in Cfg.MemoryLines().Split('\n')) sb.AppendLine(line);

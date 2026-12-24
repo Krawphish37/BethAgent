@@ -260,7 +260,7 @@ namespace BethAgent.Engine
                 var chain = !pick.ByPath && pick.IsWinner && string.IsNullOrWhiteSpace(ask.Plugin) ? engine.PartialWinner(pick.Ref) : null;
                 if (chain is { Why: null }) foreach (var u in chain.Under) Use(pick.Ix, pick.Ix.Plugins[u.Plugin]);
                 try { rec = engine.LoadAsGame(pick.Ref, chain); } finally { engine.AllowHeavy = wasHeavy; }
-                if (rec.Partial != null) answer.Note($"Its links as the game has it: {PartialForms.Say(pick.Ix, rec.Partial)}.");
+                if (rec.Partial != null) answer.Note($"Its links are those of {PartialForms.Say(pick.Ix, rec.Partial)}. The game may use less of a partial form than that.");
                 if ((rec.NotLaid ?? (chain is { Why: not null } ? chain : null)) is { } not) answer.Note($"Its links are those of {PartialForms.Say(pick.Ix, not)}.");
                 var sink = RecordLinks.Collector(indexed: true);
                 RecordLinks.Walk(rec.Record, sink);
@@ -777,7 +777,7 @@ namespace BethAgent.Engine
                             {
                                 PartialChain? laid = null;
                                 if (v is { Winner: >= 0 }) kept = EngineFor(main).KeptInGame(r, h.Field, out laid);
-                                if (laid is { Why: not null }) answer.Note($"{ProblemNotes.Label(info)}: the game has {PartialForms.Say(main, laid)}.");
+                                if (laid is { Why: not null }) answer.Note($"{ProblemNotes.Label(info)}: what wins is {PartialForms.Say(main, laid)}.");
                             }
                             catch (RecordException) { }
                             wins = kept == true ? $"yes, under {over}'s partial form" : over != null ? $"no: {over} wins" : p.LeftOutShort != null ? $"no: {p.LeftOutShort}" : "no: not loaded";

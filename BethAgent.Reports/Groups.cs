@@ -270,22 +270,25 @@ public sealed class GroupsAnswer : ReportAnswer
         return $"{counts}: {string.Join(", ", r.AloneNames.Take(names))}{(r.Alone.Count > names ? $", … {N(r.Alone.Count - names)} more" : "")}";
     }
 
+    static bool Unknown20 => GameInfo.HeaderLength == 24;
+
     static string Pct(long part, long whole) => whole == 0 ? "0%" : (100.0 * part / whole).ToString(part == whole || part == 0 ? "0" : "0.#", CultureInfo.InvariantCulture) + "%";
 
     protected override void Render(ReportBody body, ReportTextOptions options)
     {
         long n = ByType.Values.Sum(s => s.N);
         string scope = $"{Set.Shown}{(Type != null ? $", the {Type} top group" : "")}{(Only is { } at ? $", the group at 0x{at:X} and the groups right inside it" : "")}";
-        body.Head.Add($"GRUP headers of {scope}: {Plural(n, "group")} in {Plural(PluginsRead, "plugin")}; the Unknown (bytes 20-23) is set in {N(ByType.Values.Sum(s => s.NonZero))}.");
+        body.Head.Add($"GRUP headers of {scope}: {Plural(n, "group")} in {Plural(PluginsRead, "plugin")}{(Unknown20 ? $"; the Unknown (bytes 20-23) is set in {N(ByType.Values.Sum(s => s.NonZero))}" : "")}.");
         body.Head.Add("");
-        body.Head.Add("| Group type | Groups | Plugins | Unknown set | Unknown values | Plugins that set it | Stamp 0 | Version 0 |");
-        body.Head.Add("|---|---|---|---|---|---|---|---|");
+        // (Oblivion's group headers end at byte 20: no Unknown, and no column for it)
+        body.Head.Add($"| Group type | Groups | Plugins |{(Unknown20 ? " Unknown set | Unknown values | Plugins that set it |" : "")} Stamp 0 | Version 0 |");
+        body.Head.Add($"|---|---|---|{(Unknown20 ? "---|---|---|" : "")}---|---|");
         foreach (var s in ByType.Values)
         {
             var values = s.Values.OrderByDescending(v => v.Value).ThenBy(v => v.Key).Take(6).Select(v => $"{v.Key} ×{N(v.Value)}");
             var setters = s.PluginsNonZero.OrderByDescending(v => v.Value).ThenBy(v => v.Key, StringComparer.OrdinalIgnoreCase).Take(options.Detail ? 40 : 4).Select(v => $"{v.Key} {N(v.Value)}").ToList();
             if (s.PluginsNonZero.Count > setters.Count) setters.Add($"… {s.PluginsNonZero.Count - setters.Count} more");
-            body.Head.Add($"| {s.GroupType} {GroupsReport.TypeName(s.GroupType)} | {N(s.N)} | {N(s.Plugins.Count)} | {N(s.NonZero)} ({Pct(s.NonZero, s.N)}) | {string.Join("; ", values)}{(s.Values.Count > 6 ? $"; … {s.Values.Count - 6} more" : "")} | {Cell(string.Join("; ", setters))} | {N(s.StampZero)} | {N(s.VersionZero)} |");
+            body.Head.Add($"| {s.GroupType} {GroupsReport.TypeName(s.GroupType)} | {N(s.N)} | {N(s.Plugins.Count)} |{(Unknown20 ? $" {N(s.NonZero)} ({Pct(s.NonZero, s.N)}) | {string.Join("; ", values)}{(s.Values.Count > 6 ? $"; … {s.Values.Count - 6} more" : "")} | {Cell(string.Join("; ", setters))} |" : "")} {N(s.StampZero)} | {N(s.VersionZero)} |");
         }
         if (!Listed)
         {
@@ -294,12 +297,12 @@ public sealed class GroupsAnswer : ReportAnswer
             return;
         }
         body.Head.Add("");
-        body.Head.Add("| Position | Depth | Group type | Label | Stamp | Version | Unknown | Size | Records | Groups | Records in file order | With no group of their own |");
-        body.Head.Add("|---|---|---|---|---|---|---|---|---|---|---|---|");
+        body.Head.Add($"| Position | Depth | Group type | Label | Stamp | Version |{(Unknown20 ? " Unknown |" : "")} Size | Records | Groups | Records in file order | With no group of their own |");
+        body.Head.Add($"|---|---|---|---|---|---|{(Unknown20 ? "---|" : "")}---|---|---|---|---|");
         body.RowNoun = "groups";
         bool many = Set.Plugins.Count > 1;
         foreach (var r in Rows)
-            body.Rows.Add($"| {(many ? r.Plugin + " " : "")}0x{r.Offset:X} | {r.Depth} | {r.GroupType} {GroupsReport.TypeName(r.GroupType)} | {Cell(r.LabelText)} | {r.Stamp} | {r.Version} | {r.Unknown}{(r.Unknown != 0 ? $" (0x{r.Unknown:X8})" : "")} | {N(r.Size)} | {N(r.Records)} | {N(r.Groups)} | {Holds(r, options.Detail)} | {Cell(WithoutGroup(r, options.Detail))} |");
+            body.Rows.Add($"| {(many ? r.Plugin + " " : "")}0x{r.Offset:X} | {r.Depth} | {r.GroupType} {GroupsReport.TypeName(r.GroupType)} | {Cell(r.LabelText)} | {r.Stamp} | {r.Version} |{(Unknown20 ? $" {r.Unknown}{(r.Unknown != 0 ? $" (0x{r.Unknown:X8})" : "")} |" : "")} {N(r.Size)} | {N(r.Records)} | {N(r.Groups)} | {Holds(r, options.Detail)} | {Cell(WithoutGroup(r, options.Detail))} |");
         if (Rows.Count == 0) body.Empty = Type != null ? $"No plugin read has a {Type} top group." : "The plugins read have no groups.";
     }
 
@@ -317,6 +320,7 @@ public sealed class GroupsAnswer : ReportAnswer
             ["distinctUnknown"] = s.Values.Count,
             ["pluginsThatSetIt"] = new JsonObject(s.PluginsNonZero.OrderByDescending(v => v.Value).ThenBy(v => v.Key, StringComparer.OrdinalIgnoreCase).Select(v => KeyValuePair.Create(v.Key, (JsonNode?)v.Value))),
         }).ToArray());
+        if (!Unknown20) foreach (var g in json["groupTypes"]!.AsArray()) foreach (var name in new[] { "unknownSet", "unknownIsStamp", "unknownValues", "distinctUnknown", "pluginsThatSetIt" }) g!.AsObject().Remove(name);
         if (Listed)
         {
             json["groupsTotal"] = Rows.Count;
@@ -329,6 +333,7 @@ public sealed class GroupsAnswer : ReportAnswer
                 ["canHaveGroup"] = new JsonObject(r.CanHave.Select(c => KeyValuePair.Create(c.Key, (JsonNode?)c.Value))), ["withoutGroup"] = r.Alone.Count,
                 ["withoutGroupNames"] = new JsonArray(r.AloneNames.Select(a => (JsonNode)a).ToArray()),
             }).ToArray());
+            if (!Unknown20) foreach (var g in json["groups"]!.AsArray()) g!.AsObject().Remove("unknown");
             if (Rows.Count > JsonRows) json["groupsCut"] = $"the first {JsonRows:N0} of {Rows.Count:N0} groups; narrow with type or group, or page through the text form";
         }
     }

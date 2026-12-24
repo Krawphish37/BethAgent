@@ -419,7 +419,7 @@ namespace BethAgent.Service
             long total = MemoryInfo.TotalMB();
             var sb = new System.Text.StringBuilder();
             sb.Append($"Memory settings: this PC has {(total > 0 ? MemoryInfo.GB(total) + " GB" : "an unknown amount of memory")} and {MemoryInfo.Cores()} cores. In effect:");
-            sb.Append($"\n{indent}The workers together: {MemoryInfo.GB(ServiceMaxMB)} GB (serviceMaxMB, {From.ServiceMaxMB}). Above it no new command starts.");
+            sb.Append($"\n{indent}The service and its workers together: {MemoryInfo.GB(ServiceMaxMB)} GB (serviceMaxMB, {From.ServiceMaxMB}). Above it no new command starts.");
             sb.Append($"\n{indent}Workers: {Workers} at once (workers, {From.Workers}).");
             sb.Append($"\n{indent}One command: {MemoryInfo.GB(WorkerMaxMB)} GB (workerMaxMB, {From.WorkerMaxMB}). Above it the command is stopped. A heavy command has its own allowance; the indexer's jobs may use {MemoryInfo.GB(Math.Max(WorkerMaxMB, IndexAllowanceMB))} GB.");
             sb.Append($"\n{indent}A worker is replaced after a command that left it above {MemoryInfo.GB(WorkerRecycleMB)} GB (workerRecycleMB, {From.WorkerRecycleMB}).");
@@ -445,7 +445,7 @@ namespace BethAgent.Service
             try { text = File.Exists(PathFor(home)) ? File.ReadAllText(PathFor(home)) : ""; }
             catch (IOException) { return ""; }
             var unused = new[] { "warmup", "dataCapGB" }.Where(k => System.Text.RegularExpressions.Regex.IsMatch(text, "\"" + k + "\"\\s*:", System.Text.RegularExpressions.RegexOptions.IgnoreCase)).ToList();
-            return unused.Count == 0 ? "" : $"\nNo longer used: {string.Join(" and ", unused)} in bethagent.json (they were for the older commands' tables, removed in 2.0). They change nothing; delete them when you like.";
+            return unused.Count == 0 ? "" : $"\nNo longer used: {string.Join(" and ", unused)} in bethagent.json (they were SFSearch's, for tables that BethAgent doesn't make). They change nothing; delete them when you like.";
         }
     }
 }

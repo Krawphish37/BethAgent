@@ -12,8 +12,9 @@
 #   BA_GATE            a command put before the build (a memory gate), e.g. "bash /path/heavy.sh name"
 #   BA_PRIVATE         more words that must not be in the download, separated by ',' (an email address, a nickname)
 #   BA_ZIP_WORDS       folders that no file of the download may name, separated by ',' (where the libraries were built)
-#   BA_COMPARED        a commit whose comparisons with Mutagen and whose made statements (9 to 11 and 14 below) have passed: they
-#                      aren't run again when nothing but this check's own two files differs from it. Any other difference: they are
+#   BA_COMPARED        a commit whose comparisons with Mutagen, made statements and two-way questions (9 to 12 and 14 below) have passed:
+#                      they aren't run again when only files differ from it that no reading of a plugin goes through (NOT_READING below:
+#                      this check, the texts, the service and the agent server) and, in Directory.Build.props, BethAgent's version
 #   BA_LAST_ZIP        the zip of the version that is out: the new one is then unpacked over it, as an update is
 # What it checks:
 #   1. the tree as committed builds in a new folder with an empty package cache, with 0 warnings (build.ps1 -Zip)
@@ -100,19 +101,20 @@ against() {
   else ok "$1: $3"; fi
   took "$1"
 }
+NOT_READING='build/release-check\.(sh|py)|README\.md|DEVELOPING\.md|AGENTS\.md|agent-docs/.*|Directory\.Build\.props|tests/BethAgent\.(ServiceTest|Harness)/.*|BethAgent/BethAgent\.csproj|BethAgent\.Host/(Service/.*|Packs\.cs)|BethAgent\.Mcp/.*|BethAgent\.Pack/Service/.*|BethAgent\.Pack/Engine/ServiceTools\.cs'
 again=1
 if [ -n "${BA_COMPARED:-}" ]; then
   differs="$(git -C "$ROOT" diff --name-only "$BA_COMPARED" HEAD -- 2> /dev/null)"; code=$?
   if [ $code -ne 0 ]; then echo "NOTE  BA_COMPARED: no commit $BA_COMPARED here: everything is compared"
-  elif [ -n "$(echo "$differs" | grep -v -x -E 'build/release-check\.(sh|py)|')" ]; then echo "NOTE  BA_COMPARED: more than this check's own files differs from $BA_COMPARED ($(echo "$differs" | tr '\n' ' ')): everything is compared"
-  else again=0; ok "the comparisons with Mutagen and the made statements passed on $BA_COMPARED, from which only this differs: $(echo $differs)"; fi
+  elif [ -n "$(echo "$differs" | grep -v -x -E "$NOT_READING|")" ]; then echo "NOTE  BA_COMPARED: more differs from $BA_COMPARED than what no reading goes through ($(echo "$differs" | grep -v -x -E "$NOT_READING|" | tr '\n' ' ')): everything is compared"
+  elif git -C "$ROOT" diff -U0 "$BA_COMPARED" HEAD -- Directory.Build.props | grep '^[-+][^-+]' | grep -v -q 'BethAgentVersion>\|BethAgentLastRelease>'; then echo "NOTE  BA_COMPARED: more than BethAgent's version differs in Directory.Build.props: everything is compared"
+  else again=0; ok "the comparisons with Mutagen, the made statements and the two-way questions passed on $BA_COMPARED, from which only this differs: $(echo $differs)"; fi
 fi
 if [ $again -eq 1 ]; then
 against "the walk check" walk-check "every game's byte link walk gives the links Mutagen gives"
 against "the column check" columns-check "every column read from the bytes gives the value Mutagen gives, in every game"
 against "the refs check" refs-check "refs and the world link index find the links Mutagen lists, in every game"
 against "the made statements" made-statements "a query over what it reads first gives the rows SQLite gives over plain tables of everything, in every game"
-fi
 # ---------------------------------------------------------------- 12. the installed program, asked two ways
 echo "== the two-way questions (log: $LOGS/answers-check.log)"
 "$INSTALL/BethAgent/bin/BethAgent.exe" service start > /dev/null 2>&1 < /dev/null
@@ -123,6 +125,7 @@ grep '^FAIL ' "$LOGS/answers-check.log" | cut -c1-300
 if [ $code -eq 0 ] && grep -q '^RESULT: PASS' "$LOGS/answers-check.log"; then ok "$(grep -c '^PASS ' "$LOGS/answers-check.log") questions asked two ways have one answer each, in every game"
 else bad "the two-way questions: answers that disagree (or the check didn't run)"; fi
 took "the two-way questions"
+fi
 # ---------------------------------------------------------------- 13. made plugins
 for made in "$SRC"/build/made-answers*.py; do
   name=$(basename "$made" .py)

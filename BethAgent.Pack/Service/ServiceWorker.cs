@@ -41,6 +41,7 @@ namespace BethAgent.Service
         {
             lock (_wLock)
             {
+                if ((e.Out?.Length ?? 0) + (e.Err?.Length ?? 0) > Wire.LongAnswer) { _w!.Flush(); Wire.Send(_w.BaseStream, e); return; }
                 _w!.WriteLine(Wire.Serialize(e));
                 _w.Flush();
             }

@@ -27,7 +27,7 @@ public static partial class T
         .Select(p => char.ToLowerInvariant(p.Name[0]) + p.Name[1..]).ToList();
 
     /// <summary>The settings whose default is worked out from the PC: their text must say what it comes to here.</summary>
-    static readonly string[] FromThePc = { "workers", "workerRecycleMB", "workerMaxMB", "serviceMaxMB", "memoryFloorMB", "workerGarbageCollector", "pluginsTxt", "champollion" };
+    static readonly string[] FromThePc = { "workers", "workerRecycleMB", "workerMaxMB", "serviceMaxMB", "memoryFloorMB", "workerGarbageCollector", "champollion" };
 
     static async Task SettingsTextTest()
     {
@@ -125,7 +125,7 @@ public static partial class T
     static readonly HashSet<string> KnownSettingVariables = new()
     {
         "BETHAGENT_ASK_BEFORE_HEAVY", "BETHAGENT_WORKERS", "BETHAGENT_JOB_MINUTES", "BETHAGENT_WORKER_RECYCLE_MB", "BETHAGENT_WORKER_MAX_MB", "BETHAGENT_WORKER_JOBS", "BETHAGENT_SERVICE_MAX_MB",
-        "BETHAGENT_MEMORY_FLOOR_MB", "BETHAGENT_HEAVY_MIN_MB", "BETHAGENT_HEAVY_SPARE_MB", "BETHAGENT_HEAVY_JOB_MINUTES", "BETHAGENT_QUEUE_LIMIT", "BETHAGENT_CHAMPOLLION", "BETHAGENT_PLUGINS_TXT",
+        "BETHAGENT_MEMORY_FLOOR_MB", "BETHAGENT_HEAVY_MIN_MB", "BETHAGENT_HEAVY_SPARE_MB", "BETHAGENT_HEAVY_JOB_MINUTES", "BETHAGENT_QUEUE_LIMIT", "BETHAGENT_CHAMPOLLION", "BETHAGENT_PLUGINS_TXT", "BETHAGENT_SCRATCH_MAX_GB",
     };
 
     /// <summary>What PcDefaults gives on this PC with every memory setting at 0.</summary>

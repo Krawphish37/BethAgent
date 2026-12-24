@@ -14,6 +14,9 @@
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <!-- Two starts are compiled in: the engine's, and the agent server's (BethAgent.Mcp, run as "BethAgent.exe mcp") -->
     <StartupObject>BethAgent.Program</StartupObject>
+    <!-- Not marked for Windows' hardware-enforced stack protection (CET), as the SDK does by itself: Mod Organizer 2 loads its file
+         system library into every program it starts, and a marked one crashes there before its first line (0xC0000005, GAPS S301) -->
+    <CETCompat>false</CETCompat>
   </PropertyGroup>
 
   <!-- The agent server's code, so one program serves agents too. Same packages and versions as BethAgent.Mcp.csproj. -->

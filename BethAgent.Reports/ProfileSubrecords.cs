@@ -122,7 +122,7 @@ public sealed class SubrecordsReport(ReportSession session)
                 ofType[rsig] = ofType.GetValueOrDefault(rsig) + 1;
                 answer.Records++;
                 answer.Bytes += entry.Size;
-                if (entry.Offset + GameInfo.HeaderLength + entry.Size > length) { answer.Unreadable++; continue; }
+                if (entry.Offset + GameInfo.HeaderLength + entry.Size > length) { answer.Unreadable++; answer.CouldNotRead(index, new RecordRef(p.Id, e)); continue; }
                 var data = new byte[entry.Size];
                 // (a record with no data may be the last thing in the file: nothing to read there)
                 if (data.Length > 0) view.ReadArray(entry.Offset + GameInfo.HeaderLength, data, 0, data.Length);
@@ -136,7 +136,7 @@ public sealed class SubrecordsReport(ReportSession session)
                         z.ReadExactly(body);
                         answer.Inflated++;
                     }
-                    catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or ArgumentException) { answer.Unreadable++; continue; }
+                    catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or ArgumentException) { answer.Unreadable++; answer.CouldNotRead(index, new RecordRef(p.Id, e)); continue; }
                 }
                 Array.Clear(counts);
                 Step(body, want, counts);
@@ -163,7 +163,7 @@ public sealed class SubrecordsReport(ReportSession session)
         }
         foreach (var h in answer.Holders) h.Of = allOfType.GetValueOrDefault(h.RecordSig);
         answer.Read.Add($"the subrecords of {ReportAnswer.N(answer.Records)} records ({Sizes.Text(answer.Bytes)} as stored, {ReportAnswer.N(answer.Inflated)} inflated) of {ReportAnswer.Plural(answer.PluginsRead, "plugin")}, from the files' bytes (no record read through Mutagen)");
-        if (answer.Unreadable > 0) answer.Notes.Add($"{ReportAnswer.Plural(answer.Unreadable, "record")} couldn't be read from the file (cut short, or compressed data that doesn't inflate) and aren't counted.");
+        if (answer.Unreadable > 0) answer.Notes.Add(answer.UnreadLine(answer.Unreadable, answer.Unreadable == 1 ? "isn't counted" : "aren't counted"));
         if (set.WinnersOnly) answer.Notes.Add("@winners: each record counts once, in the version the game uses.");
         set.SayLeftOut(answer.Notes, onlyType);
         // What the schema allows, beside what the data holds

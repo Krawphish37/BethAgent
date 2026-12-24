@@ -180,7 +180,7 @@ namespace BethAgent.Engine
         public const string Help = """
             job <job> [--wait-seconds N] [--cancel]
               Collects the answer of a command the service is still running (a tool call that came back with a job number),
-              or cancels it. Answers are kept for an hour. 'Service status' lists the commands that run and wait, with
+              or cancels it. Answers are kept for up to an hour. 'Service status' lists the commands that run and wait, with
               their job numbers: a command goes on when the program that asked it was closed.
               Exit code: the collected command's own; 2 an error (one line, Error: ... Fix: ...), such as a job that doesn't exist.
             """;
@@ -218,7 +218,7 @@ namespace BethAgent.Engine
                 if (r.Error != null)
                 {
                     string error = r.Error.StartsWith("Error: ", StringComparison.Ordinal) ? r.Error[7..] : r.Error;
-                    JobContext.Fail(error.StartsWith("No job ", StringComparison.Ordinal) ? $"there is no job {job}" : error, "check the job number: answers are kept for an hour, and not across a service restart", 2);
+                    JobContext.Fail(error.StartsWith("No job ", StringComparison.Ordinal) ? $"there is no job {job}" : error, "check the job number: answers are kept for up to an hour, and not across a service restart", 2);
                     return;
                 }
                 if (cancel) { Console.Write(r.Out.Length > 0 ? r.Out : $"Job {job} was cancelled.\n"); return; }

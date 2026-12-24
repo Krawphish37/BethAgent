@@ -260,7 +260,7 @@ public static partial class McpTest
         {
             string status = await sut.ServiceStatus();
             var workers = Regex.Matches(status, @"worker (\d+) \(process \d+\): [^,]+, (\d+) done, (\d+) MB").Select(m => $"worker {m.Groups[1].Value}: {m.Groups[3].Value} MB after {m.Groups[2].Value} commands").ToList();
-            var together = Regex.Match(status, @"the workers together hold (\d+) MB");
+            var together = Regex.Match(status, @"together (\d+) MB of the");
             res.Memory = $"the workers together hold {together.Groups[1].Value} MB ({string.Join("; ", workers)})";
             Console.WriteLine("Memory after the test: " + res.Memory);
         }

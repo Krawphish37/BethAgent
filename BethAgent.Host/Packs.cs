@@ -28,10 +28,11 @@ namespace BethAgent
         /// what the two say to each other (Service\Protocol.cs), the environment variables a pack is started with,
         /// and the folders a pack is given. A pack's pack.json states the number it was built for; the engine uses a
         /// pack only when it is this number, and says which download brings the two together when it is not.
-        /// Raise it only when one of those things changes in a way an older pack or engine would get wrong: a new
-        /// Mutagen, a new verb or a fix inside a pack changes nothing here.
+        /// Raise it with every version that goes out. A game's code runs inside BethAgent.exe with the engine's own
+        /// BethAgent.Host, and .NET refuses an older one than that code was built with: with the same number, an update that
+        /// left the old program in bin\ (an open agent session holds it) ended in a crash instead of this line.
         /// </summary>
-        public const int Contract = 2;    // 2: 1.1 (a pack asks the engine for scratchMaxGB, which 1.0.7's doesn't have)
+        public const int Contract = 3;    // 2: 1.1.0; 3: 1.1.1
 
         /// <summary>One pack: the game it reads, its folder, and its program.</summary>
         public sealed record Pack(string Game, string Folder, string Program, string Version, int Contract = Packs.Contract)

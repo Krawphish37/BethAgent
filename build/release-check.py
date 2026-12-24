@@ -2,7 +2,7 @@
 
   python -I build/release-check.py <zip> <install folder> <build folder> <empty app-data folder> <logs folder> <mcp-ask.py>
 """
-import getpass, hashlib, json, os, re, shutil, socket, subprocess, sys, zipfile
+import getpass, hashlib, json, os, re, shutil, socket, struct, subprocess, sys, zipfile
 
 zip_path, install, built_in, appdata, logs, mcp_ask = sys.argv[1:7]
 fails = []
@@ -84,6 +84,14 @@ unpacked = sum(len(fs) for _, _, fs in os.walk(home))
 check(code == 0 and unpacked == len(names), f"Windows' tar unpacked {unpacked} files into {install}", out[:200])
 exe = os.path.join(home, 'bin', 'BethAgent.exe')
 beth = os.path.join(home, 'beth.cmd')
+
+# Marked as made for Windows' shadow stack (CET), as the .NET SDK does by itself, the program crashes when Mod Organizer 2 starts it (GAPS S301)
+def cet(path):
+    b = open(path, 'rb').read(); u = lambda f, at: struct.unpack_from(f, b, at)[0]; pe = u('<I', 0x3c); opt = pe + 24
+    sections = [struct.unpack_from('<IIII', b, opt + u('<H', pe + 20) + 40 * i + 8) for i in range(u('<H', pe + 6))]
+    rva, size = struct.unpack_from('<II', b, opt + 112 + 6 * 8); at = next((rva - va + raw for vs, va, rs, raw in sections if va <= rva < va + max(vs, rs)), None)
+    return at is not None and any(u('<I', at + 28 * i + 12) == 20 and u('<I', u('<I', at + 28 * i + 24)) & 1 for i in range(size // 28))
+check(not cet(exe), "BethAgent.exe isn't marked CET compatible: Mod Organizer 2 can start it")
 
 # ---------------------------------------------------------------- 3. private words (before anything has run there)
 user = getpass.getuser()

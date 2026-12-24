@@ -48,7 +48,7 @@ public static partial class T
         r = await Call(Parts("loadorder", "plugin", "nosuch.esm"));
         Check("structured: the error of a verb", r.Code == 2 && r.Failure != null && r.Failure.Message.StartsWith("Error: ") && r.Failure.Message.Contains("nosuch.esm") && r.Failure.Fix != null, r.Failure?.Message ?? "(none)");
         r = await Call(Parts("Names", "000CF2"));
-        Check("structured: an older command's name (removed in 2.0) points at its verb", r.Code == 2 && r.Failure != null && r.Failure.Message.Contains("removed in 2.0") && r.Failure.Message.Contains("Fix: use find"), r.Failure?.Message ?? "(none)");
+        Check("structured: a name that is no verb says so, and where the verbs are listed", r.Code == 2 && r.Failure != null && r.Failure.Message.Contains("there is no verb or command named 'Names'") && r.Failure.Fix?.Contains("lists the verbs") == true, r.Failure?.Message ?? "(none)");
 
         // A command's --json is its own: the next command (calls one after another go to the worker idle the shortest
         // time, so the same worker) answers in text again (GAPS S78: the global options outlived their command)
@@ -368,7 +368,7 @@ public static partial class T
     {
         string cfg = (await RunExe(Exe, ["Service", "config"])).Out;
         Say("in effect: " + string.Join(" ", cfg.Replace("\r", "").Split('\n').Where(l => l.StartsWith("Workers:") || l.StartsWith("Memory"))));
-        if (!cfg.Contains("stopped above 1024 MB") || !cfg.Contains("The workers together: 1 GB (serviceMaxMB, set by BETHAGENT_SERVICE_MAX_MB)")) { Check("limits: the service has the test's small limits", false, "start it with BETHAGENT_WORKER_MAX_MB=1024 BETHAGENT_WORKER_RECYCLE_MB=300 BETHAGENT_SERVICE_MAX_MB=1024"); return; }
+        if (!cfg.Contains("stopped above 1024 MB") || !cfg.Contains("The service and its workers together: 1 GB (serviceMaxMB, set by BETHAGENT_SERVICE_MAX_MB)")) { Check("limits: the service has the test's small limits", false, "start it with BETHAGENT_WORKER_MAX_MB=1024 BETHAGENT_WORKER_RECYCLE_MB=300 BETHAGENT_SERVICE_MAX_MB=1024"); return; }
 
         // Stopped above the worker limit
         var sw = Stopwatch.StartNew();

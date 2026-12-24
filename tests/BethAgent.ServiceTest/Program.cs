@@ -43,7 +43,7 @@ public static partial class T
         var clock = Stopwatch.StartNew();
         // The tests that drive the service with `__test` put the test add-on into the test home's extensions folder, and
         // take it out again at the end (so --help and the add-on lines of other tests stay as a user's home has them)
-        bool hooks = args[0].ToLowerInvariant() is "protocol" or "scratch-after-restart" or "heavy" or "memory" or "cancel" or "indexer" or "limits" or "idleworkers" or "smallpc";
+        bool hooks = args[0].ToLowerInvariant() is "protocol" or "scratch-after-restart" or "heavy" or "memory" or "cancel" or "indexer" or "limits" or "idleworkers" or "smallpc" or "keptanswers";
         if (hooks && !InstallAddOn(Home)) { Console.WriteLine($"The test add-on wasn't found at {AddOn}. Build it first: dotnet build tests\\BethAgent.TestHooks -c Release -p:BethExtensionsDir=<any folder outside the repo> (or name the .dll with --addon)."); return 2; }
         try
         {
@@ -60,6 +60,7 @@ public static partial class T
             case "smallpc": await SmallPc(int.Parse(Opt("--records") ?? "50000")); break;
             case "olderfile": await OlderFile(Opt("--older")); break;
             case "idleworkers": await IdleWorkers(); break;
+            case "keptanswers": await KeptAnswers(); break;
             case "historylook": await HistoryLook(Opt("--data")); break;
             case "keptindexes": await KeptIndexes(); break;
             case "letgo": await LetGo(); break;

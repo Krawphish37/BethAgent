@@ -1,4 +1,7 @@
-// Partial forms as the game has them (GAPS S286). A record with the header flag 0x4000 of a type that can be one holds only
+// Partial forms laid over the version under them (GAPS S286). "The record the game has" below means this one; the games' own code
+// uses less of it (S291: nothing of a partial cell, topic or quest itself), so no answer says that the game has it so.
+//
+// Partial forms. A record with the header flag 0x4000 of a type that can be one holds only
 // what its plugin changes; the game keeps the version before it for the rest. Where BethAgent speaks of the record the game has
 // (the winner), such a record is laid over the version under it with Mutagen's MergeOnto; where a plugin's own version is asked
 // for, it is given as written.

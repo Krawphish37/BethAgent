@@ -136,7 +136,7 @@ public static class Bridge
         if (cancel)
         {
             var c = await Call(new Request { Op = "cancel", Job = job }, ct);
-            if (c.Error != null) return Error($"Error: {c.Error.TrimEnd('.')}. Fix: check the job number (beth_status lists the commands that run and wait); answers are kept for an hour, and not across a service restart.", json);
+            if (c.Error != null) return Error($"Error: {c.Error.TrimEnd('.')}. Fix: check the job number (beth_status lists the commands that run and wait); answers are kept for up to an hour, and not across a service restart.", json);
             return Text(c.Out.Trim().Length > 0 ? c.Out : $"Job {job} was canceled.\n", json);
         }
         int budget = Math.Clamp(waitSeconds, 0, 45) * 1000;
@@ -204,7 +204,7 @@ public static class Bridge
 
     static string ErrorLine(string error) =>
         error.StartsWith("Error:", StringComparison.Ordinal) ? error
-        : $"Error: {error.TrimEnd('.', ' ')}. Fix: {(error.StartsWith("No job", StringComparison.Ordinal) ? "check the job number: answers are kept for an hour, and not across a service restart" : error.Contains("busy", StringComparison.OrdinalIgnoreCase) ? "ask again in a moment" : "ask again; beth_status shows whether the service is well")}.";
+        : $"Error: {error.TrimEnd('.', ' ')}. Fix: {(error.StartsWith("No job", StringComparison.Ordinal) ? "check the job number: answers are kept for up to an hour, and not across a service restart" : error.Contains("busy", StringComparison.OrdinalIgnoreCase) ? "ask again in a moment" : "ask again; beth_status shows whether the service is well")}.";
 
     /// <summary>A structured reply as the tool's result: the contract's text, or one JSON object.</summary>
     static CallToolResult Shape(Reply r, bool json)

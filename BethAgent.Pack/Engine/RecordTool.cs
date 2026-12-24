@@ -293,7 +293,7 @@ namespace BethAgent.Engine
                     }
                     else
                     {
-                        // The version the game uses, with no plugin named: a partial form as the game has it, laid over the version under it
+                        // The version the game uses, with no plugin named: a partial form laid over the version under it
                         // (GAPS S286). A plugin named, the bytes and verify: as the plugin wrote it.
                         var chain = !pick.ByPath && pick.IsWinner ? engine.PartialWinner(pick.Ref) : null;
                         bool asGame = chain is { Why: null } && ask.Plugin == null && view is "card" or "json" or "fields";
@@ -306,8 +306,8 @@ namespace BethAgent.Engine
                         if (asGame)
                         {
                             if (info.EditorId == null && rec.Record.EditorID is { Length: > 0 } named) lines[0] = $"{named} ({info.FormKey})";   // (left to the version under it)
-                            lines[2] += $" Shown as the game has it: {PartialForms.Say(engine.Index, chain!)}.";
-                            answer.Note($"The version that wins is a partial form (header flag 0x4000): it holds only what {pick.Plugin.Name} changes, and the rest is the version before it in the load order. What {pick.Plugin.Name} holds itself: record {info.FormKey} --plugin \"{pick.Plugin.Name}\" (plugin: \"{pick.Plugin.Name}\").");
+                            lines[2] += $" Shown laid together: {PartialForms.Say(engine.Index, chain!)}.";
+                            answer.Note($"The version that wins is a partial form (header flag 0x4000): it holds only what {pick.Plugin.Name} changes. Its fields are shown laid over the version before it in the load order; the game may use less of it than that. What {pick.Plugin.Name} holds itself: record {info.FormKey} --plugin \"{pick.Plugin.Name}\" (plugin: \"{pick.Plugin.Name}\").");
                         }
                         else if (Mutagen.Bethesda.Plugins.Records.PartialFormMixIn.IsPartialForm(rec.Record)) answer.Note(PartialNote(eng, pick, chain));
                         switch (view)
@@ -457,9 +457,9 @@ namespace BethAgent.Engine
         /// <param name="chain">Of the version that wins: what lies under it.</param>
         static string PartialNote(EngineIndex eng, Picked pick, PartialChain? chain)
         {
-            string says = $"{pick.Plugin.Name}'s version is a partial form (header flag 0x4000): it holds only what that plugin changes, and the game takes every other field from the version before it. Shown as written: what it leaves out isn't there, or reads as a default.";
+            string says = $"{pick.Plugin.Name}'s version is a partial form (header flag 0x4000): it holds only what that plugin changes, and every other field is that of the version before it. Shown as written: what it leaves out isn't there, or reads as a default.";
             if (chain is { Why: { } why }) return says + $" It can't be laid over anything here: {why}.";
-            if (chain != null) return says + $" The game has {PartialForms.Say(eng.Index, chain)}: record {pick.Info.FormKey} with no plugin named shows that.";
+            if (chain != null) return says + $" Laid together: {PartialForms.Say(eng.Index, chain)}. record {pick.Info.FormKey} with no plugin named shows that.";
             string? under = null;
             if (pick.Versions is { } v)
             {

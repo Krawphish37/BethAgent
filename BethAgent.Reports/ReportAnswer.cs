@@ -50,6 +50,18 @@ public abstract class ReportAnswer
     /// so that the cost line reads "[cost] 0.31 s; read A, B".</summary>
     public List<string> Read { get; } = new();
     public double Seconds { get; set; }
+
+    readonly List<string> _unread = new();
+    /// <summary>A record whose bytes couldn't be read: the first few are named (GAPS S293).</summary>
+    public void CouldNotRead(BethAgent.Index.HeaderIndex index, BethAgent.Index.RecordRef r)
+    {
+        if (_unread.Count >= 5) return;
+        var d = index.Describe(r); _unread.Add($"{d.EditorId ?? "(no EditorID)"} ({d.FormKey}) {d.Signature} in {d.Plugin}");
+    }
+    /// <summary>"1 record couldn't be read from the file (cut short, or …): 150FC0:FalloutNV.esm …": those the count of them speaks of.</summary>
+    public string UnreadLine(long count, string then) =>
+        $"{Plural(count, "record")} couldn't be read from the file (cut short, or compressed data that doesn't inflate) and {then}: {string.Join("; ", _unread)}{(count > _unread.Count ? "; …" : "")}. record <FormKey> --plugin <plugin> --view raw shows its bytes.";
+
     /// <summary>Why the answer has no rows, when it has none.</summary>
     public string? EmptyReason { get; set; }
 

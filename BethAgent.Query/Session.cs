@@ -935,7 +935,7 @@ public sealed partial class QueryEngine
                 var laid = chains.Where(c => c.Why == null).ToList(); var not = chains.Where(c => c.Why != null).ToList();
                 if (laid.Count > 0)
                     Note($"{laid.Count:N0} of the winning {_e.LabelOf(sig)} records {(laid.Count == 1 ? "is a partial form" : "are partial forms")}, which {(laid.Count == 1 ? "holds" : "hold")} only what {(laid.Count == 1 ? "its plugin changes" : "their plugins change")}: "
-                        + $"shown as the game has {(laid.Count == 1 ? "it" : "them")}, laid over the version before {(laid.Count == 1 ? "it" : "each")} in the load order ({(laid.Count <= 3 ? string.Join("; ", laid.Select(Of)) : "one: " + Of(laid[0]))}). A plugin named, or scope versions, shows one as written.");
+                        + $"shown laid over the version before {(laid.Count == 1 ? "it" : "each")} in the load order ({(laid.Count <= 3 ? string.Join("; ", laid.Select(Of)) : "one: " + Of(laid[0]))}). The game may use less of a partial form than that. A plugin named, or scope versions, shows one as written.");
                 if (not.Count > 0)
                     Note($"{not.Count:N0} of the winning {_e.LabelOf(sig)} records {(not.Count == 1 ? "is a partial form that is" : "are partial forms that are")} shown as written, so what {(not.Count == 1 ? "it leaves" : "they leave")} out reads as nothing or as a default: {string.Join("; ", not.Take(5).Select(Of))}{(not.Count > 5 ? "; …" : "")}.");
             }

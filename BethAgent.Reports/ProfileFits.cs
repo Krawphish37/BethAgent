@@ -116,7 +116,7 @@ public sealed class SubrecordFitsReport(ReportSession session)
             if (outcomes != null) output.Add(new Stepped(rec.Set, rec.EntryIndex, rsig, outcomes, false));
         }, new PipelineOptions { Stats = stats }))
         {
-            if (r.Unreadable) { answer.Unreadable++; continue; }
+            if (r.Unreadable) { answer.Unreadable++; answer.CouldNotRead(index, new RecordRef(sets[r.Set].Plugin.Id, r.Entry)); continue; }
             var p = sets[r.Set].Plugin;
             var rr = new RecordRef(p.Id, r.Entry);
             var counted = new HashSet<int>();
@@ -165,7 +165,7 @@ public sealed class SubrecordFitsReport(ReportSession session)
                 answer.NotPlanned.Add($"{rec} {sigs[sub]}: {(model.HandLayouts.Any(h => h.Kind == "Record" && h.Sig == rec && h.Element.Descendants().Any(e => e.Attribute("sig")?.Value == sigs[sub])) ? "Mutagen's hand-read layout of it depends on the record's other subrecords, so it can't be stepped through alone here" : "no hand-read layout in the schema (its fields stand at fixed places: --lengths against describe's sizes checks it)")}");
         foreach (var s in sigs) if (!fits.Keys.Any(k => sigs[k.Item2] == s) && !noLayout.Any(k => sigs[k.Item2] == s)) answer.Missing.Add(s);
         answer.Read.Add($"the subrecords of {ReportAnswer.N(answer.Records)} records ({Sizes.Text(answer.Bytes)} as stored, {ReportAnswer.N(answer.Inflated)} inflated) of {ReportAnswer.Plural(answer.PluginsRead, "plugin")}, from the files' bytes, stepped through the schema's layouts");
-        if (answer.Unreadable > 0) answer.Notes.Add($"{ReportAnswer.Plural(answer.Unreadable, "record")} couldn't be read from the file (cut short, or compressed data that doesn't inflate) and aren't counted.");
+        if (answer.Unreadable > 0) answer.Notes.Add(answer.UnreadLine(answer.Unreadable, answer.Unreadable == 1 ? "isn't counted" : "aren't counted"));
         if (set.WinnersOnly) answer.Notes.Add("@winners: each record counts once, in the version the game uses.");
         set.SayLeftOut(answer.Notes, onlyType);
         return answer;

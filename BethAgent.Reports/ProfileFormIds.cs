@@ -249,7 +249,7 @@ public sealed class FormIdsReport(ReportSession session)
         {
             var pf = plugins[it.Set].Forms;
             var rr = new RecordRef(pf.Plugin.Id, it.Entry);
-            if (it.Unreadable) { answer.Unreadable++; continue; }
+            if (it.Unreadable) { answer.Unreadable++; answer.CouldNotRead(index, rr); continue; }
             if (it.Problem != null)
             {
                 if (!problems.TryGetValue(it.RecordSig, out var pr)) problems[it.RecordSig] = pr = (0, new());
@@ -303,7 +303,7 @@ public sealed class FormIdsReport(ReportSession session)
             var paths = lost.Where(x => x.Key.Sig == sig).Select(x => x.Key.Path).OrderBy(x => x, StringComparer.Ordinal).ToList();
             answer.Notes.Add($"{sig}: in {ReportAnswer.Plural(n, "record")} the byte walk couldn't follow every link field (the links found before that are counted{(paths.Count > 0 ? $"; links below {string.Join(", ", paths)} may be missing" : "")}): {string.Join("; ", samples.Select(x => $"{x.Item2} ({index.Describe(x.Item1).Label})"))}.");
         }
-        if (answer.Unreadable > 0) answer.Notes.Add($"{ReportAnswer.Plural(answer.Unreadable, "record")} couldn't be read from the file (cut short, or compressed data that doesn't inflate): their headers are counted, their links aren't.");
+        if (answer.Unreadable > 0) answer.Notes.Add(answer.UnreadLine(answer.Unreadable, "only counted by its header, not its links"));
         if (set.WinnersOnly) answer.Notes.Add("@winners: each record counts once, in the version the game uses.");
         set.SayLeftOut(answer.Notes, onlyType);
         return answer;
