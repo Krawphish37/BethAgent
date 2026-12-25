@@ -82,6 +82,37 @@ public sealed class Mo2Instance
         }
     }
 
+    /// <summary>The portable instances this PC knows of: a ModOrganizer.exe with its ModOrganizer.ini beside it, where MO2's own handler of
+    /// Nexus downloads names it (%LOCALAPPDATA%\ModOrganizer\nxmhandler.ini), or where one is running (GAPS S322). A portable MO2 that is closed
+    /// and handles no downloads leaves no trace.</summary>
+    public static IEnumerable<Mo2Instance> Portable()
+    {
+        var folders = new List<string?>();
+        string handlers = Path.Combine(Environment.GetEnvironmentVariable("LocalAppData") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModOrganizer", "nxmhandler.ini");
+        try
+        {
+            if (File.Exists(handlers))
+                foreach (var ((_, key), value) in QtIni.Read(handlers))
+                    if (key.EndsWith("executable", StringComparison.OrdinalIgnoreCase) && value.Count > 0 && Path.GetFileName(value[0]).Equals("ModOrganizer.exe", StringComparison.OrdinalIgnoreCase)) folders.Add(Path.GetDirectoryName(Native(value[0])));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName("ModOrganizer"))
+            using (p) try { folders.Add(Path.GetDirectoryName(p.MainModule?.FileName)); } catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+        foreach (string? d in folders.Where(d => !string.IsNullOrEmpty(d)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            Mo2Instance? i = null;
+            try { i = Read(d!); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            if (i != null) yield return i;
+        }
+    }
+
+    /// <summary>How many mods the profile chosen in MO2 has on; 0 when it can't be read.</summary>
+    public int ModsOn()
+    {
+        try { return ActiveMods(ReadLines(Path.Combine(ProfileFolder(null), "modlist.txt"))).Count(m => Directory.Exists(Path.Combine(Mods, m))); }
+        catch (Exception e) when (e is Mo2Exception or IOException or UnauthorizedAccessException) { return 0; }
+    }
+
     /// <summary>Whether this instance is one of the game whose main plugin this is: it lies in the instance's Data folder (or in a mod
     /// or the overwrite folder: a game whose own files were moved into MO2).</summary>
     public bool Manages(string mainPlugin) =>

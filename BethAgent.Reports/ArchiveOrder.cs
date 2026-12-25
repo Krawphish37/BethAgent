@@ -166,7 +166,7 @@ public sealed partial class ArchiveOrder
         // Mutagen's name of the ini, and the one New Vegas and Fallout 3 give it (Fallout.ini)
         var names = new[] { Path.GetFileNameWithoutExtension(typical), GameInfo.MainArchives }.Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var files = new List<string>();
-        // (Starfield's own ini lies in the game's folder alone: in My Games the player has StarfieldCustom.ini and StarfieldPrefs.ini)
+        // (Starfield's own ini, and Fallout 4 VR's, lies in the game's folder alone: in My Games the player has the Custom.ini and the Prefs.ini)
         string? player = BethAgent.Records.StringFiles.PlayerInis(ReleaseOf(dataFolder));
         if (player != null) foreach (var n in names) { files.Add(Path.Combine(player, n + "Custom.ini")); if (player.Equals(Path.GetDirectoryName(typical), StringComparison.OrdinalIgnoreCase)) files.Add(Path.Combine(player, n + ".ini")); }
         if (Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataFolder))) is { Length: > 0 } game) foreach (var n in names) { files.Add(Path.Combine(game, n + ".ini")); files.Add(Path.Combine(game, n + "_Default.ini")); }

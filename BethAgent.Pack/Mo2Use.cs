@@ -69,13 +69,23 @@ namespace BethAgent
             return $"Read through Mod Organizer 2: {s.Instance.Folder}, profile {profile}{(named == null ? " (the one chosen in MO2)" : "")}, {layers - 1:N0} mod{(layers == 2 ? "" : "s")} over {s.Data}";
         }
 
-        /// <summary>The instances for this game that no setting names: offered, never used unasked.</summary>
+        /// <summary>Vortex puts its mods into Data itself, and leaves a list of them there.</summary>
+        static bool VortexFilled(string data)
+        {
+            try { return Directory.Exists(data) && Directory.EnumerateFiles(data, "vortex.deployment*.json").Any(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        }
+
+        /// <summary>The instances for this game that no setting names: offered, never used unasked. One with no mods on isn't offered: it would show
+        /// a game without mods, and another load order (GAPS S320).</summary>
         public static string? Offer()
         {
             if (_now != null || Inside.Value) return null;
-            var fit = Mo2Instance.Global().Where(i => { try { return i.Manages(GameInfo.MainPlugin); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; } }).ToList();
+            var fit = Mo2Instance.Global().Concat(Mo2Instance.Portable()).DistinctBy(i => i.Folder, StringComparer.OrdinalIgnoreCase)
+                .Where(i => { try { return i.Manages(GameInfo.MainPlugin); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; } })
+                .Select(i => (i.Folder, On: i.ModsOn(), i.Data)).Where(i => i.On > 0).OrderByDescending(i => i.On).ToList();
             return fit.Count == 0 ? null
-                : $"Mod Organizer 2 has {(fit.Count == 1 ? "an instance" : fit.Count + " instances")} for {GameInfo.Name} ({string.Join(", ", fit.Select(i => i.Folder))}), whose mods aren't in this answer. To read the game as MO2 shows it: beth.cmd --game {GameInfo.Pack} SetMO2 \"{fit[0].Folder}\"";
+                : $"Mod Organizer 2 has {(fit.Count == 1 ? "an instance" : fit.Count + " instances")} for {GameInfo.Name} ({string.Join("; ", fit.Select(i => $"{i.Folder}, {i.On:N0} mod{(i.On == 1 ? "" : "s")} on"))}), whose mods aren't in this answer. To read the game as MO2 shows it: beth.cmd --game {GameInfo.Pack} SetMO2 \"{fit[0].Folder}\""
+                    + (VortexFilled(fit[0].Data) ? ". Vortex has put mods into this Data folder too: use it only if you play the game through Mod Organizer 2" : "");
         }
 
         /// <summary>For the proof that the merge is MO2's (build\mo2-check.py): every file of Data as BethAgent sees it, with its size and a hash
@@ -135,7 +145,8 @@ namespace BethAgent
                 var instance = Mo2Instance.Named(folder, GameInfo.MainPlugin, GameInfo.Name);
                 var plan = instance.Plan(profile, null, null);
                 if (ServiceConfig.SetMo2(Home.EngineDir, GameInfo.Pack, instance.Folder, profile) is { } bad) { Error(bad, "write \"mo2\" in that file by hand, as its comments say"); return; }
-                Console.WriteLine($"{GameInfo.Name} is read through Mod Organizer 2 from now on: {instance.Folder}, profile {profile ?? instance.SelectedProfile}{(profile == null ? " (followed when you choose another in MO2)" : "")}, {plan.Layers.Count - 1:N0} mods that are on, over {instance.Data}.\n" +
+                Console.WriteLine($"{GameInfo.Name} is read through Mod Organizer 2 from now on: {instance.Folder}, profile {profile ?? instance.SelectedProfile}{(profile == null ? " (followed when you choose another in MO2)" : "")}, {(plan.Layers.Count == 1 ? "no" : $"{plan.Layers.Count - 1:N0}")} mods that are on, over {instance.Data}.\n" +
+                    (plan.Layers.Count == 1 ? $"So the answers go by this profile's load order alone. If your mods come from Vortex, take this back: beth.cmd --game {GameInfo.Pack} SetMO2 off\n" : "") +
                     $"Changes in MO2 are seen at the next question. MO2's files are only read. Off again: beth.cmd --game {GameInfo.Pack} SetMO2 off{warn}");
             }
             catch (Mo2Exception e) { Error(e.What, e.Fix); }

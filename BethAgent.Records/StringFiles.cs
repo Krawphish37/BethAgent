@@ -135,14 +135,12 @@ public sealed class StringFiles : StringFilesSource
     }
 
     /// <summary>The folder of the player's own ini files, My Games\<game>; null when it isn't known. Mutagen names the game's main ini, which lies
-    /// there too, but for Starfield: its Starfield.ini is in the game's folder (GAPS S316, S317).</summary>
+    /// there too, but for Starfield and Fallout 4 VR: theirs is in the game's folder (GAPS S316, S317, S323).</summary>
     public static string? PlayerInis(GameRelease release)
     {
-#if GAME_STARFIELD
-        return Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) is { Length: > 0 } documents ? Path.Combine(documents, "My Games", "Starfield") : null;
-#else
+        string? own = release switch { GameRelease.Starfield => "Starfield", GameRelease.Fallout4VR => "Fallout4VR", _ => null };
+        if (own != null) return Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) is { Length: > 0 } documents ? Path.Combine(documents, "My Games", own) : null;
         try { return Path.GetDirectoryName(Ini.TryGetTypicalPath(release)?.Path); } catch (Exception e) when (e is not OutOfMemoryException) { return null; }
-#endif
     }
 
     /// <summary>The release Mutagen knows a Data folder as: the VR editions and the original Skyrim have their own ini and lists.</summary>

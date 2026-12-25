@@ -32,7 +32,7 @@ namespace BethAgent
         /// BethAgent.Host, and .NET refuses an older one than that code was built with: with the same number, an update that
         /// left the old program in bin\ (an open agent session holds it) ended in a crash instead of this line.
         /// </summary>
-        public const int Contract = 4;    // 2: 1.1.0; 3: 1.1.1; 4: 1.1.2
+        public const int Contract = 5;    // 2: 1.1.0; 3: 1.1.1; 4: 1.1.2; 5: 1.1.3
 
         /// <summary>One pack: the game it reads, its folder, and its program.</summary>
         public sealed record Pack(string Game, string Folder, string Program, string Version, int Contract = Packs.Contract)

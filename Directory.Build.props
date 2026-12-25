@@ -3,9 +3,9 @@
        GAME_<GAME> switches build\GameAliases.cs and GameInfo; GamePackage is the Mutagen package of the game. -->
   <PropertyGroup>
     <!-- BethAgent's version: the engine's, the agent server's and every pack's -->
-    <BethAgentVersion>1.1.2</BethAgentVersion>
+    <BethAgentVersion>1.1.3</BethAgentVersion>
     <!-- The version that is out. A release raises it afterwards; the release check fails while both are the same. -->
-    <BethAgentLastRelease>1.1.0</BethAgentLastRelease>
+    <BethAgentLastRelease>1.1.2</BethAgentLastRelease>
     <Game Condition="'$(Game)' == '' And '$(BETH_GAME)' != ''">$(BETH_GAME)</Game>
     <Game Condition="'$(Game)' == ''">Starfield</Game>
     <!-- Mutagen's library of the game: New Vegas is read by Fallout 3's -->

@@ -104,6 +104,17 @@ ask('two of them: which one?', ('SetMO2', program), [r'Error: Mod Organizer 2 ha
 ask('off again', ('SetMO2', 'off'), [r'as it is on disk again']); value('and Data is as it was', 5, r'Lying\.esp')
 check('bethagent.json is as it was', open(settings, encoding='utf-8').read() == before, open(settings, encoding='utf-8').read()[-600:])
 ask('an instance is offered in one line, and not used', ('loadorder',), [r'Mod Organizer 2 has 2 instances for [^\n]*SetMO2'], [r'\| High\.esp \|'])
+# ---- What is offered (GAPS S320, S322): an instance with mods, never an empty one; a portable one too, which MO2 names in nxmhandler.ini
+app = j(work, 'AppData', 'ModOrganizer'); shutil.rmtree(j(app, 'Made two'))
+ask('one instance: offered with its number of mods', ('loadorder',), [r'Mod Organizer 2 has an instance for [^\n]*Made one, 3 mods on[^\n]*SetMO2 "[^"]*Made one"'], [r'Vortex'])
+put(j(data, 'vortex.deployment.json'), '{}'); ask('Vortex has filled Data as well: said beside it', ('loadorder',), [r'Mod Organizer 2 has an instance[^\n]*Vortex has put mods into this Data folder too[^\n]*only if']); os.remove(j(data, 'vortex.deployment.json'))
+kept = open(j(app, 'Made one', 'profiles', 'Default', 'modlist.txt'), encoding='utf-8').read(); put(j(app, 'Made one', 'profiles', 'Default', 'modlist.txt'), '# made\r\n-High\r\n*DLC: Made\r\n')
+ask('an instance with no mods on is not offered', ('loadorder',), hasnt=[r'Mod Organizer 2 has'])
+ask('set all the same: it says that no mods are on, and how to take it back', ('SetMO2', j(app, 'Made one')), [r'no mods that are on', r'If your mods come from Vortex[^\n]*SetMO2 off']); ask('taken back', ('SetMO2', 'off'))
+shutil.move(j(app, 'Made one'), j(work, 'Portable MO2')); put(j(work, 'Portable MO2', 'ModOrganizer.exe'), b'x'); put(j(work, 'Portable MO2', 'profiles', 'Default', 'modlist.txt'), kept)
+ask('a portable MO2 that nothing names', ('loadorder',), hasnt=[r'Mod Organizer 2 has'])
+put(j(app, 'nxmhandler.ini'), '[handlers]\r\nsize=2\r\n1\\games="skyrimse,other"\r\n1\\executable=%s\r\n1\\arguments=\r\n2\\games=other\r\n2\\executable=C:\\\\Elsewhere\\\\Vortex.exe\r\n' % j(work, 'Portable MO2', 'ModOrganizer.exe').replace('\\', '\\\\'))
+ask('a portable MO2 that handles the downloads is offered', ('loadorder',), [r'Mod Organizer 2 has an instance for [^\n]*Portable MO2, 3 mods on[^\n]*SetMO2 "[^"]*Portable MO2"'], [r'\| High\.esp \|'])
 # ---- Starfield: its Starfield.ini lies in the game's folder, the player's own two in My Games. MO2 puts a profile's StarfieldCustom.ini and
 # StarfieldPrefs.ini in the place of those two, and never touches the game's (GAPS S316, S317)
 if os.path.exists(j(home, 'packs', 'starfield')):
@@ -132,6 +143,21 @@ if os.path.exists(j(home, 'packs', 'starfield')):
     out = j(work, 'places.txt'); ask('Starfield without MO2 is read', ('__datafiles', out), game='Starfield', more={**star['more'], 'BETHAGENT_MO2_STARFIELD': 'off'})
     places = [l.lower() for l in open(out + '.inis', encoding='utf-8').read().splitlines()] if os.path.exists(out + '.inis') else []
     check("Starfield's lists: StarfieldCustom.ini of My Games first, then the game's Starfield.ini", places[:1] and places[0].endswith('\\my games\\starfield\\starfieldcustom.ini') and places[1] == j(sf, 'Starfield.ini').lower() and not any(p.endswith('my games\\starfield\\starfield.ini') for p in places), repr(places))
+# ---- Fallout 4 VR: as Starfield, its Fallout4.ini lies in the game's folder, the player's own two in My Games\\Fallout4VR (GAPS S323)
+if os.path.exists(j(home, 'packs', 'fallout4')):
+    def ba2of4(path, name, content):
+        put(path, b'BTDX' + u32(1) + b'GNRL' + u32(1) + struct.pack('<Q', 24 + 36 + len(content)) + u32(1) + name.rsplit('.', 1)[1].encode().ljust(4, b'\0') + u32(2, 0x100100) + struct.pack('<Q', 24 + 36) + u32(0, len(content), 0xBAADF00D) + content + struct.pack('<H', len(name)) + name.encode())
+    vr = j(work, 'Fallout 4 VR'); vdata = j(vr, 'Data'); vmo2 = j(work, 'VR MO2'); one, two = 'Fallout4 - Interface.ba2', 'Fallout4 - Misc.ba2'
+    vrec = lambda g, fid, *d, fl=0: g.encode() + u32(len(b''.join(d)), fl, fid, 0) + struct.pack('<HH', 131, 0) + b''.join(d)
+    put(j(vr, 'Fallout4VR.exe'), b'x'); put(j(vdata, 'Fallout4.esm'), vrec('TES4', 0, s('HEDR', struct.pack('<fII', 1.0, 2, 0x900)), s('CNAM', z('made')), fl=1) + top('GLOB', vrec('GLOB', 0x801, s('EDID', z('madeGlobal')), s('FNAM', b'f'), s('FLTV', struct.pack('<f', 1.0)))))
+    ba2of4(j(vdata, one), 'made\\both.txt', b'from Interface'); ba2of4(j(vdata, two), 'made\\both.txt', b'from Misc'); vlist = lambda *n: '[Archive]\r\nsResourceArchiveList=' + ', '.join(n) + '\r\n'
+    put(j(vr, 'Fallout4.ini'), vlist(one, two)); vp = j(vmo2, 'profiles', 'Default'); os.makedirs(j(vmo2, 'mods'))
+    put(j(vmo2, 'ModOrganizer.ini'), '[General]\r\ngameName=Fallout 4 VR\r\nselected_profile=@ByteArray(Default)\r\ngamePath=@ByteArray(%s)\r\n\r\n[Settings]\r\nprofile_local_inis=true\r\n' % vr.replace('\\', '\\\\')); put(j(vp, 'modlist.txt'), '# made\r\n'); put(j(vp, 'plugins.txt'), '# made\r\n')
+    inVr = dict(more={'BETHAGENT_DATA_FALLOUT4': vdata, 'BETHAGENT_MO2_FALLOUT4': vmo2}, game='Fallout4')
+    put(j(vp, 'Fallout4.ini'), vlist(two, one)); ask("Fallout 4 VR, a Fallout4.ini in the profile: the game's own counts", ('archive', 'Fallout4.esm', 'extract', '*', '--to', j(work, 'out vr 1')), [r'both\.txt: taken from Fallout4 - Misc\.ba2'], **inVr)
+    put(j(vp, 'Fallout4Custom.ini'), vlist(two, one)); ask("the profile's Fallout4Custom.ini stands in My Games, and its list counts", ('archive', 'Fallout4.esm', 'extract', '*', '--to', j(work, 'out vr 2')), [r"both\.txt: taken from Fallout4 - Interface\.ba2[^\n]* in Fallout4Custom\.ini's list"], **inVr)
+    out = j(work, 'vr places.txt'); ask('Fallout 4 VR is written out', ('__datafiles', out), **inVr); places = [l.lower() for l in open(out + '.inis', encoding='utf-8').read().splitlines()] if os.path.exists(out + '.inis') else []
+    check("Fallout 4 VR's lists: Fallout4Custom.ini of My Games\\Fallout4VR first, then the game's Fallout4.ini", places[:1] and places[0].endswith('\\my games\\fallout4vr\\fallout4custom.ini') and places[1] == j(vr, 'Fallout4.ini').lower(), repr(places[:3]))
 # ---- Fallout 3 and New Vegas: Mutagen names their ini Fallout3.ini and FalloutNV.ini, the games' is Fallout.ini. A profile's own one stands in for
 # that in My Games, before the game folder's Fallout_default.ini
 def bsa(path, folder, name, content):

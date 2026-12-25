@@ -24,11 +24,21 @@ echo.
 "%H%\bin\BethAgent.exe" packs
 echo.
 rem Mod Organizer 2: offered in a line, never set unasked
-for /d %%D in ("%LOCALAPPDATA%\ModOrganizer\*") do if exist "%%~D\ModOrganizer.ini" (
-  echo Mod Organizer 2 is used here: %%~D
-  echo   To read that game with its mods: beth.cmd --game ^<name^> SetMO2 "%%~D"   ^(README.md, "With Mod Organizer 2"^)
-  echo.
+rem (an instance with an empty mods folder is passed over: it would show the game without mods)
+for /d %%D in ("%LOCALAPPDATA%\ModOrganizer\*") do if exist "%%~D\ModOrganizer.ini" call :mo2 "%%~D"
+goto :mo2done
+:mo2
+if exist "%~1\mods\" (
+  dir /b /ad "%~1\mods" 2>nul | findstr "." >nul || exit /b 0
 )
+rem (through for: a folder name with an & in it)
+for %%A in ("%~1") do (
+  echo Mod Organizer 2 is used here: %%~A
+  echo   To read that game with its mods: beth.cmd --game ^<name^> SetMO2 "%%~A"   ^(README.md, "With Mod Organizer 2"^)
+)
+echo.
+exit /b 0
+:mo2done
 
 rem The settings as a complete file, for agents that take a file or pasted lines.
 set "F=%H%\bethagent.mcp.json"

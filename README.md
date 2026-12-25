@@ -74,7 +74,9 @@ MO2 keeps your mods in folders of its own and shows them to the game only while 
 - **Answers say where a plugin comes from:** `[source] SkyUI_SE.esp 2 KB, key …, MO2 mod SkyUI`. `loadorder` says which instance and profile are in use.
 - **BethAgent only reads MO2's files**, and writes into no mod. The setting is `mo2` in `bethagent.json`; `SetMO2 off` takes it out.
 
-A "Stock Game" folder needs nothing more: MO2's settings name it. The merge was held against MO2 2.5.2 itself, file by file in all six games, and for Starfield with a global instance too (one that isn't in MO2's own folder).
+A "Stock Game" folder needs nothing more: MO2's settings name it. The merge was held against MO2 2.5.2 itself, file by file in all six games, for Starfield with a global instance too (one that isn't in MO2's own folder), and for Skyrim VR, Fallout 4 VR and the original Skyrim (their instances go with `--game Skyrim` and `--game Fallout4`).
+
+Where no instance is set and BethAgent finds one with mods for the game, `loadorder` names it in a line. A portable MO2 is found when it handles your Nexus downloads or is open; else give `SetMO2` its folder. **If your mods come from Vortex, don't set an instance:** an old one would show the game without them.
 
 **What it can't know:** files that a plugin of MO2 adds by itself when it starts a program (Root Builder and the like). If you need those, start BethAgent's service from MO2: add it to [MO2's list of programs](https://github.com/ModOrganizer2/modorganizer/wiki/Executables-window) with the binary `C:\Modding\BethAgent\bin\BethAgent.exe`, start in `C:\Modding\BethAgent`, arguments `Service restart`, and run it. It then sees what MO2 shows it, and leaves the setting aside; `beth.cmd Service status` says `Started by Mod Organizer 2`. After a change in MO2, run it from there again. (Versions of BethAgent before 1.1.1 crash when MO2 starts them; [MO2's page on it](https://github.com/ModOrganizer2/modorganizer/wiki/Disabling-Hardware%E2%80%90enforced-Stack-Protection-to-run-protected-executables-through-USVFS).)
 
@@ -293,18 +295,18 @@ git clone -b bethagent-games https://github.com/Krawphish37/Mutagen.Bethesda.Ser
 (GitHub often times out showing pages of the Mutagen repository, which is very large; cloning always works.)
 
 ## Status
-Version `1.1.2`. Checked on one PC (Steam installs):
+Version `1.1.3`. Checked on one PC (Steam installs):
 - **Every game answers:** the six games answer through the agent tools, the command line and one service at once.
 - **Read from the bytes where it can:** most fields a query names are read straight from the records' bytes, which is what makes a question fast. Before a release every such field is compared with Mutagen's reading of the same record, on a sample of every record type of each game's main file and on the whole of an expansion or DLC (`build/columns-check.sh`): about 390 million values for 1.1, none different. Skyrim.esm and Fallout4.esm were compared whole for 1.1 too: 1.7 billion values, none different.
 - **Starfield:** the same records and values as SFSearch reads on one expansion file (65,496 records), under official Mutagen's field names where SFSearch's differ.
 - **The other five games:** read once across a mod collection each (see "The games"), and the faults that showed were fixed.
 - **Light plugins (Fallout 4, Skyrim):** a light plugin owns the last three digits of an ID. A file may write a light master's record or link with more digits (`0044EA` for `0004EA`); BethAgent reads those as the three-digit record in winners, `find`, `refs` and `Links`, and says "written as" where the file differs. A record's own fields show an ID as the file writes it; SQL `formkey(column)` gives the ID the game reads. Records a plugin adds under a master's IDs (injected records) are listed apart from faults.
-- **The VR editions:** Skyrim VR and Fallout 4 VR answer with their base files: the load order, records, and each edition's own plugin (`SkyrimVR.esm`, `Fallout4_VR.esm`) read whole.
+- **The VR editions:** Skyrim VR and Fallout 4 VR and the original Skyrim answer with their base files: the load order, records, and each VR edition's own plugin (`SkyrimVR.esm`, `Fallout4_VR.esm`) read whole; and with small made mods through Mod Organizer 2.
 - **The stored queries:** every game's are checked against that game's own field names before a release, and each was run on the game's files.
 - **The download:** before a release it is built from a clean copy, unpacked into a folder with spaces in its name, set up and asked, with no .NET of the PC used (`build/release-check.sh`).
 - **The numbers in "What the first question costs" and "What is on disk"** were measured with SFSearch 2.6.2 on a 370-plugin Starfield setup; BethAgent reads Starfield the same way.
 
-Not tested yet: another PC; GOG and Game Pass installs; a VR edition with mods (its `plugins.txt`); the light-plugin ID rule comes from the plugin files (ten of ten records matched), not from a run of the game; a plugin Mutagen can't read is reported, not read around. Found a problem? Open an issue with the output of `beth.cmd version` and the command you ran.
+Not tested yet: another PC; GOG and Game Pass installs; a VR edition or the original Skyrim with a big mod list; the light-plugin ID rule comes from the plugin files (ten of ten records matched), not from a run of the game; a plugin Mutagen can't read is reported, not read around. Found a problem? Open an issue with the output of `beth.cmd version` and the command you ran.
 
 ## License
 GPL-3.0, because Mutagen and the libraries around it are. See `LICENSE` and `THIRD_PARTY_NOTICES.md`.
