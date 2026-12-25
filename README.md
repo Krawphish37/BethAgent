@@ -301,12 +301,12 @@ Version `1.1.3`. Checked on one PC (Steam installs):
 - **Starfield:** the same records and values as SFSearch reads on one expansion file (65,496 records), under official Mutagen's field names where SFSearch's differ.
 - **The other five games:** read once across a mod collection each (see "The games"), and the faults that showed were fixed.
 - **Light plugins (Fallout 4, Skyrim):** a light plugin owns the last three digits of an ID. A file may write a light master's record or link with more digits (`0044EA` for `0004EA`); BethAgent reads those as the three-digit record in winners, `find`, `refs` and `Links`, and says "written as" where the file differs. A record's own fields show an ID as the file writes it; SQL `formkey(column)` gives the ID the game reads. Records a plugin adds under a master's IDs (injected records) are listed apart from faults.
-- **The VR editions:** Skyrim VR and Fallout 4 VR and the original Skyrim answer with their base files: the load order, records, and each VR edition's own plugin (`SkyrimVR.esm`, `Fallout4_VR.esm`) read whole; and with small made mods through Mod Organizer 2.
+- **The VR editions:** Skyrim VR and Fallout 4 VR and the original Skyrim answer with their base files: the load order, records, and each VR edition's own plugin (`SkyrimVR.esm`, `Fallout4_VR.esm`) read whole; and through Mod Organizer 2 with made lists of up to 1,500 mods.
 - **The stored queries:** every game's are checked against that game's own field names before a release, and each was run on the game's files.
 - **The download:** before a release it is built from a clean copy, unpacked into a folder with spaces in its name, set up and asked, with no .NET of the PC used (`build/release-check.sh`).
 - **The numbers in "What the first question costs" and "What is on disk"** were measured with SFSearch 2.6.2 on a 370-plugin Starfield setup; BethAgent reads Starfield the same way.
 
-Not tested yet: another PC; GOG and Game Pass installs; a VR edition or the original Skyrim with a big mod list; the light-plugin ID rule comes from the plugin files (ten of ten records matched), not from a run of the game; a plugin Mutagen can't read is reported, not read around. Found a problem? Open an issue with the output of `beth.cmd version` and the command you ran.
+Not tested yet: another PC; GOG and Game Pass installs; the light-plugin ID rule comes from the plugin files (ten of ten records matched), not from a run of the game; a plugin Mutagen can't read is reported, not read around. Found a problem? Open an issue with the output of `beth.cmd version` and the command you ran.
 
 ## License
 GPL-3.0, because Mutagen and the libraries around it are. See `LICENSE` and `THIRD_PARTY_NOTICES.md`.
