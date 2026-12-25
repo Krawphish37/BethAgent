@@ -132,4 +132,30 @@ if os.path.exists(j(home, 'packs', 'starfield')):
     out = j(work, 'places.txt'); ask('Starfield without MO2 is read', ('__datafiles', out), game='Starfield', more={**star['more'], 'BETHAGENT_MO2_STARFIELD': 'off'})
     places = [l.lower() for l in open(out + '.inis', encoding='utf-8').read().splitlines()] if os.path.exists(out + '.inis') else []
     check("Starfield's lists: StarfieldCustom.ini of My Games first, then the game's Starfield.ini", places[:1] and places[0].endswith('\\my games\\starfield\\starfieldcustom.ini') and places[1] == j(sf, 'Starfield.ini').lower() and not any(p.endswith('my games\\starfield\\starfield.ini') for p in places), repr(places))
+# ---- Fallout 3 and New Vegas: Mutagen names their ini Fallout3.ini and FalloutNV.ini, the games' is Fallout.ini. A profile's own one stands in for
+# that in My Games, before the game folder's Fallout_default.ini
+def bsa(path, folder, name, content):
+    def h(text, ext=''):
+        b = text.lower().encode(); v = b[-1] | (b[-2] << 8 if len(b) > 2 else 0) | len(b) << 16 | b[0] << 24
+        v |= {'.kf': 0x80, '.nif': 0x8000, '.dds': 0x8080, '.wav': 0x80000000}.get(ext, 0); x = 0
+        for c in b[1:-2]: x = (x * 0x1003f + c) & 0xffffffff
+        y = 0
+        for c in ext.encode(): y = (y * 0x1003f + c) & 0xffffffff
+        return v | ((x + y) & 0xffffffff) << 32
+    stem, ext = os.path.splitext(name); f = folder.encode() + b'\0'; n = name.encode() + b'\0'; at = 36 + 16 + 1 + len(f) + 16 + len(n)
+    put(path, b'BSA\0' + u32(104, 36, 3, 1, 1, len(f), len(n), 1) + struct.pack('<QII', h(folder), 1, 36 + 16 + len(n)) + bytes([len(f)]) + f + struct.pack('<QII', h(stem, ext), len(content), at) + n + content)
+for pack, title, main, version in (('Fallout3', 'Fallout 3', 'Fallout3.esm', 0.94), ('FalloutNV', 'New Vegas', 'FalloutNV.esm', 1.34)):
+    if not os.path.exists(j(home, 'packs', pack.lower())): continue
+    root = j(work, pack); fdata = j(root, 'Data'); fmo2 = j(work, pack + ' MO2'); one, two = 'Fallout - Meshes.bsa', 'Fallout - Misc.bsa'
+    frec = lambda g, fid, *d, fl=0: g.encode() + u32(len(b''.join(d)), fl, fid, 0) + struct.pack('<HH', 15, 0) + b''.join(d)
+    put(j(fdata, main), frec('TES4', 0, s('HEDR', struct.pack('<fII', version, 2, 0x900)), s('CNAM', z('made')), fl=1) + top('GLOB', frec('GLOB', 0x801, s('EDID', z('madeGlobal')), s('FNAM', b'f'), s('FLTV', struct.pack('<f', 1.0)))))
+    bsa(j(fdata, one), 'meshes\\made', 'both.nif', b'from Meshes'); bsa(j(fdata, two), 'meshes\\made', 'both.nif', b'from Misc')
+    older = lambda *names: '[Archive]\r\nSArchiveList=' + ', '.join(names) + '\r\n'
+    put(j(root, 'Fallout_default.ini'), older(one, two))
+    put(j(fmo2, 'ModOrganizer.ini'), '[General]\r\ngameName=%s\r\nselected_profile=@ByteArray(Default)\r\ngamePath=@ByteArray(%s)\r\n\r\n[Settings]\r\nprofile_local_inis=true\r\n' % (title, root.replace('\\', '\\\\')))
+    put(j(fmo2, 'profiles', 'Default', 'modlist.txt'), '# made\r\n'); put(j(fmo2, 'profiles', 'Default', 'plugins.txt'), '# made\r\n' + main + '\r\n'); os.makedirs(j(fmo2, 'mods'))
+    put(j(fmo2, 'profiles', 'Default', 'fallout.ini'), older(two, one))
+    old = dict(more={'BETHAGENT_DATA_' + pack.upper(): fdata, 'BETHAGENT_MO2_' + pack.upper(): fmo2}, game=pack); to = j(work, 'out ' + pack)
+    ask(title + ": the list of the profile's own fallout.ini counts", ('archive', main, 'extract', '*', '--to', to), [r'both\.nif: taken from Fallout - Misc\.bsa, not from Fallout - Meshes\.bsa: [^\n]* in fallout\.ini\'s list'], **old)
+    check(title + ': the file written is that one', os.path.exists(j(to, 'meshes', 'made', 'both.nif')) and open(j(to, 'meshes', 'made', 'both.nif')).read() == 'from Misc')
 shutil.rmtree(work, ignore_errors=True); print('RESULT: PASS' if not fails else f'RESULT: FAIL ({fails})'); sys.exit(1 if fails else 0)

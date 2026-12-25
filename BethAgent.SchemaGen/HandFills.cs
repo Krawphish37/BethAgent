@@ -64,6 +64,9 @@ public static class HandFills
     {
         [("Race", "Flags")] = 4,
         [("Race", "Flags2")] = 4,
+        // Starfield, from 0.55.0-rebuild.10: a decimal, or a whole number (LocationTargetRadiusBinaryCreateTranslation.FillBinaryRadiusCustom: one
+        // uint32; bf8ddc2d). The other games' radius is an ordinary field
+        [("LocationTargetRadius", "Radius")] = 4,
     };
 
     /// <summary>What a hand-written step fills where Mutagen's XML doesn't say, from the decompiled code (0.55.0-rebuild.2):
