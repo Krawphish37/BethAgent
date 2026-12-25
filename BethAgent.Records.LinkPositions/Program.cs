@@ -124,6 +124,10 @@ foreach (var plugin in plugins)
                 else if (at == null && pos.Positions.Any(v => v.Kind == ValuePositionKind.Value && v.SubrecordIndex == f.Subrecord && v.Offset < f.Offset && f.Offset + 4 <= v.Offset + v.Length)) Interlocked.Increment(ref inside);
                 else { p1++; problems.Add($"{plugin} {t.Sig} {raw.FormId:X8}: WALK {fields.Paths[f.Field]} at #{f.Subrecord + 1} {raw.Subrecords[f.Subrecord].Signature} +{f.Offset}; Mutagen there: {(at == null ? "nothing" : string.Join(", ", at.Select(v => $"{v.Path} ({v.Length} B)")))}"); }
             }
+            // A part the record has twice (a region's weather area): the reader notes both places under one path, and the later one's value is
+            // the record's. The first place is no missed link when the walk has the later one
+            var last = new Dictionary<string, (int, int)>(StringComparer.Ordinal);
+            foreach (var v in pos.Positions) if (v.Kind == ValuePositionKind.Value && v.SubrecordIndex >= 0) last[v.Path] = (v.SubrecordIndex, v.Offset);
             foreach (var v in pos.Positions)
             {
                 if (v.Kind != ValuePositionKind.Value || v.SubrecordIndex < 0 || v.Length != 4 || v.Converted) continue;
@@ -134,7 +138,7 @@ foreach (var plugin in plugins)
                 uint value = BinaryPrimitives.ReadUInt32LittleEndian(raw.Content(raw.Subrecords[v.SubrecordIndex]).Slice(v.Offset, 4));
                 if (value == 0) continue;
                 Interlocked.Increment(ref mutagenLinks);
-                if (!walked.Contains((v.SubrecordIndex, v.Offset)) && !(IndexNotLink(v.Path, raw, v) && !(HeldLinks.MayHold(value) && inList(value))))
+                if (!walked.Contains((v.SubrecordIndex, v.Offset)) && !(last[v.Path] != (v.SubrecordIndex, v.Offset) && walked.Contains(last[v.Path])) && !(IndexNotLink(v.Path, raw, v) && !(HeldLinks.MayHold(value) && inList(value))))
                 { p1++; problems.Add($"{plugin} {t.Sig} {raw.FormId:X8}: MISSED {v.Path} ({value:X8}) at #{v.SubrecordIndex + 1} {v.Subrecord} +{v.Offset}"); }
             }
             // By field: how many non-null links each field holds, in the walk and in Mutagen's object. A link filed under

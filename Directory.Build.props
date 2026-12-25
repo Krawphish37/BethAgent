@@ -5,7 +5,7 @@
     <!-- BethAgent's version: the engine's, the agent server's and every pack's -->
     <BethAgentVersion>1.1.2</BethAgentVersion>
     <!-- The version that is out. A release raises it afterwards; the release check fails while both are the same. -->
-    <BethAgentLastRelease>1.1.1</BethAgentLastRelease>
+    <BethAgentLastRelease>1.1.0</BethAgentLastRelease>
     <Game Condition="'$(Game)' == '' And '$(BETH_GAME)' != ''">$(BETH_GAME)</Game>
     <Game Condition="'$(Game)' == ''">Starfield</Game>
     <!-- Mutagen's library of the game: New Vegas is read by Fallout 3's -->

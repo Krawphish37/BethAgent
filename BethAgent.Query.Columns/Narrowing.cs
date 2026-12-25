@@ -160,10 +160,11 @@ static class Narrowing
                         var links = LinkWalker.Walk(utf8, out _) is { } lines ? LinkWalker.Lines(lines).ToList() : new();
                         var ls = Three.First(x => x.Name == "Links"); var linkCols = ls.Keys.Concat(ls.Other).ToList();
                         Put("Links", "FromKey", links.Select(x => linkCols.Select(c => (object?)(c switch { "FromKey" => fk, "ToKey" => index.SeenKeyOrSame(x.ToKey), "FromType" => type, "Field" => x.Field, _ => x.Path })).ToArray()).ToList());
-                        // Conditions: each field's from the highest version that holds the field, as that version is written
+                        // Conditions: the full version's, as it is written. Of the types a partial form changes in the game (worldspaces, locations) none
+                        // has conditions, and a partial quest changes nothing (GAPS S291)
                         var cs = Three.First(x => x.Name == "Conditions"); var condCols = cs.Keys.Concat(cs.Other).ToList();
                         var conds = new List<object?[]>(); var taken = new HashSet<string>(StringComparer.Ordinal);
-                        for (int i = 0; i <= whole; i++)
+                        for (int i = whole; i <= whole; i++)
                         {
                             if (!down[i].Record.TryGetPresentFields(out var held)) throw new InvalidOperationException($"{fk}: which fields {down[i].Info.Plugin}'s version holds isn't known");
                             var fields = held.Select(n => Enum.ToObject(down[i].Record.GetType().Assembly.GetType(down[i].Record.Registration.ClassType.FullName + "_FieldIndex")!, n).ToString()!).Where(n => !taken.Contains(n)).ToHashSet(StringComparer.Ordinal);
