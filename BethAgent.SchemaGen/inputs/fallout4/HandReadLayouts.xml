@@ -262,7 +262,7 @@
 
   <!-- OBTS: one object template (ARMO, FURN, NPC_ and WEAP keep a list of them, each OBTF? FULL? OBTS, then STOP).
        ObjectTemplateBinaryCreateTranslation.FillBinaryOBTSLogicCustom (Records/Common Subrecords/ObjectTemplate.cs): the
-       include and property counts, LevelMin and LevelMax (each a byte and one byte passed over), AddonIndex, Default, a
+       include and property counts, LevelMin and LevelMax (each a byte and one byte passed over), ParentTemplateIndex, Default, a
        byte-counted list of keywords, MinLevelForRanks, AltLevelsPerTier, the includes (ObjectTemplateInclude, 7 bytes),
        the properties (24 bytes each). -->
   <Define name="ObjectTemplate">
@@ -272,7 +272,7 @@
     <Bytes length="1" why="passed over by Mutagen" />
     <U8 field="LevelMax" />
     <Bytes length="1" why="passed over by Mutagen" />
-    <I16 field="AddonIndex" />
+    <I16 field="ParentTemplateIndex" />
     <U8 field="Default" encoding="bool" />
     <U8 name="keywordCount" />
     <Repeat count="$keywordCount" field="Keywords"><FormID field="FormKey" /></Repeat>
@@ -530,8 +530,8 @@
        Common Subrecords/NavmeshGeometry.cs): the version and CRC; the parent: a FormID, null making a CellNavmeshParent
        (that null FormID is UnusedWorldspaceParent, then the cell), else a WorldspaceNavmeshParent (the worldspace, then
        its grid coordinates X, Y); seven lists, each a uint32 count and its items (vertices, triangles of 21 bytes, edge
-       links, door triangles, cover, cover-triangle maps, waypoints); the grid's size, max distance, min and max; then
-       GridArrays, int16 cells to the subrecord's end. -->
+       links, door triangles, cover, cover-triangle maps, waypoints); the grid's size, the size of a cell, min and max; then
+       GridArrays, size x size of them, each a uint32 count and its int16 cells, and what follows as bytes (Unknown). -->
   <AnyRecord sig="NVNM">
     <Sub sig="NVNM" field="NavmeshGeometry">
       <U32 field="NavmeshVersion" />
@@ -583,8 +583,8 @@
       </Repeat>
       <U32 name="coverTriangleMappings" />
       <Repeat count="$coverTriangleMappings" field="CoverTriangleMappings">
-        <U16 field="Cover" />
-        <U16 field="Triangle" />
+        <U16 field="TriangleEdge" />
+        <U16 field="CoverIndex" />
       </Repeat>
       <U32 name="waypoints" />
       <Repeat count="$waypoints" field="Waypoints">
@@ -592,13 +592,15 @@
         <I16 field="TriangleIndex" />
         <I32 field="Unknown" />
       </Repeat>
-      <U32 field="GridSize" />
-      <Object field="GridMaxDistance"><F32 field="X" /><F32 field="Y" /></Object>
+      <U32 name="gridSize" field="GridSize" />
+      <Object field="GridCellSize"><F32 field="X" /><F32 field="Y" /></Object>
       <P3F32 field="GridMin" />
       <P3F32 field="GridMax" />
-      <Object field="GridArrays">
-        <Repeat count="end" field="GridCell"><I16 field="." /></Repeat>
-      </Object>
+      <Repeat count="$gridSize*$gridSize" field="GridArrays">
+        <U32 name="gridCells" />
+        <Repeat count="$gridCells" field="GridCell"><I16 field="." /></Repeat>
+      </Repeat>
+      <Bytes field="Unknown" />
     </Sub>
   </AnyRecord>
   <!-- Topics of a patrol: one PDTO each, an int32 that picks the class (0 a topic, 1 a subtype), then its FormID or its
@@ -788,7 +790,7 @@
   </Record>
   <!-- NAVI NVMI (BethAgent's own, from the decompiled 0.55.0-rebuild.2 NavigationMapInfoBinaryCreateTranslation and
        NavigationMeshInfoMap.xml, GAPS S252): the navigation mesh, Unknown, the point, UnknownFloat; three lists, each a
-       uint32 count and its items (MergedTo and PreferredMerges, FormIDs; LinkedDoors, an int32 and the door); then, when
+       uint32 count and its items (StandardLinks and PreferredLinks, FormIDs; LinkedDoors, an int32 and the door); then, when
        bytes are left: the island (FillBinaryIslandCustom: a byte, and when it isn't 0 the island's min and max, a uint32
        count and its triangles, a uint32 count and its vertices), Unknown2, and the parent (FillBinaryParentCustom): a
        FormID; when it is null, a NavigationMapInfoCellParent, the cell in the next 4 bytes; else a
@@ -799,10 +801,10 @@
       <I32 field="Unknown" />
       <P3F32 field="Point" />
       <F32 field="UnknownFloat" />
-      <U32 name="mergedTo" />
-      <Repeat count="$mergedTo" field="MergedTo"><FormID field="." /></Repeat>
-      <U32 name="preferredMerges" />
-      <Repeat count="$preferredMerges" field="PreferredMerges"><FormID field="." /></Repeat>
+      <U32 name="standardLinks" />
+      <Repeat count="$standardLinks" field="StandardLinks"><FormID field="." /></Repeat>
+      <U32 name="preferredLinks" />
+      <Repeat count="$preferredLinks" field="PreferredLinks"><FormID field="." /></Repeat>
       <U32 name="linkedDoors" />
       <Repeat count="$linkedDoors" field="LinkedDoors">
         <I32 field="Unknown" />
@@ -927,7 +929,7 @@
         <Sub sig="CNAM" optional="true">
           <Switch on="dataType">
             <Case value="Bool"><U8 field="Data" encoding="bool" /></Case>
-            <Case value="Int"><U32 field="Data" /></Case>
+            <Case value="Int"><I32 field="Data" /></Case>
             <Case value="Float,ObjectList"><F32 field="Data" /></Case>
           </Switch>
         </Sub>
@@ -940,8 +942,8 @@
         <Default />
       </Switch>
     </Segments>
-    <Segments start="UNAM" field="Data" key="I8" reader="generated" at="cursor">
-      <Sub sig="UNAM"><I8 name="key" /></Sub>
+    <Segments start="UNAM" field="Data" key="U8" reader="generated" at="cursor">
+      <Sub sig="UNAM"><U8 name="key" /></Sub>
       <Sub sig="BNAM" optional="true" at="cursor"><ZString field="Name" /></Sub>
       <Sub sig="PNAM" optional="true" at="cursor"><I32 field="Flags" /></Sub>
     </Segments>
@@ -952,8 +954,8 @@
       <Sub sig="PFO2" optional="true" at="cursor" field="FlagsOverrideUnused"><Use name="PackageFlagsOverride" /></Sub>
       <Generated sigs="PFOR" />
     </Segments>
-    <Segments start="UNAM" field="Data" key="I8" reader="generated" at="cursor">
-      <Sub sig="UNAM"><I8 name="key" /></Sub>
+    <Segments start="UNAM" field="Data" key="U8" reader="generated" at="cursor">
+      <Sub sig="UNAM"><U8 name="key" /></Sub>
       <Sub sig="BNAM" optional="true" at="cursor"><ZString field="Name" /></Sub>
       <Sub sig="PNAM" optional="true" at="cursor"><I32 field="Flags" /></Sub>
     </Segments>
@@ -963,8 +965,8 @@
   </Record>
   <!-- FSTS (BethAgent's own, from the decompiled 0.55.0-rebuild.2 FootstepSetBinaryCreateTranslation
        .FillBinaryCountCustom and GetListCounts, GAPS S252; Skyrim's form, with Fallout 4's list names): XCNT holds five
-       counts (it must be 20 bytes), DATA the five lists' FormIDs one list after the other, in the lists' order; a DATA
-       longer than the counts say is passed over to its end. -->
+       counts (it must be 20 bytes), DATA the five lists' FormIDs from the back: the last list first, and each list's last
+       footstep first (0.55.0-rebuild.9); a DATA longer than the counts say is passed over to its end. -->
   <Record sig="FSTS" object="FootstepSet">
     <Sub sig="XCNT">
       <U32 name="walk" />
@@ -974,11 +976,11 @@
       <U32 name="swim" />
     </Sub>
     <Sub sig="DATA" at="cursor">
-      <Repeat count="$walk" field="WalkFootsteps"><FormID field="FormKey" /></Repeat>
-      <Repeat count="$run" field="RunFootsteps"><FormID field="FormKey" /></Repeat>
-      <Repeat count="$sprint" field="SprintFootsteps"><FormID field="FormKey" /></Repeat>
-      <Repeat count="$sneak" field="SneakFootsteps"><FormID field="FormKey" /></Repeat>
-      <Repeat count="$swim" field="SwimFootsteps"><FormID field="FormKey" /></Repeat>
+      <Repeat count="$swim" field="SwimFootsteps" reversed="true"><FormID field="FormKey" /></Repeat>
+      <Repeat count="$sneak" field="SneakFootsteps" reversed="true"><FormID field="FormKey" /></Repeat>
+      <Repeat count="$sprint" field="SprintFootsteps" reversed="true"><FormID field="FormKey" /></Repeat>
+      <Repeat count="$run" field="RunFootsteps" reversed="true"><FormID field="FormKey" /></Repeat>
+      <Repeat count="$walk" field="WalkFootsteps" reversed="true"><FormID field="FormKey" /></Repeat>
       <IfMore><Bytes why="past the counted FormIDs: Mutagen moves to the subrecord's end" /></IfMore>
     </Sub>
   </Record>

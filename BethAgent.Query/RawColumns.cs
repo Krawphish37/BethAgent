@@ -156,8 +156,22 @@ sealed partial class RawColumn
         if (schema.SignatureOf(view.Types[0]) == null) return null;
         // Where no generated place gives it: by Mutagen's own layout of its subrecord (RawPlannedColumns.cs)
         // Then by the record's value walk, where it reaches the field (RawWalkTyped.cs)
-        return Cache.GetOrAdd((schema, view.Types[0], c.Name), _ => Make(view.Types[0], c, schema) ?? Numbered(Planned(view.Types[0], c, schema), c) ?? WalkedTyped(view.Types[0], c, schema));
+        return Cache.GetOrAdd((schema, view.Types[0], c.Name), _ =>
+        {
+            var made = Make(view.Types[0], c, schema) ?? Numbered(Planned(view.Types[0], c, schema), c) ?? WalkedTyped(view.Types[0], c, schema);
+            if (made != null)
+            {
+                made.OlderForms = BethAgent.SchemaGen.OlderForms.Here.Where(f => f.Of(view.Types[0], c.SchemaPath)).ToArray();
+                made.OfOwner = BethAgent.SchemaGen.OlderForms.OfOwner(view.Types[0], c.SchemaPath);
+            }
+            return made;
+        });
     }
+
+    /// <summary>A link stored as a number in the plugin that made the record (OlderForms.OfOwner).</summary>
+    internal bool OfOwner;
+    /// <summary>The older forms of the record in which the field is somewhere else: such a record goes to Mutagen (OlderForms.cs).</summary>
+    internal BethAgent.SchemaGen.OlderForm[] OlderForms = Array.Empty<BethAgent.SchemaGen.OlderForm>();
 
     /// <summary>A flags field's number column is read as its flags column is, and gives the number (FlagsRaw.cs).</summary>
     static RawColumn? Numbered(RawColumn? r, ColumnSpec c)
@@ -1083,6 +1097,11 @@ sealed class RawRecordColumns
     readonly RecordSchema? _walkSchema;
     readonly Func<string, bool>? _walkWant;
     readonly int _oldBelow;
+    /// <summary>The subrecords that tell an older form of the record (RawColumn.OlderForms): there at all (-1), of this length, or shorter than the third number; and the form version it ends at.</summary>
+    readonly (uint Sig, int Length, int Shorter)[] _older;
+    readonly int _olderBelow;
+    /// <summary>Or all of these header flags.</summary>
+    readonly uint[] _olderFlags;
     [ThreadStatic] static LinkByteWalker? t_walker;
 
     public RawRecordColumns(RawColumn[] columns)
@@ -1112,6 +1131,10 @@ sealed class RawRecordColumns
         _objects = columns.Where(c => !c.InHeader && c.Marker == 0 && c.Walked == null && c.Typed == null && c.Object is { } o && o.Others.Any(_subs.Contains)).Select(c => c.Object!).Distinct().ToArray();
         // (not a column a layout's plan reads, which follows the record's form version itself)
         _oldBelow = columns.Where(c => !c.InHeader && c.Walked == null && c.Typed == null && !c.IsPlanned).Select(c => c.OldBelow).DefaultIfEmpty(0).Max();
+        var older = columns.SelectMany(c => c.OlderForms).Distinct().ToList();
+        _older = older.Where(f => (f.Has ?? f.Sub) != null).Select(f => (BinaryPrimitives.ReadUInt32LittleEndian(System.Text.Encoding.ASCII.GetBytes(f.Has ?? f.Sub!)), f.Has != null ? -1 : f.Length, f.Shorter)).Distinct().ToArray();
+        _olderBelow = older.Select(f => f.Below).DefaultIfEmpty(0).Max();
+        _olderFlags = older.Select(f => f.Flags).Where(f => f != 0).Distinct().ToArray();
         var markers = columns.Where(c => c.Marker != 0).Select(c => c.Marker).Distinct().ToList();
         // Columns of two marker objects: not read from the bytes together (every record goes to Mutagen)
         _twoMarkers = markers.Count > 1;
@@ -1139,7 +1162,9 @@ sealed class RawRecordColumns
         start.Fill(-1);
         if (_twoMarkers) return Left(out left, "columns of two marker objects");
         // A record of an older form with bytes the schema's places don't count (RawColumn.OldBelow)
-        if (RawColumn.OlderThan(head, _oldBelow)) return Left(out left, "a record of an older form version than the columns' places count");
+        if (RawColumn.OlderThan(head, Math.Max(_oldBelow, _olderBelow))) return Left(out left, "a record of an older form version than the columns' places count");
+        if (_olderFlags.Length > 0 && head.Length >= 12)
+            foreach (uint flags in _olderFlags) if ((BinaryPrimitives.ReadUInt32LittleEndian(head[8..]) & flags) == flags) return Left(out left, "another form of the record by its header flags, which has the field somewhere else");
         Span<int> runStart = stackalloc int[_run.Length], runLength = stackalloc int[_run.Length];
         runStart.Fill(-1);
         bool markerSeen = false, inRun = false; int runLast = -1;
@@ -1154,6 +1179,9 @@ sealed class RawRecordColumns
             if (sig == XXXX && n == 4 && p + 4 <= data.Length) { big = BinaryPrimitives.ReadUInt32LittleEndian(data[p..]); hasBig = true; p += 4; continue; }
             long len = hasBig ? big : n; hasBig = false;
             if (p + len > data.Length) return Left(out left, "a subrecord that runs past the record's end");
+            if (_older.Length > 0 && depth == 0)
+                foreach (var (told, length_, shorter) in _older)
+                    if (told == sig && (length_ < 0 || length_ > 0 && length_ == len || len < shorter)) return Left(out left, "an older form of the record, which has the field somewhere else");
             for (int o = 0; o < _objects.Length && depth == 0; o++)
             {
                 if (Array.IndexOf(_objects[o].Starts, sig) >= 0) open[o] = true;
@@ -1236,6 +1264,12 @@ sealed class RawRecordColumns
                 continue;
             }
             var content = start[k] >= 0 ? data.Slice(start[k], length[k]) : ReadOnlySpan<byte>.Empty;
+            if (_columns[i].OfOwner && content.Length >= 4 && head.Length >= 16)
+            {
+                var owned = new byte[4];
+                BinaryPrimitives.WriteUInt32LittleEndian(owned, BethAgent.SchemaGen.OlderForms.InOwner(BinaryPrimitives.ReadUInt32LittleEndian(content), BinaryPrimitives.ReadUInt32LittleEndian(head[12..])));
+                content = owned;
+            }
             if (_columns[i].IsPlanned)
             {
                 // Placed by a layout's plan, which reads by the record's form version (its header's bytes 20 and 21)

@@ -108,6 +108,8 @@ public static class ViewDocs
             ("HeaderSize", "integer", $"the header record's size in bytes, after its {GameInfo.HeaderLength}-byte record header"), ("FileSize", "integer", "the plugin file's size in bytes"),
             ("Records", "integer", "the records the file holds, counted from the file itself; the header (TES4) isn't one of them. NULL when the plugin couldn't be read"),
             ("Groups", "integer", "the groups (GRUP) the file holds, top-level and nested, counted from the file itself. A writer counts NumRecords as Records + Groups or as Records + 1"),
+            ("OverriddenForms", "JSON", "the records ONAM names, each a FormKey (NULL when absent). One row each: FROM Plugins p, json_each(p.OverriddenForms) j, with j.value"),
+            ("TransientForms", "JSON", "the records TNAM names, each an object: FormType (the game's number for its type) and Form (its FormKey). One row each: FROM Plugins p, json_each(p.TransientForms) j, with j.value ->> 'Form'"),
         }),
     };
 

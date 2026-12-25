@@ -63,20 +63,22 @@ You need Windows 10 or 11 (x64) and the game. Nothing else has to be installed: 
 **A copy of the game outside Steam's folder** (a portable game, MO2's "Stock Game") works the same once you have named its `Data` folder: `beth.cmd --game Skyrim SetData "D:\Portable\Skyrim\Data"`. BethAgent remembers it.
 
 ### With Mod Organizer 2
-MO2 keeps your mods in folders of its own. Only a program that MO2 starts sees them in the game's `Data` folder, so **BethAgent's service has to be started from MO2.** Started any other way, it sees only what really lies in `Data`, and not your profile's load order.
+MO2 keeps your mods in folders of its own and shows them to the game only while it runs. Tell BethAgent once which MO2 instance you play a game with, and it reads the game as MO2 shows it: the mods that are on, in MO2's order, over the game's own files, with your profile's load order.
 
-1. **Add BethAgent to MO2's list of programs** (the list beside the Run button, **Edit**, then add an executable). With BethAgent in `C:\Modding\BethAgent`:
-   - Binary: `C:\Modding\BethAgent\bin\BethAgent.exe`
-   - Start in: `C:\Modding\BethAgent`
-   - Arguments: `Service restart`
-2. **Choose your profile and run it from MO2.** It ends a service that was started outside MO2, and starts one that sees the profile's mods and load order. MO2 says that it is locked while the service runs: press **Unlock** and go on.
-3. **Ask as always.** Your agent and `beth.cmd` don't have to be started from MO2: they ask the service that runs. `beth.cmd Service status` says `Started by Mod Organizer 2` when it is the right one.
+```powershell
+& "C:\Modding\BethAgent\beth.cmd" --game Skyrim SetMO2 "C:\Modding\MO2"
+```
+- **The folder** is the instance's: the one that holds `ModOrganizer.ini` (in MO2: the folder button, **Open Instance folder**). MO2's program folder does too, when it has one instance for that game.
+- **The profile** is the one chosen in MO2, followed when you choose another. `--profile "Testing"` names one that stays.
+- **Nothing has to run or be started again.** MO2 can be closed. A mod you add, switch off or move is seen at the next question.
+- **Answers say where a plugin comes from:** `[source] SkyUI_SE.esp 2 KB, key …, MO2 mod SkyUI`. `loadorder` says which instance and profile are in use.
+- **BethAgent only reads MO2's files**, and writes into no mod. The setting is `mo2` in `bethagent.json`; `SetMO2 off` takes it out.
 
-**After a change in MO2** (a mod added, removed or updated, another order, another profile), run it from MO2 again. The same after a restart of the PC, before your first question: an agent that finds no service starts one by itself, outside MO2.
+A "Stock Game" folder needs nothing more: MO2's settings name it. The merge was held against MO2 2.5.2 itself, file by file (Skyrim Special Edition). The other games go by the same rules, but weren't held against a running MO2. A global instance (one that isn't in MO2's own folder) is read too, but none was compared with MO2.
 
-**A portable or "Stock Game" folder with MO2:** name the `Data` folder of the game that MO2 manages with `SetData`, as above, then run BethAgent from MO2.
+**What it can't know:** files that a plugin of MO2 adds by itself when it starts a program (Root Builder and the like). If you need those, start BethAgent's service from MO2: add it to [MO2's list of programs](https://github.com/ModOrganizer2/modorganizer/wiki/Executables-window) with the binary `C:\Modding\BethAgent\bin\BethAgent.exe`, start in `C:\Modding\BethAgent`, arguments `Service restart`, and run it. It then sees what MO2 shows it, and leaves the setting aside; `beth.cmd Service status` says `Started by Mod Organizer 2`. After a change in MO2, run it from there again. (Versions of BethAgent before 1.1.1 crash when MO2 starts them; [MO2's page on it](https://github.com/ModOrganizer2/modorganizer/wiki/Disabling-Hardware%E2%80%90enforced-Stack-Protection-to-run-protected-executables-through-USVFS).)
 
-Tested with MO2 2.5.2 and Skyrim Special Edition. Versions of BethAgent before 1.1.1 crash when MO2 starts them. **Vortex** needs none of this: it puts its mods into `Data` itself.
+**Vortex** needs none of this: it puts its mods into `Data` itself.
 
 **Disk space:** about 265 MB unpacked; for a big Starfield load order about 1 GB of indexes that stay, and 1 to 2 GB of working files that come and go (see "What is on disk").
 
@@ -252,6 +254,7 @@ The memory settings and `workerGarbageCollector` are worked out from your PC whe
 | `askBeforeHeavy` | Whether heavy work (estimated over 10 s, or at `heavyMinMB` of memory or more) answers with its cost first and runs only when asked again with `allow_heavy` | false: it runs (alone, and only when Windows has the memory and the disk the room; else it says what is missing). true: `Not run. …` with the cost first | false |
 | `keepRemovedPluginIndexMB` | How much of the kept index parts of plugins no longer in Data to keep: a plugin you took out, or the copy a changed plugin replaced (only with `keepStartupIndexes` true) | 0: deleted when BethAgent notices (at the latest at the next start), so a plugin you put back is indexed again (a mod's part takes a fraction of a second to about 1 s, Starfield.esm's about 15 s). A number: kept up to that many MB; over it, the parts of the plugin out of Data longest go first, its segment and link file together, so switching between mod lists doesn't index the same plugins again | 0: deleted. **If you switch between mod lists often and starts get slow, please say so in an issue.** `beth.cmd indexes` lists what is kept for plugins not in Data |
 | `pluginsTxt` | The load order (`plugins.txt`) BethAgent reads | A path (e.g. a second Windows account's: `C:\\Users\\Other\\AppData\\Local\\Starfield\\Plugins.txt`), or empty. One path is used for every game, so give each game its own: `{ "Starfield": "C:/…/Plugins.txt", "Skyrim": "D:/…/plugins.txt" }` (a game not named uses its own) | Empty: each game's own, in `%LOCALAPPDATA%` of your Windows user (`Starfield\Plugins.txt`, `Skyrim Special Edition\Plugins.txt`) |
+| `mo2` | For users of Mod Organizer 2: the instance each game is played with (see "With Mod Organizer 2") | `{ "Skyrim": "C:\\MO2" }`, or with a profile `{ "Skyrim": { "folder": "C:\\MO2", "profile": "Testing" } }`; `SetMO2` writes it | `{}`: none |
 | `champollion` | `Champollion.exe` (1.3.2 or newer), the Papyrus decompiler `scripts` uses | A path, or empty | Empty: BethAgent looks in its `tools\champollion\` folder |
 | `settingsVersion` | The version of the file's settings, for BethAgent itself; leave it | 2 | 2 |
 
@@ -265,6 +268,7 @@ The memory settings and `workerGarbageCollector` are worked out from your PC whe
 | `BETHAGENT_DATA_<GAME>` (`BETHAGENT_DATA_STARFIELD`, `BETHAGENT_DATA_SKYRIM`) | That game's Data folder. `BETHAGENT_DATA`, with no game, is any game's: use it only when you ask about one game | The folder `beth.cmd --game <name> SetData` remembered, else found by itself (Steam, Xbox, the registry) |
 | `BETHAGENT_PLUGINS_TXT` | Overrides `pluginsTxt` (for every game) | Not set: `pluginsTxt` |
 | `BETHAGENT_PLUGINS_TXT_<GAME>` | Overrides `pluginsTxt` for one game (`BETHAGENT_PLUGINS_TXT_SKYRIM`); wins over `BETHAGENT_PLUGINS_TXT` | Not set |
+| `BETHAGENT_MO2_<GAME>` | Overrides `mo2` for one game (`BETHAGENT_MO2_SKYRIM`): the instance's folder, or `folder\|profile`, or `off` | Not set: `mo2` |
 | `BETHAGENT_CHAMPOLLION` | Overrides `champollion` | Not set: `champollion` |
 | `BETHAGENT_AGENT` | The name a command line's commands carry in the service's status (who asked) | `cli` |
 | `BETHAGENT_WORKERS`, `BETHAGENT_SERVICE_MAX_MB`, `BETHAGENT_WORKER_MAX_MB`, `BETHAGENT_WORKER_RECYCLE_MB`, `BETHAGENT_MEMORY_FLOOR_MB`, `BETHAGENT_JOB_MINUTES`, `BETHAGENT_SCRATCH_MAX_GB`, `BETHAGENT_WORKER_JOBS`, `BETHAGENT_QUEUE_LIMIT`, `BETHAGENT_HEAVY_MIN_MB`, `BETHAGENT_HEAVY_SPARE_MB`, `BETHAGENT_ASK_BEFORE_HEAVY`, `BETHAGENT_HEAVY_JOB_MINUTES` | Override `workers`, `serviceMaxMB`, `workerMaxMB`, `workerRecycleMB`, `memoryFloorMB`, `jobTimeoutMinutes`, `workerRecycleCommands`, `queueLimit`, `heavyMinMB`, `heavySpareMB`, `askBeforeHeavy` (1 or true), `heavyJobTimeoutMinutes` (a number above 0) | Not set: the file |
@@ -278,7 +282,7 @@ BethAgent reads plugins with [Mutagen](https://github.com/Mutagen-Modding/Mutage
 
 | Package | Version | Source |
 |---|---|---|
-| Mutagen.Bethesda.Kernel, .Core, and one library per game (.Starfield, .Skyrim, .Fallout4, .Fallout3, .Oblivion) | `0.55.0-rebuild.7` | branch `clean-rebuild` of [Krawphish37/Mutagen](https://github.com/Krawphish37/Mutagen/branches) |
+| Mutagen.Bethesda.Kernel, .Core, and one library per game (.Starfield, .Skyrim, .Fallout4, .Fallout3, .Oblivion) | `0.55.0-rebuild.9` | branch `clean-rebuild` of [Krawphish37/Mutagen](https://github.com/Krawphish37/Mutagen/branches) |
 | Mutagen.Bethesda.Serialization, .Newtonsoft, .SourceGenerator | `1.38.6-plain.2` | branch `bethagent-games` of [Krawphish37/Mutagen.Bethesda.Serialization](https://github.com/Krawphish37/Mutagen.Bethesda.Serialization/branches) |
 
 New Vegas is read with Fallout 3's library. Their full source is public, as GPL-3.0 asks. Each package names the commit it was built from. To get them:
@@ -289,7 +293,7 @@ git clone -b bethagent-games https://github.com/Krawphish37/Mutagen.Bethesda.Ser
 (GitHub often times out showing pages of the Mutagen repository, which is very large; cloning always works.)
 
 ## Status
-Version `1.1.1`. Checked on one PC (Steam installs):
+Version `1.1.2`. Checked on one PC (Steam installs):
 - **Every game answers:** the six games answer through the agent tools, the command line and one service at once.
 - **Read from the bytes where it can:** most fields a query names are read straight from the records' bytes, which is what makes a question fast. Before a release every such field is compared with Mutagen's reading of the same record, on a sample of every record type of each game's main file and on the whole of an expansion or DLC (`build/columns-check.sh`): about 390 million values for 1.1, none different. Skyrim.esm and Fallout4.esm were compared whole for 1.1 too: 1.7 billion values, none different.
 - **Starfield:** the same records and values as SFSearch reads on one expansion file (65,496 records), under official Mutagen's field names where SFSearch's differ.

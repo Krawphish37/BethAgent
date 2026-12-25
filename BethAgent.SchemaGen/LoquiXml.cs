@@ -224,6 +224,7 @@ public static class LoquiXml
                     continue;
                 }
                 if (name == null && kind != "Marker") continue;
+                if (kind == "CustomLogic" && OlderForms.CountStep(obj.Name, name!)) continue;
                 int before = obj.Fields.Count;
                 Emit(e, name ?? "#marker", name ?? "#marker", blockSig, block, false, false, null);
                 if (kind == "CustomLogic" && e.Attribute("layoutSize") is { } ls) sized = int.Parse(ls.Value, System.Globalization.CultureInfo.InvariantCulture);
@@ -261,6 +262,10 @@ public static class LoquiXml
                 own = name.StartsWith("First", StringComparison.Ordinal) ? "CIS1" : name.StartsWith("Second", StringComparison.Ordinal) ? "CIS2" : null;
             string? nullable = e.Attribute("nullable")?.Value;
             string? binary = e.Attribute("binary")?.Value;
+            // A field whose own code only writes it: the overlay reads it as its kind is (binaryOverlay="Normal", many from
+            // 0.55.0-rebuild.9 on), so it stands where the XML puts it. Not a list, whose reader finds its entries. And a field
+            // read by hand for an older form of the record alone (OlderForms.cs)
+            if (binary == "Custom" && (e.Attribute("binaryOverlay")?.Value == "Normal" && kind is not ("List" or "RefList" or "Dict" or "Array") || OlderForms.PlainToday(obj.Name, name)) || binary == "NoGeneration" && OlderForms.CountOf(obj.Name, name)) binary = null;
             // A text's strings table: Mutagen's StringType reads "translated" as a StringsSource (Normal, DL, IL); on
             // any other kind of field the attribute means nothing (SurfacePatternConfig's Float "Common" has translated="")
             string? table = kind == "String" && e.Attribute("translated")?.Value is "Normal" or "DL" or "IL" ? e.Attribute("translated")!.Value : null;
@@ -366,7 +371,7 @@ public static class LoquiXml
                 {
                     row.Kind = kind == "List" ? "List" : kind == "Array" ? "Array" : "Array2D";
                     if (e.Attribute("fixedSize") is { } fs) row.Note = Join(row.Note, $"always {fs.Value} items");
-                    if (e.Attribute("fixedWidth") is { } fw) row.Note = Join(row.Note, $"always {fw.Value} x {e.Attribute("fixedHeight")?.Value} items");
+                    if (e.Attribute("fixedWidth") is { } fw) row.Note = Join(row.Note, $"always {fw.Value} x {e.Attribute("fixedHeight")?.Value} items" + (e.Attribute("columnsFirst")?.Value == "true" ? ", stored column by column" : ""));
                     obj.Fields.Add(row);
                     var item = e.Elements().FirstOrDefault();
                     if (item?.Name.LocalName == "Fields") item = item.Elements().FirstOrDefault(); // the item may be wrapped
@@ -548,7 +553,7 @@ public static class LoquiXml
                 o.Struct = false;
 
         // The manifest's place of an object's own field (a CustomLogic step's too)
-        PropertyManifest.Property? Place(ObjDef o, FieldDef f) => manifest.Get(o.Name, f.Name) is { } p && p.Step == (f.Kind == "CustomLogic") ? p : null;
+        PropertyManifest.Property? Place(ObjDef o, FieldDef f) => OlderForms.CountStepOf(o.Name, f.Name) is { } step ? manifest.Get(o.Name, step) : manifest.Get(o.Name, f.Name) is { } p && p.Step == (f.Kind == "CustomLogic") ? p : null;
 
         foreach (var o in model.Objects.Values)
         {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Text;
+using BethAgent.Index;
 using BethAgent.Service;
 
 namespace BethAgent.Engine
@@ -87,12 +88,19 @@ namespace BethAgent.Engine
             _source.Add(new SourceInfo { Plugin = path ?? name, Bytes = bytes, Key = key, Strings = strings });
         }
 
+        /// <summary>The mod of an MO2 instance a plugin of Data comes from (", MO2 mod SkyUI"), "" for one of the game's own folder.</summary>
+        static string From(string plugin)
+        {
+            try { return EngineIndex.Current is { } eng && DataView.Of(eng.DataFolder) is MergedData data && data.Find(plugin) is { } at && data.ModOf(at) is { } mod ? ", " + mod : ""; }
+            catch (ArgumentException) { return ""; }
+        }
+
         /// <summary>
         /// One source as it is printed: a plugin copy as "name size, key k", with the size written by the one function
         /// every new tool uses (<see cref="EngineIndex.Mb"/>), so the same file never shows as two sizes.
         /// </summary>
         static SourceInfo Shown(SourceInfo s) => s.Text != null ? s
-            : new SourceInfo { Plugin = s.Plugin, Bytes = s.Bytes, Modified = s.Modified, Key = s.Key, Strings = s.Strings, Text = $"{s.Plugin} {EngineIndex.Mb(s.Bytes)}{(s.Key.Length > 0 ? ", key " + s.Key : "")}{(s.Strings != null ? ", strings " + s.Strings : "")}" };
+            : new SourceInfo { Plugin = s.Plugin, Bytes = s.Bytes, Modified = s.Modified, Key = s.Key, Strings = s.Strings, Text = $"{s.Plugin} {EngineIndex.Mb(s.Bytes)}{(s.Key.Length > 0 ? ", key " + s.Key : "")}{From(s.Plugin)}{(s.Strings != null ? ", strings " + s.Strings : "")}" };
 
         /// <summary>What the validity check found: its notes after the problems, its reads on the cost line.</summary>
         public void Checked(Validity v)
@@ -123,6 +131,13 @@ namespace BethAgent.Engine
             // comes first, so the caller may have meant the other one (GAPS S212)
             if (EngineCommands.CurrentVerb is { } verb && Extensions.SameName(verb) is { Count: > 0 } addOns)
                 _failFix = fix.TrimEnd('.', ' ') + $". If you meant the add-on's command of the same name, call it by its full name: {string.Join(", ", addOns)}";
+        }
+
+        /// <summary>The Data folder, or what the setting mo2 names, isn't there: the exception says what, and an MO2 one what to do.</summary>
+        public void NoData(System.IO.FileNotFoundException e)
+        {
+            if (e is Mo2Exception m) Fail(m.What, m.Fix);
+            else Fail(e.Message.Split('\n')[0], "check the name or the path; set the Data folder with SetData, or the BETHAGENT_DATA environment variable");
         }
         string _failWhat = "", _failFix = "";
         int _failCode = ErrorCode;

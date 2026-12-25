@@ -119,7 +119,8 @@ public static class ConditionParameters
     /// paths spell them: {FunctionConditionData}.ParameterOneRecord).
     /// False in another game: the XML's layout places them there.
     /// </summary>
-    public static bool HandLinks(SchemaModel m, ReadOnlySpan<byte> ctda, Action<string, uint, int> link, Func<uint, bool>? inList = null)
+    /// <param name="formVersion">The record's: a Fallout 4 record below 78 names an actor value by its old number (OlderForms.ActorValue).</param>
+    public static bool HandLinks(SchemaModel m, ReadOnlySpan<byte> ctda, Action<string, uint, int> link, Func<uint, bool>? inList = null, int formVersion = int.MaxValue)
     {
 #if GAME_SKYRIM
         if (ctda.Length < 12) return true;
@@ -149,7 +150,8 @@ public static class ConditionParameters
         bool IsRecord(Mutagen.Bethesda.Fallout4.Condition.ParameterType type, uint stored) =>
             Mutagen.Bethesda.Fallout4.ParameterTypeMixIn.GetCategory(type) == Mutagen.Bethesda.Fallout4.Condition.ParameterCategory.Form
             && !(index && stored < 0x800 && type is Mutagen.Bethesda.Fallout4.Condition.ParameterType.ObjectReference or Mutagen.Bethesda.Fallout4.Condition.ParameterType.Actor);
-        if (ctda.Length >= 16 && BinaryPrimitives.ReadUInt32LittleEndian(ctda[12..]) is var one && IsRecord(types.First, one)) link("{FunctionConditionData}.ParameterOneRecord", one, 12);
+        if (ctda.Length >= 16 && BinaryPrimitives.ReadUInt32LittleEndian(ctda[12..]) is var one && IsRecord(types.First, one))
+            link("{FunctionConditionData}.ParameterOneRecord", types.First == Mutagen.Bethesda.Fallout4.Condition.ParameterType.ActorValue ? OlderForms.ActorValue(one, formVersion) : one, 12);
         if (ctda.Length >= 20 && BinaryPrimitives.ReadUInt32LittleEndian(ctda[16..]) is var two && IsRecord(types.Second, two)) link("{FunctionConditionData}.ParameterTwoRecord", two, 16);
         if (ctda.Length >= 28) link("{FunctionConditionData}.Reference", BinaryPrimitives.ReadUInt32LittleEndian(ctda[24..]), 24);
         Keyword("{FunctionConditionData}", ctda, 20, 28);

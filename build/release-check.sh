@@ -42,7 +42,10 @@
 #      games; the agent server, the service and the command line
 #  14. statements made from parts with a fixed seed (build/made-statements.sh of the same copy; no game needed): in every
 #      game, a query over what it reads first gives the rows SQLite gives over plain tables of everything. As 9
-#   9 to 11 also fail when they compare less than build/gate-baseline.tsv says they did.
+#   9 to 11 also fail when they compare less than build/gate-baseline.tsv says they did, and 12 and 13 when a group asks fewer
+#   questions than build/question-counts.tsv says (QUESTIONS=write writes it again, after a change that is meant to ask fewer).
+#   9 to 14 run side by side, each game in folders of its own: BA_MANY (6) at a time, in all about 20 GB of memory. Only the
+#   questions to the service run alone: some of them look at which programs run on the PC.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${1:?give a work folder}"
@@ -89,17 +92,44 @@ python -I "$ROOT/build/release-check.py" "$(W "$ZIP")" "$(W "$INSTALL")" "$(W "$
 [ $? -eq 0 ] || fail=$((fail+1))
 took "the zip, the install and the service"
 
-# ---------------------------------------------------------------- 9 to 11 and 14. what the bytes give against Mutagen, and made statements, every game
-# against <script> <its log's name> <what it shows>
+# ---------------------------------------------------------------- 9 to 14: side by side
+CODES="$WORK/logs/codes"; mkdir -p "$CODES"; MANY="${BA_MANY:-6}"
+GAMES='Starfield Fallout4 Skyrim FalloutNV Fallout3 Oblivion'      # (the longest first)
+COLUMNS='Starfield-main Starfield-partial Starfield-sample Fallout4-partial Skyrim-sample Fallout4-sample Fallout4-main Skyrim-main Skyrim-partial FalloutNV-sample FalloutNV-main Fallout3-sample Fallout3-main Oblivion-sample Oblivion-main'
+# side <name> <command> [arguments]: runs it beside the others, its output in <name>.log, its exit code and seconds in codes
+side() {
+  while [ "$(jobs -rp | wc -l)" -ge "$MANY" ]; do wait -n; done
+  local name="$1"; shift
+  ( from=$SECONDS; "$@" > "$LOGS/$name.log" 2>&1 < /dev/null; echo "$? $((SECONDS-from))" > "$CODES/$name" ) &
+}
+code_of() { cut -d' ' -f1 "$CODES/$1" 2> /dev/null || echo none; }
+# against <what it is> <what it shows> <its logs' names ...>: every game's run of it
 against() {
-  echo "== $1 (logs: $LOGS/$2-*.log)"
-  BA_LOGS="$LOGS" BA_NUGET_SOURCES="${BA_NUGET_SOURCES:-https://api.nuget.org/v3/index.json}" bash "$SRC/build/$2.sh" > "$LOGS/$2.log" 2>&1
-  local code=$?
-  grep -E '^(PASS|FAIL|SKIP) ' "$LOGS/$2.log" | cut -c1-300
-  if [ $code -ne 0 ]; then bad "$1: a game fails it (or the check didn't run): that pack must not go out"
-  elif grep -q '^SKIP ' "$LOGS/$2.log" || ! grep -q '^RESULT: PASS' "$LOGS/$2.log"; then bad "$1 left a game out: its pack is not proven"
-  else ok "$1: $3"; fi
-  took "$1"
+  local what="$1" shows="$2" G log code wrong=0 left=0; shift 2
+  [ $# -ge 6 ] || { bad "$what: $# runs, not one a game"; return; }
+  for G in "$@"; do
+    log="$LOGS/$G.log"; code="$(code_of "$G")"
+    grep -E '^(PASS|FAIL|SKIP) ' "$log" 2> /dev/null | cut -c1-300
+    if [ "$code" != 0 ]; then echo "      $G: exit $code ($log)"; wrong=$((wrong+1))
+    elif grep -q '^SKIP ' "$log" || ! grep -q '^RESULT: PASS' "$log"; then echo "      $G: left out ($log)"; left=$((left+1)); fi
+  done
+  if [ $wrong -gt 0 ]; then bad "$what: a game fails it (or the check didn't run): that pack must not go out"
+  elif [ $left -gt 0 ]; then bad "$what left a game out: its pack is not proven"
+  else ok "$what: $shows"; fi
+}
+# asked <a group's name> <its logs' names ...>: every question answered right, and as many as there were
+COUNTS_FILE="$ROOT/build/question-counts.tsv"
+asked() {
+  local group="$1" name n total=0 wrong=0 least; shift
+  for name in "$@"; do
+    grep '^FAIL \|^NOT RUN\|^SKIP' "$LOGS/$name.log" 2> /dev/null | cut -c1-300
+    n=$(grep -c '^PASS ' "$LOGS/$name.log" 2> /dev/null); n=${n:-0}; total=$((total+n))
+    if [ "$(code_of "$name")" != 0 ] || ! grep -q '^RESULT: PASS' "$LOGS/$name.log" || grep -q '^NOT RUN\|^SKIP' "$LOGS/$name.log"; then echo "      $name: exit $(code_of "$name") ($LOGS/$name.log)"; wrong=$((wrong+1)); fi
+    if [ "${QUESTIONS:-}" = write ]; then printf '%s\t%s\n' "$name" "$n" >> "$COUNTS_FILE.new"; continue; fi
+    least="$(tr -d '\r' < "$COUNTS_FILE" | awk -F'\t' -v n="$name" '$1 == n { print $2 }')"
+    if [ -z "$least" ] || [ "$n" -lt "$least" ]; then echo "      $name: $n questions answered right, ${least:-an unknown number} the last time (build/question-counts.tsv)"; wrong=$((wrong+1)); fi
+  done
+  if [ $wrong -eq 0 ]; then ok "$group: $total questions are answered right"; else bad "$group: a wrong answer, or a question that didn't run"; fi
 }
 NOT_READING='build/release-check\.(sh|py)|README\.md|DEVELOPING\.md|AGENTS\.md|agent-docs/.*|Directory\.Build\.props|tests/BethAgent\.(ServiceTest|Harness)/.*|BethAgent/BethAgent\.csproj|BethAgent\.Host/(Service/.*|Packs\.cs)|BethAgent\.Mcp/.*|BethAgent\.Pack/Service/.*|BethAgent\.Pack/Engine/ServiceTools\.cs'
 again=1
@@ -110,32 +140,52 @@ if [ -n "${BA_COMPARED:-}" ]; then
   elif git -C "$ROOT" diff -U0 "$BA_COMPARED" HEAD -- Directory.Build.props | grep '^[-+][^-+]' | grep -v -q 'BethAgentVersion>\|BethAgentLastRelease>'; then echo "NOTE  BA_COMPARED: more than BethAgent's version differs in Directory.Build.props: everything is compared"
   else again=0; ok "the comparisons with Mutagen, the made statements and the two-way questions passed on $BA_COMPARED, from which only this differs: $(echo $differs)"; fi
 fi
+rm -f "$COUNTS_FILE.new"; PROGRAM="$(W "$INSTALL/BethAgent")"
+# The checks' own programs, all built from the same copy, one after the other; the questions run beside that, and a game's
+# checks from the moment its programs are there (the file built-<Game>)
+BUILT="$WORK/logs/built"; mkdir -p "$BUILT"
+checks_build() {
+  export BA_BUILD_ONLY=1 BA_LOGS="$LOGS" BA_NUGET_SOURCES="${BA_NUGET_SOURCES:-https://api.nuget.org/v3/index.json}"
+  for G in $GAMES; do
+    for check in walk-check refs-check columns-check; do bash "$SRC/build/$check.sh" "$G" || return 1; done      # (made-statements runs the column check's program)
+    : > "$BUILT/$G"
+  done
+}
 if [ $again -eq 1 ]; then
-against "the walk check" walk-check "every game's byte link walk gives the links Mutagen gives"
-against "the column check" columns-check "every column read from the bytes gives the value Mutagen gives, in every game"
-against "the refs check" refs-check "refs and the world link index find the links Mutagen lists, in every game"
-against "the made statements" made-statements "a query over what it reads first gives the rows SQLite gives over plain tables of everything, in every game"
-# ---------------------------------------------------------------- 12. the installed program, asked two ways
-echo "== the two-way questions (log: $LOGS/answers-check.log)"
-"$INSTALL/BethAgent/bin/BethAgent.exe" service start > /dev/null 2>&1 < /dev/null
-python -I "$SRC/build/answers-check.py" "$(W "$INSTALL/BethAgent")" Skyrim Fallout4 Fallout3 FalloutNV Oblivion Starfield > "$LOGS/answers-check.log" 2>&1
-code=$?
-"$INSTALL/BethAgent/bin/BethAgent.exe" service stop > /dev/null 2>&1 < /dev/null
-grep '^FAIL ' "$LOGS/answers-check.log" | cut -c1-300
-if [ $code -eq 0 ] && grep -q '^RESULT: PASS' "$LOGS/answers-check.log"; then ok "$(grep -c '^PASS ' "$LOGS/answers-check.log") questions asked two ways have one answer each, in every game"
-else bad "the two-way questions: answers that disagree (or the check didn't run)"; fi
-took "the two-way questions"
+  "$INSTALL/BethAgent/bin/BethAgent.exe" service start > /dev/null 2>&1 < /dev/null      # (the two-way questions don't go through it: a home of their own)
+  side checks-build checks_build
+  for G in $GAMES; do side "answers-check-$G" python -I "$SRC/build/answers-check.py" "$PROGRAM" "$G"; done
 fi
-# ---------------------------------------------------------------- 13. made plugins
-for made in "$SRC"/build/made-answers*.py; do
-  name=$(basename "$made" .py)
-  echo "== the made questions, $name (log: $LOGS/$name.log)"
-  python -I "$made" "$(W "$INSTALL/BethAgent")" > "$LOGS/$name.log" 2>&1
-  code=$?
-  grep '^FAIL \|^NOT RUN\|^SKIP' "$LOGS/$name.log" | cut -c1-300
-  if [ $code -eq 0 ] && grep -q '^RESULT: PASS' "$LOGS/$name.log" && ! grep -q '^NOT RUN\|^SKIP' "$LOGS/$name.log"; then ok "$name: $(grep -c '^PASS ' "$LOGS/$name.log") questions about made plugins are answered right"
-  else bad "$name: a wrong answer, or a question that didn't run"; fi
-done
-took "the made questions"
+for G in $GAMES; do side "made-answers-said-$G" python -I "$SRC/build/made-answers-said.py" "$PROGRAM" "$G"; done
+MADE='made-answers made-answers-check made-answers-query made-answers-serve made-answers-said made-answers-mo2'
+for made in "$SRC"/build/made-answers*.py; do case " $MADE " in *" $(basename "$made" .py) "*) ;; *) bad "$(basename "$made"): a group of questions this check doesn't ask (add it to MADE and below)" ;; esac; done
+for name in made-answers-check made-answers-query made-answers made-answers-mo2; do side "$name" python -I "$SRC/build/$name.py" "$PROGRAM"; done
+if [ $again -eq 1 ]; then
+  export BA_BUILT=1 BA_LOGS="$LOGS"
+  for G in $GAMES; do
+    until [ -f "$BUILT/$G" ] || [ -f "$CODES/checks-build" ]; do sleep 1; done
+    [ -f "$BUILT/$G" ] || break      # (its build failed: what didn't run fails below, by its missing exit code)
+    # (the column check of the three big games in its parts, the longest first; the partial forms' part has nothing for the others)
+    for lane in $COLUMNS; do [ "${lane%-*}" != "$G" ] || side "columns-check-$lane" env COLUMNS_PART="${lane#*-}" bash "$SRC/build/columns-check.sh" "$G"; done
+    for check in walk-check made-statements refs-check; do side "$check-$G" bash "$SRC/build/$check.sh" "$G"; done
+  done
+  until [ -f "$CODES/checks-build" ]; do sleep 1; done
+  [ "$(code_of checks-build)" = 0 ] || { grep '^FAIL ' "$LOGS/checks-build.log" | cut -c1-300; bad "the checks' own programs didn't build ($LOGS/checks-build.log)"; }
+fi
+wait
+[ $again -eq 1 ] && "$INSTALL/BethAgent/bin/BethAgent.exe" service stop > /dev/null 2>&1 < /dev/null
+side made-answers-serve python -I "$SRC/build/made-answers-serve.py" "$PROGRAM"; wait
+if [ $again -eq 1 ]; then
+  each() { local G; for G in $2; do echo "$1-$G"; done; }
+  against "the walk check" "every game's byte link walk gives the links Mutagen gives" $(each walk-check "$GAMES")
+  against "the column check" "every column read from the bytes gives the value Mutagen gives, in every game" $(each columns-check "$COLUMNS")
+  against "the refs check" "refs and the world link index find the links Mutagen lists, in every game" $(each refs-check "$GAMES")
+  against "the made statements" "a query over what it reads first gives the rows SQLite gives over plain tables of everything, in every game" $(each made-statements "$GAMES")
+  asked "the two-way questions" $(for G in $GAMES; do echo "answers-check-$G"; done)
+fi
+asked "the questions about made plugins" made-answers made-answers-check made-answers-query made-answers-mo2 made-answers-serve $(for G in $GAMES; do echo "made-answers-said-$G"; done)
+[ "${QUESTIONS:-}" != write ] || { sort "$COUNTS_FILE.new" > "$COUNTS_FILE"; rm -f "$COUNTS_FILE.new"; echo "NOTE  build/question-counts.tsv is written again"; }
+for name in $(ls "$CODES"); do echo "$(cut -d' ' -f2 "$CODES/$name") $name"; done | sort -rn | head -12 | while read -r s name; do echo "TIME    $name: $((s/60)) min $((s%60)) s, beside others"; done
+took "the comparisons and the questions, side by side"
 echo "zip: $(W "$ZIP")  $(stat -c %s "$ZIP") bytes  sha256 $(sha256sum "$ZIP" | cut -c1-64)"
 if [ $fail -eq 0 ]; then echo "RESULT: PASS ($COMMIT)"; else echo "RESULT: FAIL ($fail)"; exit 1; fi

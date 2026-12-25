@@ -221,7 +221,7 @@ public sealed class FileFinder
     /// <summary>The bytes of a file that was found.</summary>
     public byte[] Read(FileHit hit)
     {
-        if (hit.Origin == FileOrigin.Loose) return File.ReadAllBytes(Path.Combine(_store.DataFolder, hit.FoundAs!));
+        if (hit.Origin == FileOrigin.Loose) return File.ReadAllBytes(_store.PathOf(hit.FoundAs!));
         var archive = _store.Open(hit.Archive!.Path);
         return archive.Find(hit.FoundAs!)?.Bytes() ?? throw new IOException(archive.Error ?? $"{hit.FoundAs} is no longer in {hit.Where}");
     }

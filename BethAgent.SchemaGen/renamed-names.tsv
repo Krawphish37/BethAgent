@@ -1,0 +1,86 @@
+# since, games, on (objects or enums), field or member, old name, new name, what else changed
+1.1.2	Skyrim,Fallout4,Fallout3,FalloutNV	Bounding	field	RotationQ1	RotationAxis	RotationQ1 to RotationQ3 are the X, Y and Z of RotationAxis; RotationQ4 is RotationAngle, in radians
+1.1.2	Skyrim,Fallout4,Fallout3,FalloutNV	Bounding	field	RotationQ2	RotationAxis	RotationQ1 to RotationQ3 are the X, Y and Z of RotationAxis; RotationQ4 is RotationAngle, in radians
+1.1.2	Skyrim,Fallout4,Fallout3,FalloutNV	Bounding	field	RotationQ3	RotationAxis	RotationQ1 to RotationQ3 are the X, Y and Z of RotationAxis; RotationQ4 is RotationAngle, in radians
+1.1.2	Skyrim,Fallout4,Fallout3,FalloutNV	Bounding	field	RotationQ4	RotationAngle	in radians
+1.1.2	Skyrim,Fallout4	WaterVelocity,CellWaterVelocity	field	Offset	LinearVelocity	
+1.1.2	Fallout4	PlacedObject	field	IsActivationPoint	IsAttachPoint	
+1.1.2	Starfield	PlacedObject,PlacedNpc	field	IsActivationPoint	IsAttachPoint	
+1.1.2	Skyrim,Fallout4	EnableParentReference	field	Actor	Reference	
+1.1.2	Skyrim,Fallout4	EnableParentReference	field	Ref	EnableParent	
+1.1.2	Starfield	LocationCellEnablePoint	field	Actor	Reference	
+1.1.2	Starfield	LocationCellEnablePoint	field	Ref	EnableParent	
+1.1.2	Skyrim	NavigationMapInfo	field	PreferredMergesFlag	PreferredPercent	a number with decimals: the share of preferred triangles
+1.1.2	Skyrim,Fallout4,Starfield	NavigationMapInfo	field	MergedTo	StandardLinks	
+1.1.2	Skyrim,Fallout4,Starfield	NavigationMapInfo	field	PreferredMerges	PreferredLinks	
+1.1.2	Fallout4,Starfield	NavmeshCoverTriangleMap	field	Cover	TriangleEdge	the triangle x 4 + its edge
+1.1.2	Fallout4,Starfield	NavmeshCoverTriangleMap	field	Triangle	CoverIndex	the place in Cover
+1.1.2	Fallout4,Starfield	NavmeshGeometry	field	GridMaxDistance	GridCellSize	
+1.1.2	Skyrim	NavigationMeshData	field	MaxDistanceX	GridCellSizeX	
+1.1.2	Skyrim	NavigationMeshData	field	MaxDistanceY	GridCellSizeY	
+1.1.2	Fallout3,FalloutNV	NavmeshGrid	field	MaxDistanceX	CellSizeX	
+1.1.2	Fallout3,FalloutNV	NavmeshGrid	field	MaxDistanceY	CellSizeY	
+1.1.2	Fallout4	DialogResponses	field	INTV	StartScenePhaseIndex	a whole number, not raw bytes
+1.1.2	Fallout4,Starfield	Quest	field	UnusedConditions	EventConditions	
+1.1.2	Skyrim	FootstepSet	field	WalkForwardAlternateFootsteps	SprintFootsteps	
+1.1.2	Skyrim	FootstepSet	field	RunForwardAlternateFootsteps	SneakFootsteps	
+1.1.2	Skyrim	FootstepSet	field	WalkForwardAlternateFootsteps2	SwimFootsteps	
+1.1.2	Skyrim	Weapon	field	Unused	EmbeddedWeaponNode	
+1.1.2	Fallout3,FalloutNV	Weapon	field	SoundMod1Shoot3D	SoundSilencedShoot3D	
+1.1.2	Fallout3,FalloutNV	Weapon	field	SoundMod1Shoot2D	SoundSilencedShoot2D	
+1.1.2	Fallout4,Starfield	ObjectTemplate	field	AddonIndex	ParentTemplateIndex	
+1.1.2	Fallout4	Cell	field	PhysicsReferences	PreVisReferences	
+1.1.2	Oblivion	RegionObject	field	RadiusWrtPercent	RadiusWrtParent	
+1.1.2	Oblivion,Fallout3,FalloutNV	ScriptMetaSummary	field	VariableCount	LastVariableIndex	
+1.1.2	Skyrim	DialogResponses	field	DATA	Flags	the old form's bytes are read into Flags (Flags, ResetHours, Unknown)
+1.1.2	Skyrim	SoundDescriptor	field	String	LoopAndRumble	its bits are LoopAndRumble's Loop and Unknown, and Unknown of the record
+1.1.2	Skyrim	Weather	field	DNAM	CloudTextures	entry 0
+1.1.2	Skyrim	Weather	field	CNAM	CloudTextures	entry 1
+1.1.2	Skyrim	Weather	field	ANAM	CloudTextures	entry 2
+1.1.2	Skyrim	Weather	field	BNAM	CloudTextures	entry 3
+1.1.2	Skyrim	Weather	field	ONAM	Clouds	the YSpeed of the first four
+1.1.2	Skyrim	SoundOutputModel	field	FNAM	Data	its Flags
+1.1.2	Skyrim	SoundOutputModel	field	SNAM	OutputChannels	
+1.1.2	Skyrim	ImageSpace	field	ENAM	Hdr	with Cinematic and Tint
+1.1.2	Skyrim	Water	field	UnusedNoisemaps	OldNoiseTextures	
+1.1.2	Skyrim,Fallout4	Water	field	OpenSound	Sound	
+1.1.2	Skyrim,Fallout4,Starfield	Light	field	FlickerPeriod	FlickerFrequency	one divided by the period
+1.1.2	Skyrim,Fallout4	Weather.Flag	member	SkyStaticsAlwaysVisible	AuroraAlwaysVisible	
+1.1.2	Fallout4,Starfield	Scene.Flag	member	StopOnQuestEnd	StopQuestOnEnd	
+1.1.2	Starfield	Scene.Flag	member	RepeatConditionsWhileTrue	Interruptable	what was called Interruptable is PlayerDialogue now
+1.1.2	Fallout3,FalloutNV	APerkEntryPointEffect.EntryType	member	Reserved	ModifyHeavyWeaponWeight	
+1.1.2	Fallout4	DialogTopic.SubtypeEnum	member	Custom17	Scene	
+1.1.2	Fallout3,FalloutNV	Quest.Flag	member	DefaultScriptProcessingDelay	StartsEnabled	
+1.1.2	Skyrim,Fallout3,FalloutNV	PlacedPrimitive.TypeEnum	member	PortalBox	Plane	
+1.1.2	Fallout3,FalloutNV	APerkEntryPointEffect.EntryType	member	ModifyAimingMoveSpeed	ModifySpreadWhileMoving	
+1.1.2	Skyrim,Fallout4	IdleAnimation.Flag	member	Parent	Loose	
+1.1.2	Fallout4	Furniture.Flag,Terminal.Flag	member	HasModel	IsSitFurniture	
+1.1.2	Starfield	FurnitureMarkerFlags	member	HasModel	IsSitFurniture	
+1.1.2	Starfield	Package.Flag	member	WearSleepOutfit	WeaponDrawnReady	
+1.1.2	Skyrim	NpcConfiguration.Flag	member	UseTemplate	HasOwnSounds	
+1.1.2	Fallout4,Starfield	NavmeshTriangle.Flag	member	Preferred	Unknown6	
+1.1.2	Skyrim	Landscape.Flag	member	MPCD	Unknown10	
+1.1.2	Fallout4	PlacedObjectMapMarker.Types	member	MechanistLairRaidersettlementVassalsettlementPotentialVassalsettlement	MechanistLair	the three behind it have names of their own now: RaiderSettlement, VassalSettlement, PotentialVassalSettlement
+1.1	Starfield	ArmorAddon	field	UnknownMale	Unknown	
+1.1	Starfield	ConstructibleObject	field	ConstructableComponents	ConstructibleComponents	
+1.1	Starfield	DialogResponse	field	CreationTime	NAM9	
+1.1	Starfield	Impact	field	FootstepExplosion	NAM3	
+1.1	Starfield	Light	field	Unused	Unknown	
+1.1	Starfield	LightingTemplate	field	Unused2	Unknown8	
+1.1	Starfield	ObjectEffect	field	BaseEnchantment	Unknown7	
+1.1	Starfield	ObjectEffect	field	CastType	Unknown3	
+1.1	Starfield	ObjectEffect	field	EnchantType	Unknown6	
+1.1	Starfield	ObjectEffect	field	EnchantmentAmount	Unknown4	
+1.1	Starfield	ObjectEffect	field	EnchantmentCost	Unknown1	
+1.1	Starfield	ObjectEffect	field	Flags	Unknown2	
+1.1	Starfield	ObjectEffect	field	TargetType	Unknown5	
+1.1	Starfield	ObjectEffect	field	WornRestrictions	Unknown8	
+1.1	Starfield	Ownership	field	NoCrimeUnused	Unknown2	
+1.1	Starfield	PhotoModeFeature	field	UnknownFNAM1a	UnknownFNAM1	
+1.1	Starfield	Projectile	field	UnknownPROD4	Type	
+1.1	Starfield	Race	field	MorphRace	NAM8	
+1.1	Starfield	Relationship	field	AssociationType	Unknown3	
+1.1	Starfield	Relationship	field	Flags	Unknown2	
+1.1	Starfield	Relationship	field	Unused	Unknown1	
+1.1	Starfield	Traversal	field	Unknown	Unknown4	
+1.1	FalloutNV,Fallout3	MagicEffect	field	Unused2	Unknown	

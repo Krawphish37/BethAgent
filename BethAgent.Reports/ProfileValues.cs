@@ -324,17 +324,41 @@ public sealed class SubrecordValuesAnswer : ReportAnswer
         json["pluginsRead"] = PluginsRead;
         json["inflated"] = Inflated;
         json["unreadable"] = Unreadable;
-        json["places"] = new JsonArray(Groups.Select(g => (JsonNode)new JsonObject
+        // detail: every value, the places after one another, a page at a time (GAPS S300). A page begins with the place it is in
+        if (JsonDetail)
+        {
+            var places = new JsonArray(); json["places"] = places;
+            ValueGroup? last = null; JsonArray? into = null;
+            var all = Groups.SelectMany(g => g.Sorted.Select(v => (Group: g, Value: v))).ToList();
+            JsonPart(json, all, "values", x => ValueJson(x.Value), (x, node) =>
+            {
+                if (!ReferenceEquals(last, x.Group))
+                {
+                    var place = PlaceJson(last = x.Group); places.Add(place);
+                    place["values"] = into = new JsonArray();
+                }
+                into!.Add(node);
+            });
+            return;
+        }
+        json["places"] = new JsonArray(Groups.Select(g =>
+        {
+            var place = PlaceJson(g);
+            place["values"] = new JsonArray(g.Sorted.Take(Kept).Select(v => (JsonNode)ValueJson(v)).ToArray());
+            place["moreValues"] = Math.Max(0, g.Sorted.Count - Kept);
+            return (JsonNode)place;
+        }).ToArray());
+
+        JsonObject PlaceJson(ValueGroup g) => new()
         {
             ["subrecord"] = g.Subrecord, ["run"] = g.Run.Length == 0 ? null : g.Run, ["uses"] = g.Uses, ["records"] = g.Records, ["distinct"] = g.Values.Count,
             ["byRecordType"] = new JsonObject(g.RecordTypes.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value))),
-            ["values"] = new JsonArray(g.Sorted.Take(Kept).Select(v => (JsonNode)new JsonObject
-            {
-                ["value"] = v.Shown, ["text"] = v.IsText, ["bytes"] = v.Length, ["uses"] = v.Uses, ["records"] = v.Records, ["sample"] = v.Sample,
-                ["byRecordType"] = new JsonObject(v.RecordTypes.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value))),
-                ["byPlugin"] = new JsonObject(v.Plugins.OrderBy(x => Set.Plugins.FindIndex(p => p.Name.Equals(x.Key, StringComparison.OrdinalIgnoreCase))).Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value))),
-            }).ToArray()),
-            ["moreValues"] = Math.Max(0, g.Sorted.Count - Kept),
-        }).ToArray());
+        };
+        JsonObject ValueJson(SubrecordValue v) => new()
+        {
+            ["value"] = v.Shown, ["text"] = v.IsText, ["bytes"] = v.Length, ["uses"] = v.Uses, ["records"] = v.Records, ["sample"] = v.Sample,
+            ["byRecordType"] = new JsonObject(v.RecordTypes.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value))),
+            ["byPlugin"] = new JsonObject(v.Plugins.OrderBy(x => Set.Plugins.FindIndex(p => p.Name.Equals(x.Key, StringComparison.OrdinalIgnoreCase))).Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value))),
+        };
     }
 }

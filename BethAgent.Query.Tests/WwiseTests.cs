@@ -20,7 +20,7 @@ static class WwiseTests
         Check(!events.TryGet("{00000000-0000-0000-0000-000000000000}", out _) && !events.TryGet("no guid", out _) && !events.TryGet(null, out _), "an empty GUID, a text that is none and no text name no event");
 
         // In a query: by the column's own value, and by Wwise's form of it
-        var a = c.Ok("SELECT wwise(Equip_StartEvent), wwise_name(Equip_StartEvent), wwise_path(Equip_StartEvent), wwise_name(wwise(Equip_StartEvent)), wwise_name(NULL), wwise_name('x') FROM Weapon WHERE FormKey = '0476C4:Starfield.esm'", SF);
+        var a = c.Ok("SELECT wwise(Equip_Start), wwise_name(Equip_Start), wwise_path(Equip_Start), wwise_name(wwise(Equip_Start)), wwise_name(NULL), wwise_name('x') FROM Weapon WHERE FormKey = '0476C4:Starfield.esm'", SF);
         Check(a.Rows.Count == 1, "the Eon is a weapon of Starfield.esm");
         var r = a.Rows[0];
         Check((string?)r[0] == "{59A5EC16-836F-4D41-A2D7-FC1B91F934D7}" && (string?)r[1] == eon.Name && (string?)r[2] == eon.Path && (string?)r[3] == eon.Name && r[4] == null && r[5] == null,
@@ -31,7 +31,7 @@ static class WwiseTests
         foreach (string plugin in new[] { SF, "kgcdoom.esm", "sfta01.esm" })
         {
             if (c.Index.Plugin(plugin) == null) continue;
-            var n = c.Ok("SELECT count(Equip_StartEvent), count(wwise_name(Equip_StartEvent)) FROM Weapon WHERE Equip_StartEvent IS NOT NULL AND wwise(Equip_StartEvent) <> '{00000000-0000-0000-0000-000000000000}'", plugin).Rows[0];
+            var n = c.Ok("SELECT count(Equip_Start), count(wwise_name(Equip_Start)) FROM Weapon WHERE Equip_Start IS NOT NULL AND wwise(Equip_Start) <> '{00000000-0000-0000-0000-000000000000}'", plugin).Rows[0];
             long have = Convert.ToInt64(n[0]), named = Convert.ToInt64(n[1]);
             if (plugin == SF) Check(have > 100 && named * 10 >= have * 9, $"{SF}: {named:N0} of {have:N0} weapons' equip events have a name");
             said.Add($"{plugin} {named:N0} of {have:N0}");

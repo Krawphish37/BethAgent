@@ -55,19 +55,23 @@ public sealed class VerifyResult
     /// <summary>Bytes the file has more (or, below 0, fewer) with the same subrecords: XXXX, the size marker in front of a
     /// subrecord over 64 KB, which some tools write in front of a small one too. Not a field.</summary>
     public int SizeMarkers { get; set; }
+    /// <summary>Decimals the file stores as minus zero (-0.0) and Mutagen, as official, writes as 0.0: the record's JSON has them as they are, and
+    /// nothing that calculates with one tells it from the other. Over a million in Starfield.esm, most in placed objects' rotations.</summary>
+    public int MinusZeros { get; set; }
 
     public string ToText() => Equal
         ? $"{Label} {Signature}: equal ({Bytes:N0} bytes: the {RawRecord.HeaderLength}-byte header and the subrecords, uncompressed"
             + (StringNumbers > 0 ? $"; {StringNumbers} translated text{(StringNumbers == 1 ? "" : "s")} compared as text: the strings files are numbered anew when written" : "")
             + (OwnFormIdForms > 0 ? $"; {OwnFormIdForms} FormID{(OwnFormIdForms == 1 ? "" : "s")} of the plugin's own records compared by record: the file stores the plugin's size form, Mutagen writes the full index, and both name the same record" : "")
-            + (SizeMarkers != 0 ? $"; {Math.Abs(SizeMarkers):N0} bytes of size markers (XXXX) {(SizeMarkers > 0 ? "in the file aren't written, since the subrecord is small enough without" : "are written that the file doesn't have")}" : "") + ")"
+            + (SizeMarkers != 0 ? $"; {Math.Abs(SizeMarkers):N0} bytes of size markers (XXXX) {(SizeMarkers > 0 ? "in the file aren't written, since the subrecord is small enough without" : "are written that the file doesn't have")}" : "")
+            + (MinusZeros > 0 ? $"; {MinusZeros:N0} decimal{(MinusZeros == 1 ? " is" : "s are")} -0.0 in the file, which Mutagen writes as 0.0" : "") + ")"
         : $"{Label} {Signature}: NOT equal. {Cause}\n  {Detail}" + (FileBytes != null ? $"\n  file     {FileBytes}\n  written  {WrittenBytes}" : "");
 
     public JsonObject ToJson() => new()
     {
         ["record"] = Label, ["signature"] = Signature, ["type"] = Type, ["equal"] = Equal, ["bytes"] = Bytes,
         ["cause"] = Cause, ["detail"] = Detail, ["fileBytes"] = FileBytes, ["writtenBytes"] = WrittenBytes,
-        ["stringNumbers"] = StringNumbers, ["ownFormIdForms"] = OwnFormIdForms, ["sizeMarkers"] = SizeMarkers,
+        ["stringNumbers"] = StringNumbers, ["ownFormIdForms"] = OwnFormIdForms, ["sizeMarkers"] = SizeMarkers, ["minusZeros"] = MinusZeros,
     };
 }
 
@@ -108,6 +112,8 @@ public sealed partial class Verifier
     {
         public required RecordRef Ref; public required RecordInfo Info; public required VerifyResult Result;
         public IMajorRecord? Rebuilt; public uint RawFormId; public RawRecord? File;
+        /// <summary>How many decimals of the record's JSON are minus zero.</summary>
+        public int MinusZeros;
     }
 
     List<VerifyResult> Batch(List<RecordRef> records)
@@ -137,7 +143,9 @@ public sealed partial class Verifier
                 // 2. The JSON back to a record: everything a byte-exact write needs comes with the JSON, a package's
                 // procedure tree data order too since serializer 1.38.6-fixes.5 (C59 W13; bethrecord-tests
                 // verify-json-notes holds that)
-                var rebuilt = (IMajorRecord)RecordSerializer.FromJson(json.ToJsonString(), loaded.Type);
+                string text = json.ToJsonString();
+                var rebuilt = (IMajorRecord)RecordSerializer.FromJson(text, loaded.Type);
+                item.MinusZeros = MinusZero().Count(text);
                 item.File = _engine.Raw(r);
                 item.RawFormId = item.File.FormId;
                 item.Rebuilt = rebuilt;
@@ -185,6 +193,7 @@ public sealed partial class Verifier
                     MastersListContent = MastersListContentOption.NoCheck,
                     MastersListOrdering = new MastersListOrderingEnumOption { Option = MastersListOrderingOption.NoCheck },
                     RecordCount = RecordCountOption.NoCheck,
+                    OverriddenFormsOption = OverriddenFormsOption.NoCheck, TransientTypesOption = TransientTypesOption.NoCheck,
                     NextFormID = NextFormIDOption.NoCheck,
                     FormIDUniqueness = FormIDUniquenessOption.NoCheck,
                     FormIDCompaction = FormIDCompactionOption.NoCheck,
@@ -380,6 +389,22 @@ public sealed partial class Verifier
         }
     }
 
+    /// <summary>How many decimals differ when all that differs is the sign of zeros: 00 00 00 80 in the file, 00 00 00 00 as written; else null.</summary>
+    static int? MinusZerosOnly(ReadOnlySpan<byte> file, ReadOnlySpan<byte> written)
+    {
+        if (file.Length != written.Length) return null;
+        int n = 0;
+        for (int p = 0; p < file.Length; p++)
+        {
+            if (file[p] == written[p]) continue;
+            if (p < 3 || file[p] != 0x80 || written[p] != 0 || file[(p - 3)..p].ContainsAnyExcept((byte)0)) return null;
+            n++;
+        }
+        return n;
+    }
+
+    [GeneratedRegex(@"-0(\.0+)?(?![\d.])")] private static partial Regex MinusZero();
+
     /// <summary>Whether the file's string number and the written one name the same text, in the same strings table,
     /// in the language the plugin was read in.</summary>
     static bool SameText(PluginSession session, IStringsFolderLookup written, uint fileId, uint writtenId)
@@ -436,6 +461,8 @@ public sealed partial class Verifier
             if (x.SequenceEqual(y)) continue;
             // The plugin's own FormIDs in its size form in the file, with the full index as written
             if (own != null && own.SameApartFromForm(x, y) is int forms) { res.OwnFormIdForms += forms; continue; }
+            // Only minus zeros, no more of them than the record's JSON holds (so a flag's lost top bit, 80000000 as well, isn't taken for one)
+            if (MinusZerosOnly(x, y) is int zeros && res.MinusZeros + zeros <= item.MinusZeros) { res.MinusZeros += zeros; continue; }
             // A topic's count of its lines (TIFC): the topic is written without them here, so Mutagen counts 0
             if (sig == "DIAL" && a[i].Signature == "TIFC") continue;
             // A translated text: four bytes that number a text of the strings files. Mutagen numbers the texts anew

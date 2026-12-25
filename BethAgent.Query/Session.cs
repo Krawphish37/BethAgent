@@ -281,7 +281,7 @@ public sealed partial class QueryEngine
                 if (old.Count > 0)
                     Note($"{old.Count:N0} loaded plugin(s) hold overrides of a different type than their base (built for an older version of a master), so some of their rows read wrong: {string.Join(", ", old.Take(5).Select(p => $"{p.Name} ({p.Problems.TypeMismatches.Count:N0})"))}{(old.Count > 5 ? ", …" : "")}.");
                 _files.Add(SetFile("lo", _members));
-                string txt = _e._options.PluginsTxt ?? LoadOrder.DefaultPluginsTxt(_e._index.DataFolder);
+                string txt = _e._options.PluginsTxt ?? LoadOrder.PluginsTxtOf(_e._index.DataFolder);
                 string date = File.Exists(txt) ? File.GetLastWriteTime(txt).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) : "no plugins.txt";
                 _answer.LoadOrder = LoadOrderText(date, enabled);
             }
@@ -486,6 +486,7 @@ public sealed partial class QueryEngine
             if (probed.Views.Keys.Any(v => v.Types.Contains(GameInfo.HeaderType)))
                 Note($"{GameInfo.HeaderType} and its list views have no rows: a plugin's header (TES4) isn't one of its records. The view Plugins has every plugin's header (flags, size, record count, masters); record <plugin> reads one header field by field.");
             CheckEditorIdLiterals(toks, probed);
+            CheckRenamedChoices(toks, probed);
             // A typed view narrowed by FormKey reads only those records (Session.Keyed.cs)
             FindKeyedRoots(probed, WithOwnViews(toks));
             // A typed view joined to one of its list views by FormKey reads only the list's FormKeys (ListReads.cs)
@@ -841,6 +842,7 @@ public sealed partial class QueryEngine
                 }
             NoteNoTexts();
             NotePartialForms();
+            NoteGameHas();
             foreach (var p in _functions.PluginsRead)
                 if (!_answer.Sources.Any(s => s.Plugin.Equals(p, StringComparison.OrdinalIgnoreCase)) && Index.Plugin(p) is { } ip)
                     _answer.Sources.Add(new AnswerSource(ip.Name, ip.Stamp.Length, ip.ContentKey.ToString()));
@@ -935,9 +937,32 @@ public sealed partial class QueryEngine
                 var laid = chains.Where(c => c.Why == null).ToList(); var not = chains.Where(c => c.Why != null).ToList();
                 if (laid.Count > 0)
                     Note($"{laid.Count:N0} of the winning {_e.LabelOf(sig)} records {(laid.Count == 1 ? "is a partial form" : "are partial forms")}, which {(laid.Count == 1 ? "holds" : "hold")} only what {(laid.Count == 1 ? "its plugin changes" : "their plugins change")}: "
-                        + $"shown laid over the version before {(laid.Count == 1 ? "it" : "each")} in the load order ({(laid.Count <= 3 ? string.Join("; ", laid.Select(Of)) : "one: " + Of(laid[0]))}). The game may use less of a partial form than that. A plugin named, or scope versions, shows one as written.");
+                        + $"shown laid over the version before {(laid.Count == 1 ? "it" : "each")} in the load order ({(laid.Count <= 3 ? string.Join("; ", laid.Select(Of)) : "one: " + Of(laid[0]))}). {PartialForms.GameTakes(sig)} A plugin named, or scope versions, shows one as written.");
                 if (not.Count > 0)
                     Note($"{not.Count:N0} of the winning {_e.LabelOf(sig)} records {(not.Count == 1 ? "is a partial form that is" : "are partial forms that are")} shown as written, so what {(not.Count == 1 ? "it leaves" : "they leave")} out reads as nothing or as a default: {string.Join("; ", not.Take(5).Select(Of))}{(not.Count > 5 ? "; …" : "")}.");
+            }
+        }
+
+        /// <summary>Over the load order, a question that reads fields the game doesn't take from the winning record alone (GAPS S292).</summary>
+        void NoteGameHas()
+        {
+            if (_answer.Error != null) return;
+            bool Reads(string type, Func<string, bool> field) => _columnsUsed.Any(u => u.Key.Types.Contains(type) && (u.Key.IsList ? field(u.Key.Lists[0].Path) : u.Value.Any(field)));
+            const string code = "read in the game's code";
+            if (GameHas.HasView("LCTN"))
+                if (Reads("DialogTopic", c => c is "Subtype" or "Category"))
+                    Note($"A topic's Subtype and Category are the numbers in DATA. The game goes by the four letters, SubtypeName ({code}){(GameInfo.IsStarfield ? "" : "; 29,622 topics of Fallout4.esm hold the number of an older list")}.");
+            if (!_winners) return;
+            if (GameHas.AddedFields.Count > 0 && Reads("Location", GameHas.AddedFields.Contains))
+                Note($"The game adds a location's special references and unique NPCs up over every plugin that holds it ({code}); the rows here are the winning versions' alone. record <location> with view \"game\" adds them up, and --scope versions gives every plugin's.");
+            if (GameHas.HasView("NAVI") && _columnsUsed.Any(u => u.Key.IsList && u.Key.Types.Any(t => _e._schema.SignatureOf(t) == "NAVI")))
+                Note($"The game puts one navmesh map together from every plugin's ({code}); the rows here are the winning version's alone. --scope versions gives every plugin's.");
+            if (GameHas.HasView("GMST") && _columnsUsed.Keys.Any(k => k.Types.Any(t => _e._schema.SignatureOf(t) == "GMST")))
+            {
+                var twice = Index.Plugins.Where(p => p is { InPlay: true, Segment: not null }).SelectMany(p => p.Segment!.EntriesOf("GMST").Select(i => new RecordRef(p.Id, i))).Where(Index.IsWinner)
+                    .Select(r => Index.Describe(r)).Where(d => d.EditorId is { Length: > 0 }).GroupBy(d => d.EditorId!, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase).ToList();
+                if (twice.Count > 0)
+                    Note($"The game finds a setting by its name, not by its FormID ({code}): {twice.Count:N0} name{(twice.Count == 1 ? " is" : "s are")} on several winning records, of which the one loaded last counts ({string.Join("; ", twice.Take(3).Select(g => $"{g.Key}: {string.Join(", ", g.Select(d => d.FormKey))}"))}{(twice.Count > 3 ? "; …" : "")}). record <name> with view \"game\" says which.");
             }
         }
 

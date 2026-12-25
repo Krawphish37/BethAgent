@@ -49,7 +49,7 @@ public sealed class TagTexts
         {
             // A table's bytes as UTF-8 where they are UTF-8, else Windows-1252 (darkstar's German table): Starfield's
             // tables are UTF-8, and one saved in the older games' encoding still reads as its letters
-            var lookup = StringsFolderLookupOverlay.TypicalFactory(StringFiles.ReleaseOf(folder), plugin, folder, read);
+            var lookup = StringsFolderLookupOverlay.TypicalFactory(StringFiles.ReleaseOf(read.BsaFolderOverride?.Path ?? folder), plugin, folder, read, StringFiles.FileSystemOf(read.BsaFolderOverride?.Path));
             var languages = Sources.Select(s => lookup.AvailableLanguages(s).ToArray()).ToArray();
             return languages.All(l => l.Length == 0) ? null : new TagTexts(lookup, languages);
         }

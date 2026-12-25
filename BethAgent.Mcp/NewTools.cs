@@ -92,7 +92,7 @@ public sealed class NewTools
         Bridge.Tool("beth_find", P(("game", game), ("query", query), ("type", type), ("in", @in), ("text", text), ("from", from), ("world", world), ("plain", plain), ("language", language), ("limit", limit)), cursor, format, null, false, progress, ct);
 
     [McpServerTool(Name = "beth_record", ReadOnly = true), Description(
-        "One record, read live. view: card (default: the set fields, links labelled; long lists and objects closed to a line), full (the card with all of them open), fields, json, raw (the file's bytes), versions (every plugin that holds it), evidence, verify. " +
+        "One record, read live. view: card (default: the set fields, links labelled; long lists and objects closed to a line), full (the card with all of them open), fields, json, raw (the file's bytes), versions (every plugin that holds it), game (Fallout 4, Starfield: a location's lists added up over the plugins, every setting of a name), evidence, verify. " +
         "Says which plugin's version was read.")]
     public static Task<CallToolResult> beth_record(
         [Description("FormKey, EditorID, or FormID with plugin; a plugin's name is its header (TES4)")] string record,
@@ -158,9 +158,10 @@ public sealed class NewTools
         [Description("plugins: read a under this plugin name")] string @as = "",
         [Description("plugin_vs_masters: EditorID text, FormKey or type")] string filter = "",
         [Description("ITMs as SF1Edit counts them")] bool like_xedit = false,
+        [Description("plugins: the files' bytes, record by record; needs no master")] bool bytes = false,
         bool detail = false, string cursor = "", string game = "", string format = "",
         IProgress<ProgressNotificationValue>? progress = null, CancellationToken ct = default) =>
-        Bridge.Tool("beth_compare", P(("game", game), ("kind", kind), ("a", a), ("b", b), ("record", record), ("record_b", record_b), ("expect", expect), ("match", match), ("as", @as), ("filter", filter), ("like_xedit", like_xedit), ("detail", detail)), cursor, format, null, false, progress, ct);
+        Bridge.Tool("beth_compare", P(("game", game), ("kind", kind), ("a", a), ("b", b), ("record", record), ("record_b", record_b), ("expect", expect), ("match", match), ("as", @as), ("filter", filter), ("like_xedit", like_xedit), ("bytes", bytes), ("detail", detail)), cursor, format, null, false, progress, ct);
 
     [McpServerTool(Name = "beth_loadorder", ReadOnly = true), Description(
         "view: order (default: slot, size, records, problems of every loaded plugin), plugin (its masters, records per type), " +
@@ -173,10 +174,10 @@ public sealed class NewTools
         Bridge.Tool("beth_loadorder", P(("game", game), ("view", view), ("plugin", plugin), ("all", all)), cursor, format, null, false, progress, ct);
 
     [McpServerTool(Name = "beth_check", ReadOnly = true), Description(
-        "Is a plugin built right? what: records (default: up to 19 checks, by game, of masters, FormIDs and their stored forms, links, overrides, ITMs, stored text outside ASCII), itm, assets (missing files), " +
+        "Is a plugin built right? what: records (default: up to 19 checks, by game, of masters, FormIDs and their stored forms, links, overrides, ITMs, stored text outside ASCII, the game's own rules), itm, rules (only what a record says and the game doesn't do; takes a set too: @loaded), assets (missing files), " +
         "materials (missing textures), roundtrip (written back through Mutagen, compared byte for byte), all.")]
     public static Task<CallToolResult> beth_check(
-        [Description("Name or file path")] string plugin,
+        [Description("Name or file path; with what rules also a set (@loaded)")] string plugin,
         string what = "",
         [Description("Include world data")] bool world = false,
         [Description("A file outside Data: use the archives beside it")] bool beside = false,
@@ -202,7 +203,7 @@ public sealed class NewTools
     }
 
     [McpServerTool(Name = "beth_run"), Description(
-        "Other verbs: leveled, dialogue, sources <plugin> --item <item> (how the player gets it: vendor, quest, recipe, loot), archive <plugin|.ba2|all> [list|find|show|grep <text> [--count]|encoding], scripts, assets, materials, changes, indexes (what BethAgent keeps on disk, its size; drop it), profile <Type.Path> --in @official (a field across plugins; --conditions, --subrecords, --subrecords X,Y --order: the orders subrecords come in; --subrecords * --type T: what a type holds, sizes, links per field; --subrecords BFCB --values: a subrecord's distinct values; --subrecords * --lengths: subrecord lengths, which are empty; --formids: how FormIDs are stored, past the master list, FE/FD). " +
+        "Other verbs: leveled, dialogue, sources <plugin> --item <item> (how the player gets it: vendor, quest, recipe, loot), archive <plugin|.ba2|all> [list|find|show|grep <text> [--count]|encoding], scripts, assets, materials, changes, indexes (what BethAgent keeps on disk, its size; drop it), profile <Type.Path> --in @official (a field across plugins; --conditions, --subrecords, --subrecords X,Y --order: the orders subrecords come in; --subrecords * --type T: what a type holds, sizes, links per field; --subrecords BFCB --values: a subrecord's distinct values; --subrecords * --lengths: subrecord lengths, which are empty (--length 72: the records); --versions: form versions of every type; --formids: how FormIDs are stored, past the master list, FE/FD). " +
         "[\"help\"] lists them; [\"<verb>\", \"--help\"] a verb's options.")]
     public static Task<CallToolResult> beth_run(
         [Description("One item per word")] string[] args,

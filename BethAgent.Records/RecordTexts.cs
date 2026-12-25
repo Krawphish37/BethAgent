@@ -875,8 +875,7 @@ public static class RecordTexts
         StringsFolderLookupOverlay lookup;
         try
         {
-            lookup = StringsFolderLookupOverlay.TypicalFactory(StringFiles.ReleaseOf(Path.GetDirectoryName(plugin.Path)), ModKey.FromFileName(plugin.Name), Path.GetDirectoryName(plugin.Path)!,
-                StringFiles.ReadParameters(plugin.Path, plugin.Name, dataFolder, language));
+            lookup = StringFiles.Lookup(plugin.Path, plugin.Name, dataFolder, StringFiles.ReadParameters(plugin.Path, plugin.Name, dataFolder, language));
         }
         catch (Exception x) when (PluginStrings.IsFault(x)) { StringsNotRead[plugin.Name] = PluginStrings.Why(x); return list; }
         List<StringsTableSource> tables;

@@ -760,10 +760,10 @@ CELL	XWEM	\XWEM - Water Environment Map	WaterEnvironmentMap	same subrecord	0	0	0
 CELL	XCLW	\XCLW - Water Height	WaterHeight	same subrecord	0	0	0	
 CELL	XNAM	\XNAM - Water Noise Texture	WaterNoiseTexture	same subrecord	0	0	0	
 CELL	XWCU	\Water Current Velocities\XWCU - Velocities	WaterVelocity	same subrecord	0	0	0	
-CELL	XWCU	\Water Current Velocities\XWCU - Velocities\Current\Velocity	WaterVelocity.Offset	same place	0	0	0	
-CELL	XWCU	\Water Current Velocities\XWCU - Velocities\Current\Velocity\X	WaterVelocity.Offset.X	same place	0	0	0	
-CELL	XWCU	\Water Current Velocities\XWCU - Velocities\Current\Velocity\Y	WaterVelocity.Offset.Y	same place	0	0	0	
-CELL	XWCU	\Water Current Velocities\XWCU - Velocities\Current\Velocity\Z	WaterVelocity.Offset.Z	same place	0	0	0	
+CELL	XWCU	\Water Current Velocities\XWCU - Velocities\Current\Velocity	WaterVelocity.LinearVelocity	same place	0	0	0	
+CELL	XWCU	\Water Current Velocities\XWCU - Velocities\Current\Velocity\X	WaterVelocity.LinearVelocity.X	same place	0	0	0	
+CELL	XWCU	\Water Current Velocities\XWCU - Velocities\Current\Velocity\Y	WaterVelocity.LinearVelocity.Y	same place	0	0	0	
+CELL	XWCU	\Water Current Velocities\XWCU - Velocities\Current\Velocity\Z	WaterVelocity.LinearVelocity.Z	same place	0	0	0	
 CELL	XWCN	\Water Current Velocities\XWCN - Velocity Count	XWCN	same subrecord	0	0	0	
 CELL	XWCS	\Water Current Velocities\XWCS - Velocity Count	XWCS	same subrecord	0	0	0	
 CLAS	DATA	\DATA\Bleedout Default	BleedoutDefault	same place	0	0	0	
@@ -1630,7 +1630,7 @@ IDLE	DNAM	\DNAM - FileName	Filename	same subrecord	0	0	0
 IDLE	DATA	\DATA - Data (unused)\Flags	Flags	same place	0	0	0	
 IDLE	DATA	\DATA - Data (unused)\Flags\Blocking	Flags.Blocking	same bit	0	0	0	
 IDLE	DATA	\DATA - Data (unused)\Flags\No Attacking	Flags.NoAttacking	same bit	0	0	0	
-IDLE	DATA	\DATA - Data (unused)\Flags\Loose	Flags.Parent	same bit	0	0	0	
+IDLE	DATA	\DATA - Data (unused)\Flags\Loose	Flags.Loose	same bit	0	0	0	
 IDLE	DATA	\DATA - Data (unused)\Flags\Sequence	Flags.Sequence	same bit	0	0	0	
 IDLE		\Record Header\FormID	FormKey	record header	0	0	0	
 IDLE		\Record Header\Form Version	FormVersion	record header	0	0	0	
@@ -1731,7 +1731,7 @@ IMGS	DNAM	\DNAM - Depth of Field\Distance	DepthOfField.Distance	same place	0	0	0
 IMGS	DNAM	\DNAM - Depth of Field\Range	DepthOfField.Range	same place	0	0	0	
 IMGS	DNAM	\DNAM - Depth of Field\Strength	DepthOfField.Strength	same place	0	0	0	
 IMGS	DNAM	\DNAM - Depth of Field\Unused	DepthOfField.Unknown	same place	0	0	0	
-IMGS	ENAM	\ENAM - Data	ENAM	same subrecord	0	0	0	
+IMGS	ENAM	\ENAM - Data	OlderForm	same subrecord	0	0	0	
 IMGS	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
 IMGS		\Record Header\FormID	FormKey	record header	0	0	0	
 IMGS		\Record Header\Form Version	FormVersion	record header	0	0	0	
@@ -1752,7 +1752,7 @@ IMGS		\Record Header\Version Control Info 2	Version2	record header	0	0	0
 IMGS		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
 INFO	ONAM	\ONAM - Audio Output Override	AudioOutputOverride	same subrecord	0	0	0	
 INFO	CTDA	\Conditions\Condition\CTDA	Conditions[*]	same subrecord	0	0	0	
-INFO	DATA	\DATA - Data	DATA	same subrecord	0	0	0	
+INFO	DATA	\DATA - Data	OlderFlags	same subrecord	0	0	0	
 INFO	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
 INFO	CNAM	\CNAM - Favor Level	FavorLevel	same subrecord	0	0	0	Large=Large (1); Medium=Medium (1); None=None (1); Small=Small (1)
 INFO	ENAM	\ENAM - Data	Flags	same subrecord	0	0	0	
@@ -1971,7 +1971,7 @@ KYWD		\Record Header\Version Control Info 2	Version2	record header	0	0	0
 KYWD		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
 LAND	DATA	\DATA - Flags	Flags	same subrecord	0	0	0	
 LAND	DATA	\DATA - Flags\Has Layers	Flags.Layers	same bit	0	0	0	
-LAND	DATA	\DATA - Flags\Ignored	Flags.MPCD	same bit	0	0	0	
+LAND	DATA	\DATA - Flags\Ignored	Flags.Unknown10	same bit	0	0	0	
 LAND	DATA	\DATA - Flags\Has Vertex Colours	Flags.VertexColors	same bit	0	0	0	
 LAND	DATA	\DATA - Flags\Has Vertex Normals/Height Map	Flags.VertexNormalsHeightMap	same bit	0	0	0	
 LAND		\Record Header\FormID	FormKey	record header	0	0	0	
@@ -2000,12 +2000,12 @@ LCTN	CNAM	\CNAM - Color	Color	same subrecord	0	0	0
 LCTN	EDID	\EDID - Editor ID	EditorID	same subrecord	0	0	0	
 LCTN	ACEP	\ACEP - Added Enable Parent References	EnableParentReferencesAdded	same subrecord	0	0	0	
 LCTN	ACEP	\ACEP - Added Enable Parent References\Reference	EnableParentReferencesAdded[*]	same subrecord	0	0	0	
-LCTN	ACEP	\ACEP - Added Enable Parent References\Reference\Ref	EnableParentReferencesAdded[*].Actor	same place	0	0	0	
-LCTN	ACEP	\ACEP - Added Enable Parent References\Reference\Enable Parent	EnableParentReferencesAdded[*].Ref	same place	0	0	0	
+LCTN	ACEP	\ACEP - Added Enable Parent References\Reference\Ref	EnableParentReferencesAdded[*].Reference	same place	0	0	0	
+LCTN	ACEP	\ACEP - Added Enable Parent References\Reference\Enable Parent	EnableParentReferencesAdded[*].EnableParent	same place	0	0	0	
 LCTN	LCEP	\LCEP - Master Enable Point References	EnableParentReferencesStatic	same subrecord	0	0	0	
 LCTN	LCEP	\LCEP - Master Enable Point References\Reference	EnableParentReferencesStatic[*]	same subrecord	0	0	0	
-LCTN	LCEP	\LCEP - Master Enable Point References\Reference\Ref	EnableParentReferencesStatic[*].Actor	same place	0	0	0	
-LCTN	LCEP	\LCEP - Master Enable Point References\Reference\Enable Parent	EnableParentReferencesStatic[*].Ref	same place	0	0	0	
+LCTN	LCEP	\LCEP - Master Enable Point References\Reference\Ref	EnableParentReferencesStatic[*].Reference	same place	0	0	0	
+LCTN	LCEP	\LCEP - Master Enable Point References\Reference\Enable Parent	EnableParentReferencesStatic[*].EnableParent	same place	0	0	0	
 LCTN		\Record Header\FormID	FormKey	record header	0	0	0	
 LCTN		\Record Header\Form Version	FormVersion	record header	0	0	0	
 LCTN	NAM0	\NAM0 - Horse Marker Ref	HorseMarkerRef	same subrecord	0	0	0	
@@ -2166,7 +2166,7 @@ LIGH	DATA	\DATA - Data\Flags\Shadow Spotlight	Flags.ShadowSpotlight	same bit	0	0
 LIGH	DATA	\DATA - Data\Flags\Spot Light	Flags.SpotLight	same bit	0	0	0	
 LIGH	DATA	\DATA - Data\Flicker Effect\Intensity Amplitude	FlickerIntensityAmplitude	same place	0	0	0	
 LIGH	DATA	\DATA - Data\Flicker Effect\Movement Amplitude	FlickerMovementAmplitude	same place	0	0	0	
-LIGH	DATA	\DATA - Data\Flicker Effect\Period	FlickerPeriod	same place	0	0	0	
+LIGH	DATA	\DATA - Data\Flicker Effect\Period	FlickerFrequency	same place	0	0	0	
 LIGH		\Record Header\FormID	FormKey	record header	0	0	0	
 LIGH		\Record Header\Form Version	FormVersion	record header	0	0	0	
 LIGH	ICON	\Icon\ICON - Large Icon FileName	Icons.LargeIconFilename	same subrecord	0	0	0	
@@ -2595,7 +2595,7 @@ NAVI	NVMI	\Navmesh Infos\NVMI - Navmesh Info\Approx Location	MapInfos[*].Point	s
 NAVI	NVMI	\Navmesh Infos\NVMI - Navmesh Info\Approx Location\X	MapInfos[*].Point.X	same place	0	0	0	
 NAVI	NVMI	\Navmesh Infos\NVMI - Navmesh Info\Approx Location\Y	MapInfos[*].Point.Y	same place	0	0	0	
 NAVI	NVMI	\Navmesh Infos\NVMI - Navmesh Info\Approx Location\Z	MapInfos[*].Point.Z	same place	0	0	0	
-NAVI	NVMI	\Navmesh Infos\NVMI - Navmesh Info\Preferred %	MapInfos[*].PreferredMergesFlag	same place	0	0	0	
+NAVI	NVMI	\Navmesh Infos\NVMI - Navmesh Info\Preferred %	MapInfos[*].PreferredPercent	same place	0	0	0	
 NAVI	NVMI	\Navmesh Infos\NVMI - Navmesh Info\Flags	MapInfos[*].Unknown	same place	0	0	0	
 NAVI	NVSI	\NVSI - Deleted Navmeshes	NVSI	same subrecord	0	0	0	
 NAVI	NVER	\NVER - Version	NavMeshVersion	same subrecord	0	0	0	
@@ -2675,7 +2675,7 @@ NPC_	ACBS	\ACBS - Configuration\Flags\Respawn	Configuration.Flags.Respawn	same b
 NPC_	ACBS	\ACBS - Configuration\Flags\Simple Actor	Configuration.Flags.SimpleActor	same bit	0	0	0	
 NPC_	ACBS	\ACBS - Configuration\Flags\Summonable	Configuration.Flags.Summonable	same bit	0	0	0	
 NPC_	ACBS	\ACBS - Configuration\Flags\Unique	Configuration.Flags.Unique	same bit	0	0	0	
-NPC_	ACBS	\ACBS - Configuration\Flags\Use Template?	Configuration.Flags.UseTemplate	same bit	0	0	0	
+NPC_	ACBS	\ACBS - Configuration\Flags\Use Template?	Configuration.Flags.HasOwnSounds	same bit	0	0	0	
 NPC_	ACBS	\ACBS - Configuration\Health Offset	Configuration.HealthOffset	same place	0	0	0	
 NPC_	ACBS	\ACBS - Configuration\Level	Configuration.Level	same place	0	0	0	
 NPC_	ACBS	\ACBS - Configuration\Magicka Offset	Configuration.MagickaOffset	same place	0	0	0	
@@ -3847,10 +3847,10 @@ REFR	XOCP	\XOCP - Occlusion Plane Data\Position	OcclusionPlane.Position	same pla
 REFR	XOCP	\XOCP - Occlusion Plane Data\Position\X	OcclusionPlane.Position.X	same place	0	0	0	
 REFR	XOCP	\XOCP - Occlusion Plane Data\Position\Y	OcclusionPlane.Position.Y	same place	0	0	0	
 REFR	XOCP	\XOCP - Occlusion Plane Data\Position\Z	OcclusionPlane.Position.Z	same place	0	0	0	
-REFR	XOCP	\XOCP - Occlusion Plane Data\Rotation (Quaternion?)\q1	OcclusionPlane.RotationQ1	same place	0	0	0	
-REFR	XOCP	\XOCP - Occlusion Plane Data\Rotation (Quaternion?)\q2	OcclusionPlane.RotationQ2	same place	0	0	0	
-REFR	XOCP	\XOCP - Occlusion Plane Data\Rotation (Quaternion?)\q3	OcclusionPlane.RotationQ3	same place	0	0	0	
-REFR	XOCP	\XOCP - Occlusion Plane Data\Rotation (Quaternion?)\q4	OcclusionPlane.RotationQ4	same place	0	0	0	
+REFR	XOCP	\XOCP - Occlusion Plane Data\Rotation (Quaternion?)\q1	OcclusionPlane.RotationAxis.X	same place	0	0	0	
+REFR	XOCP	\XOCP - Occlusion Plane Data\Rotation (Quaternion?)\q2	OcclusionPlane.RotationAxis.Y	same place	0	0	0	
+REFR	XOCP	\XOCP - Occlusion Plane Data\Rotation (Quaternion?)\q3	OcclusionPlane.RotationAxis.Z	same place	0	0	0	
+REFR	XOCP	\XOCP - Occlusion Plane Data\Rotation (Quaternion?)\q4	OcclusionPlane.RotationAngle	same place	0	0	0	
 REFR	XOCP	\XOCP - Occlusion Plane Data\Size\Width	OcclusionPlane.Width	same place	0	0	0	
 REFR	XOWN	\Ownership\XOWN - Owner	Owner	same subrecord	0	0	0	
 REFR	INAM	\Patrol\Data\INAM - Idle	Patrol.Idle	same subrecord	0	0	0	
@@ -3893,10 +3893,10 @@ REFR	XPTL	\XPTL - Room Portal (unused)\Position	RoomPortal.Position	same place	0
 REFR	XPTL	\XPTL - Room Portal (unused)\Position\X	RoomPortal.Position.X	same place	0	0	0	
 REFR	XPTL	\XPTL - Room Portal (unused)\Position\Y	RoomPortal.Position.Y	same place	0	0	0	
 REFR	XPTL	\XPTL - Room Portal (unused)\Position\Z	RoomPortal.Position.Z	same place	0	0	0	
-REFR	XPTL	\XPTL - Room Portal (unused)\Rotation (Quaternion?)\q1	RoomPortal.RotationQ1	same place	0	0	0	
-REFR	XPTL	\XPTL - Room Portal (unused)\Rotation (Quaternion?)\q2	RoomPortal.RotationQ2	same place	0	0	0	
-REFR	XPTL	\XPTL - Room Portal (unused)\Rotation (Quaternion?)\q3	RoomPortal.RotationQ3	same place	0	0	0	
-REFR	XPTL	\XPTL - Room Portal (unused)\Rotation (Quaternion?)\q4	RoomPortal.RotationQ4	same place	0	0	0	
+REFR	XPTL	\XPTL - Room Portal (unused)\Rotation (Quaternion?)\q1	RoomPortal.RotationAxis.X	same place	0	0	0	
+REFR	XPTL	\XPTL - Room Portal (unused)\Rotation (Quaternion?)\q2	RoomPortal.RotationAxis.Y	same place	0	0	0	
+REFR	XPTL	\XPTL - Room Portal (unused)\Rotation (Quaternion?)\q3	RoomPortal.RotationAxis.Z	same place	0	0	0	
+REFR	XPTL	\XPTL - Room Portal (unused)\Rotation (Quaternion?)\q4	RoomPortal.RotationAngle	same place	0	0	0	
 REFR	XPTL	\XPTL - Room Portal (unused)\Size\Width	RoomPortal.Width	same place	0	0	0	
 REFR	XSCL	\XSCL - Scale	Scale	same subrecord	0	0	0	
 REFR	XSPC	\XSPC - Spawn Container	SpawnContainer	same subrecord	0	0	0	
@@ -3909,10 +3909,10 @@ REFR	VMAD	\VMAD - Virtual Machine Adapter	VirtualMachineAdapter	same subrecord	0
 REFR	VMAD	\VMAD - Virtual Machine Adapter\Object Format	VirtualMachineAdapter.ObjectFormat	same place	0	0	0	
 REFR	VMAD	\VMAD - Virtual Machine Adapter\Version	VirtualMachineAdapter.Version	same place	0	0	0	
 REFR	XWCU	\Water Current Velocities\XWCU - Velocities	WaterVelocity	same subrecord	0	0	0	
-REFR	XWCU	\Water Current Velocities\XWCU - Velocities\Current\Velocity	WaterVelocity.Offset	same place	0	0	0	
-REFR	XWCU	\Water Current Velocities\XWCU - Velocities\Current\Velocity\X	WaterVelocity.Offset.X	same place	0	0	0	
-REFR	XWCU	\Water Current Velocities\XWCU - Velocities\Current\Velocity\Y	WaterVelocity.Offset.Y	same place	0	0	0	
-REFR	XWCU	\Water Current Velocities\XWCU - Velocities\Current\Velocity\Z	WaterVelocity.Offset.Z	same place	0	0	0	
+REFR	XWCU	\Water Current Velocities\XWCU - Velocities\Current\Velocity	WaterVelocity.LinearVelocity	same place	0	0	0	
+REFR	XWCU	\Water Current Velocities\XWCU - Velocities\Current\Velocity\X	WaterVelocity.LinearVelocity.X	same place	0	0	0	
+REFR	XWCU	\Water Current Velocities\XWCU - Velocities\Current\Velocity\Y	WaterVelocity.LinearVelocity.Y	same place	0	0	0	
+REFR	XWCU	\Water Current Velocities\XWCU - Velocities\Current\Velocity\Z	WaterVelocity.LinearVelocity.Z	same place	0	0	0	
 REFR	XCVL	\XCVL - Water Current Linear Velocity	XCVL	same subrecord	0	0	0	
 REFR	XCZC	\Water Current Data\Current\XCZC - Cell	XCZC	same subrecord	0	0	0	
 REFR	XCZR	\Water Current Data\Current\XCZR - Reference	XCZR	same subrecord	0	0	0	
@@ -4635,7 +4635,7 @@ WATR	NAM2	\Noise Textures\NAM2 - Layer One	NoiseLayerOneTexture	same subrecord	0
 WATR	NAM4	\Noise Textures\NAM4 - Layer Three	NoiseLayerThreeTexture	same subrecord	0	0	0	
 WATR	NAM3	\Noise Textures\NAM3 - Layer Two	NoiseLayerTwoTexture	same subrecord	0	0	0	
 WATR	ANAM	\ANAM - Opacity	Opacity	same subrecord	0	0	0	
-WATR	SNAM	\SNAM - Open Sound	OpenSound	same subrecord	0	0	0	
+WATR	SNAM	\SNAM - Open Sound	Sound	same subrecord	0	0	0	
 WATR	DNAM	\DNAM - Data\Specular Properties - Sun Specular Power	SpecularSunPower	same place	0	0	0	
 WATR	XNAM	\XNAM - Spell	Spell	same subrecord	0	0	0	
 WATR		\Record Header\Version Control Info 2	Version2	record header	0	0	0	
@@ -4750,7 +4750,7 @@ WEAP	MO3T	\Has Scope\MO3T - Model Information	ScopeModel.Data	same subrecord	0	0
 WEAP	MOD3	\Has Scope\MOD3 - Model Filename	ScopeModel.File	same subrecord	0	0	0	
 WEAP	CNAM	\CNAM - Template	Template	same subrecord	0	0	0	
 WEAP	NAM8	\NAM8 - Unequip Sound	UnequipSound	same subrecord	0	0	0	
-WEAP	NNAM	\NNAM - Embedded Weapon Node	Unused	same subrecord	0	0	0	
+WEAP	NNAM	\NNAM - Embedded Weapon Node	EmbeddedWeaponNode	same subrecord	0	0	0	
 WEAP		\Record Header\Version Control Info 2	Version2	record header	0	0	0	
 WEAP		\Record Header\Version Control Info 1	VersionControl	record header	0	0	0	
 WEAP	VMAD	\VMAD - Virtual Machine Adapter	VirtualMachineAdapter	same subrecord	0	0	0	
@@ -4859,7 +4859,7 @@ WTHR	DATA	\DATA - Data\Flags	Flags	same place	0	0	0
 WTHR	DATA	\DATA - Data\Flags\Weather - Cloudy	Flags.Cloudy	same bit	0	0	0	
 WTHR	DATA	\DATA - Data\Flags\Weather - Pleasant	Flags.Pleasant	same bit	0	0	0	
 WTHR	DATA	\DATA - Data\Flags\Weather - Rainy	Flags.Rainy	same bit	0	0	0	
-WTHR	DATA	\DATA - Data\Flags\Aurora - Always Visible	Flags.SkyStaticsAlwaysVisible	same bit	0	0	0	
+WTHR	DATA	\DATA - Data\Flags\Aurora - Always Visible	Flags.AuroraAlwaysVisible	same bit	0	0	0	
 WTHR	DATA	\DATA - Data\Flags\Aurora - Follows Sun Position	Flags.SkyStaticsFollowsSunPosition	same bit	0	0	0	
 WTHR	DATA	\DATA - Data\Flags\Weather - Snow	Flags.Snow	same bit	0	0	0	
 WTHR	FNAM	\FNAM - Fog Distance\Day - Far	FogDistanceDayFar	same place	0	0	0	

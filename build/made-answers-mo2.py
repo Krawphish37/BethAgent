@@ -1,0 +1,107 @@
+"""Questions to an installed BethAgent over a made Skyrim and a made Mod Organizer 2 instance (the setting mo2, GAPS S313): which files count,
+in what order, and that a change in MO2 is seen at the next question. No installed game and no MO2 is read or needed; that the merge is the one MO2
+makes is held against MO2 itself by build/mo2-check.py.
+
+    python -I build/made-answers-mo2.py <BethAgent folder>
+
+Prints PASS or FAIL for each question; exit code 1 when one fails."""
+import json, os, re, shutil, struct, subprocess, sys, tempfile
+if len(sys.argv) < 2: print(__doc__); sys.exit(2)
+home = os.path.abspath(sys.argv[1]); work = tempfile.mkdtemp(prefix='beth-mo2q-'); fails = 0
+j = os.path.join
+def put(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True); open(path, 'wb').write(data if isinstance(data, bytes) else data.encode('utf-8'))
+s = lambda g, b: g.encode() + struct.pack('<H', len(b)) + b
+z = lambda t: t.encode('utf-8') + b'\0'
+u32 = lambda *n: struct.pack(f'<{len(n)}I', *n)
+rec = lambda g, fid, *d, fl=0: g.encode() + u32(len(b''.join(d)), fl, fid, 0) + struct.pack('<HH', 44, 0) + b''.join(d)
+top = lambda g, *r: b'GRUP' + u32(24 + len(b''.join(r))) + g.encode() + u32(0, 0, 0) + b''.join(r)
+def plugin(masters, *groups, fl=0):
+    return rec('TES4', 0, s('HEDR', struct.pack('<fII', 1.7, 9, 0x900)), s('CNAM', z('made')), *[x for m in masters for x in (s('MAST', z(m)), s('DATA', bytes(8)))], fl=fl) + b''.join(groups)
+def misc(fid, name, value, *more): return rec('MISC', fid, s('EDID', z(name)), s('OBND', bytes(12)), *more, s('DATA', struct.pack('<If', value, 1.0)))
+def strings(n, t): d = z(t); return u32(1, len(d), n, 0) + d
+
+# The game, in a folder of its own ("Stock Game"), and an instance with two profiles
+data = j(work, 'Stock Game', 'Data'); mo2 = j(work, 'My MO2'); mods, prof = j(mo2, 'mods'), j(mo2, 'profiles')
+put(j(data, 'Skyrim.esm'), plugin([], top('MISC', misc(0x801, 'theItem', 1)), fl=1))
+put(j(data, 'Lying.esp'), plugin(['Skyrim.esm'], top('MISC', misc(0x801, 'theItem', 5))))
+for name, value in (('Low', 10), ('High', 20), ('Off', 30)): put(j(mods, name, name + '.esp'), plugin(['Skyrim.esm'], top('MISC', misc(0x801, 'theItem', value), misc(0x01000900, 'only' + name, 1))))
+put(j(mods, 'Low', 'Twice.esp'), plugin(['Skyrim.esm'], top('MISC', misc(0x01000901, 'twiceOfLow', 1)))); put(j(mods, 'High', 'twice.ESP'), plugin(['Skyrim.esm'], top('MISC', misc(0x01000901, 'twiceOfHigh', 1))))
+put(j(mods, 'High', 'Hidden.esp.mohidden'), plugin(['Skyrim.esm'], top('MISC', misc(0x01000902, 'hiddenItem', 1))))
+# A localized plugin whose texts lie in another mod; its model in a third place, the overwrite folder
+put(j(mods, 'Low', 'Told.esp'), plugin(['Skyrim.esm'], top('MISC', misc(0x01000903, 'toldItem', 1, s('FULL', u32(7)), s('MODL', z('made\\told.nif')))), fl=0x80))
+put(j(mods, 'High', 'Strings', 'Told_English.strings'), strings(7, 'Name from another mod')); put(j(mods, 'Low', 'Strings', 'Told_English.strings'), strings(7, 'Name that is overwritten'))
+for e in ('DLSTRINGS', 'ILSTRINGS'): put(j(mods, 'High', 'Strings', 'Told_English.' + e), u32(0, 0))
+put(j(mo2, 'overwrite', 'meshes', 'made', 'told.nif'), b'made')
+def ini(profile, **more): put(j(mo2, 'ModOrganizer.ini'), '[General]\r\ngameName=Skyrim Special Edition\r\nselected_profile=@ByteArray(%s)\r\ngamePath=@ByteArray(%s)\r\n\r\n[Settings]\r\n%s' % (profile, j(work, 'Stock Game').replace('\\', '\\\\'), ''.join(f'{k}={v}\r\n' for k, v in more.items())))
+def profile(name, on, order):
+    put(j(prof, name, 'modlist.txt'), '# made\r\n' + ''.join(l + '\r\n' for l in on)); put(j(prof, name, 'plugins.txt'), '# made\r\n' + ''.join('*' + p + '\r\n' for p in order))
+profile('Default', ['+High', '+Low', '-Off', '-Things_separator', '*DLC: Made'], ['Low.esp', 'High.esp', 'Twice.esp', 'Told.esp']); profile('Größe 2', ['+Low', '+Off', '-High'], ['Off.esp', 'Low.esp'])
+ini('Default')
+
+env = {k: v for k, v in os.environ.items() if not k.upper().startswith('BETHAGENT_')}
+box = j(work, 'home'); os.makedirs(box); env.update({'BETHAGENT_HOME': box, 'BETHAGENT_PACKS': j(home, 'packs'), 'BETHAGENT_DATA_SKYRIM': data, 'LOCALAPPDATA': j(work, 'AppData')})
+os.makedirs(j(work, 'AppData', 'Skyrim Special Edition')); put(j(work, 'AppData', 'Skyrim Special Edition', 'plugins.txt'), '*Lying.esp\r\n')
+def ask(what, args, has=(), hasnt=(), code=0, more={}):
+    global fails
+    r = subprocess.run([j(home, 'bin', 'BethAgent.exe'), '--game', 'Skyrim', *args], capture_output=True, text=True, encoding='utf-8', env={**env, **more}, stdin=subprocess.DEVNULL, timeout=300)
+    a = r.stdout + r.stderr; lost = [x for x in has if not re.search(x, a)]; there = [x for x in hasnt if re.search(x, a)]; good = not lost and not there and r.returncode == code
+    fails += not good; print(f"{'PASS' if good else 'FAIL'}  {what}" + ('' if good else f": exit {r.returncode}{' without ' + repr(lost) if lost else ''}{' with ' + repr(there) if there else ''}\n    " + a.strip().replace('\n', '\n    ')[:1800]), flush=True)
+value = lambda what, n, plug, **k: ask(what, ('record', '000801:Skyrim.esm', '--fields', 'Value'), [rf'= {n}\b', plug], **k)
+
+# ---- Without the setting, then with it
+value('before: the Data folder as it lies there', 5, r'Lying\.esp')
+ask('nothing is used unasked', ('find', 'onlyHigh'), hasnt=[r'onlyHigh \('], code=0)
+settings = j(box, 'bethagent.json'); before = open(settings, encoding='utf-8').read()
+ask('SetMO2 names what it found', ('SetMO2', mo2), [r'read through Mod Organizer 2 from now on', r'profile Default', r'2 mods that are on', r'Stock Game\\Data'])
+after = open(settings, encoding='utf-8').read()
+keep = lambda t: re.sub(r'"mo2": \{[^{}]*\}', '"mo2"', t)
+def check(what, good, say=''):
+    global fails
+    fails += not good; print(('PASS  ' if good else 'FAIL  ') + what + ('' if good else ': ' + say))
+check('only that setting changed in bethagent.json, its comments stay', keep(before) == keep(after) and '"Skyrim": ' in after, after[-900:])
+value('the winner is the one of the profile', 20, r'High\.esp')
+ask('and the answer says which mod it comes from', ('record', '000801:Skyrim.esm'), [r'\[source\][^\n]*High\.esp[^\n]*MO2 mod High'])
+ask('the load order says so too', ('loadorder',), [r'Read through Mod Organizer 2: [^\n]*My MO2, profile Default \(the one chosen in MO2\), 2 mods', r'\| Low\.esp \|', r'\| High\.esp \|'], [r'\| Off\.esp \|', r'Hidden\.esp'])
+ask('of two mods with one plugin the higher counts', ('find', 'twiceOf*'), [r'twiceOfHigh'], [r'twiceOfLow'])
+ask('a plugin that is off, and a hidden one', ('find', '*Item'), [r'toldItem'], [r'hiddenItem'])
+ask('its texts, from another mod', ('record', 'toldItem', '--fields', 'Name'), [r'Name from another mod'], [r'overwritten'])
+ask('the same in a query, the winner of each plugin', ('query', "SELECT EditorID, Name FROM MiscItem WHERE EditorID = 'toldItem';"), [r'Name from another mod'])
+ask('its model, in the overwrite folder', ('assets', 'Told.esp'), [r'Found \| 1'], [r'Missing \| [1-9]'])
+ask('a plugin named by its place in the mod', ('record', 'onlyLow', '--plugin', j(mods, 'Low', 'Low.esp')), [r'onlyLow \(000900:Low\.esp\)'], [r'read from [A-Z]:'])
+ask('a file is never written into a mod', ('archive', 'Told.esp', '--extract', '*', '--to', j(mods, 'Low', 'out')), code=2)
+# ---- What changes in MO2 is seen at the next question
+profile('Default', ['+Low', '+High', '+Off'], ['High.esp', 'Low.esp', 'Off.esp', 'Twice.esp', 'Told.esp'])
+value('another order in MO2', 30, r'Off\.esp'); ask('the mods in another order', ('find', 'twiceOf*'), [r'twiceOfLow'], [r'twiceOfHigh'])
+ini('Gr\\xc3\\xb6\\xc3\\x9f\\x65 2')
+ask('another profile chosen there, with letters outside English', ('loadorder',), [r'profile Größe 2'], [r'\| High\.esp \|']); value('and its order', 10, r'Low\.esp')
+ask('a profile that is named stays', ('SetMO2', mo2, '--profile', 'Default'), [r'profile Default, 3 mods']); value('whatever is chosen in MO2', 30, r'Off\.esp')
+os.rename(mods, j(work, 'elsewhere')); ini('Default', mod_directory='%BASE_DIR%/../elsewhere')
+value('the mods in a folder of their own', 30, r'Off\.esp')
+# ---- As a variable; what is wrong is said
+value('the variable wins', 5, r'Lying\.esp', more={'BETHAGENT_MO2_SKYRIM': 'off'})
+ask('the settings table', ('Service', 'config'), [r'\| mo2 \| [^|]*My MO2, profile Default \| set in bethagent\.json'])
+ask('a profile that isn\'t there', ('SetMO2', mo2, '--profile', 'Nope'), [r'Error: [^\n]*no profile named Nope; its profiles: Default, Größe 2[^\n]*Fix: '], code=2)
+ask('a folder that is no instance', ('SetMO2', data), [r'Error: [^\n]*holds neither ModOrganizer\.ini nor ModOrganizer\.exe[^\n]*Fix: '], code=2)
+shutil.move(mo2, mo2 + ' gone'); ask('an instance that is gone', ('find', 'onlyLow'), [r'Error: the Mod Organizer 2 folder [^\n]*My MO2 isn\'t there[^\n]*Fix: '], code=2); shutil.move(mo2 + ' gone', mo2)
+put(j(work, 'elsewhere', 'Low', 'With, comma.esp'), plugin(['Skyrim.esm'], top('MISC', misc(0x01000905, 'commaItem', 1))))
+ask('a list of plugins, one with a comma in its name', ('query', 'SELECT EditorID FROM MiscItem ORDER BY 1;', '--plugins', 'With, comma.esp,Low.esp'), [r'commaItem', r'onlyLow'])
+# ---- Through the service, which runs all the while
+ask('the service starts', ('Service', 'start'), [r'tarted'])
+try:
+    value('the service reads through MO2 too', 30, r'Off\.esp')
+    profile('Default', ['+High', '+Low', '-Off'], ['Low.esp', 'High.esp', 'Twice.esp', 'Told.esp']); value('and sees a change there at the next question', 20, r'High\.esp')
+    put(j(work, 'elsewhere', 'High', 'High.esp'), plugin(['Skyrim.esm'], top('MISC', misc(0x801, 'theItem', 77), misc(0x01000900, 'onlyHigh', 1)))); value('a plugin of a mod replaced', 77, r'High\.esp')
+    ask('off while it runs', ('SetMO2', 'off')); value('is seen as well', 5, r'Lying\.esp'); ask('on again', ('SetMO2', mo2, '--profile', 'Default')); value('and so is that', 77, r'High\.esp')
+finally: ask('the service stops', ('Service', 'stop'), [r'topped'])
+profile('Default', ['+Low', '+High', '+Off'], ['High.esp', 'Low.esp', 'Off.esp', 'Twice.esp', 'Told.esp'])
+# ---- MO2's program folder stands for the instances in AppData
+shutil.copytree(mo2, j(work, 'AppData', 'ModOrganizer', 'Made one')); program = j(work, 'MO2 program'); put(j(program, 'ModOrganizer.exe'), b'x')
+t = open(j(work, 'AppData', 'ModOrganizer', 'Made one', 'ModOrganizer.ini'), encoding='utf-8').read(); put(j(work, 'AppData', 'ModOrganizer', 'Made one', 'ModOrganizer.ini'), t.replace('%BASE_DIR%/../elsewhere', j(work, 'elsewhere').replace('\\', '/')))
+ask("MO2's program folder: the instance in AppData", ('SetMO2', program), [r'AppData\\ModOrganizer\\Made one, profile Default']); value('and it is read', 30, r'Off\.esp')
+shutil.copytree(j(work, 'AppData', 'ModOrganizer', 'Made one'), j(work, 'AppData', 'ModOrganizer', 'Made two'))
+ask('two of them: which one?', ('SetMO2', program), [r'Error: Mod Organizer 2 has 2 instances for [^\n]*Made one, [^\n]*Made two[^\n]*Fix: name the one you mean'], code=2)
+ask('off again', ('SetMO2', 'off'), [r'as it is on disk again']); value('and Data is as it was', 5, r'Lying\.esp')
+check('bethagent.json is as it was', open(settings, encoding='utf-8').read() == before, open(settings, encoding='utf-8').read()[-600:])
+ask('an instance is offered in one line, and not used', ('loadorder',), [r'Mod Organizer 2 has 2 instances for [^\n]*SetMO2'], [r'\| High\.esp \|'])
+shutil.rmtree(work, ignore_errors=True); print('RESULT: PASS' if not fails else f'RESULT: FAIL ({fails})'); sys.exit(1 if fails else 0)

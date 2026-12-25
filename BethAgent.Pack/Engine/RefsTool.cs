@@ -124,7 +124,7 @@ namespace BethAgent.Engine
         {
             try { Run(ask, answer); }
             catch (RecordException e) { RecordTool.FailRecord(answer, e); }
-            catch (FileNotFoundException e) { answer.Fail(e.Message.Split('\n')[0], "set the Data folder with SetData, or the BETHAGENT_DATA environment variable"); }
+            catch (FileNotFoundException e) { answer.NoData(e); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
             {
                 answer.Fail($"the links couldn't be read ({e.Message.TrimEnd('.')})", "ask again; if it stays, run loadorder problems to see which plugin is at fault");
@@ -260,7 +260,7 @@ namespace BethAgent.Engine
                 var chain = !pick.ByPath && pick.IsWinner && string.IsNullOrWhiteSpace(ask.Plugin) ? engine.PartialWinner(pick.Ref) : null;
                 if (chain is { Why: null }) foreach (var u in chain.Under) Use(pick.Ix, pick.Ix.Plugins[u.Plugin]);
                 try { rec = engine.LoadAsGame(pick.Ref, chain); } finally { engine.AllowHeavy = wasHeavy; }
-                if (rec.Partial != null) answer.Note($"Its links are those of {PartialForms.Say(pick.Ix, rec.Partial)}. The game may use less of a partial form than that.");
+                if (rec.Partial != null) answer.Note($"Its links are those of {PartialForms.Say(pick.Ix, rec.Partial)}. {PartialForms.GameTakes(pick.Info.Signature)}");
                 if ((rec.NotLaid ?? (chain is { Why: not null } ? chain : null)) is { } not) answer.Note($"Its links are those of {PartialForms.Say(pick.Ix, not)}.");
                 var sink = RecordLinks.Collector(indexed: true);
                 RecordLinks.Walk(rec.Record, sink);
@@ -766,7 +766,12 @@ namespace BethAgent.Engine
                         var info = ix.Describe(r);
                         string wins;
                         if (byPath) wins = "outside Data";
-                        else if (main.IsWinner(r)) wins = "yes";
+                        else if (main.IsWinner(r))
+                        {
+                            string? not = null;
+                            try { not = EngineFor(main).NotTakenInGame(r, h.Field); } catch (RecordException) { }
+                            wins = not == null ? "yes" : "no: " + not;
+                        }
                         else
                         {
                             RecordVersions? v = HeaderIndex.TryParseFormKey(info.FormKey, out var ro, out var rid) && main.Plugin(ro) != null ? main.Versions(ro, rid) : null;

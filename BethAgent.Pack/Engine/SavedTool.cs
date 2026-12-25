@@ -79,7 +79,7 @@ namespace BethAgent.Engine
             try { Run(a, answer, text); }
             catch (QueryException e) { Fail(answer, e.Message, e.Fix); }
             catch (RecordException e) { answer.Fail(e.Message.Split('\n')[0], "ask again; loadorder problems lists what is wrong with a plugin"); }
-            catch (FileNotFoundException e) { answer.Fail(e.Message.Split('\n')[0], "set the Data folder with SetData, or the BETHAGENT_DATA environment variable"); }
+            catch (FileNotFoundException e) { answer.NoData(e); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException)
             {
                 answer.Fail($"the stored query couldn't be run ({e.Message.Split('\n')[0].TrimEnd('.')})", "ask again; saved check <name> says whether the query itself is in order");

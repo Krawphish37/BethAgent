@@ -8,6 +8,7 @@
 // They are read here from every archive of the Data folder that has such a file (32 of 457 on the folder this was
 // written on) and from the loose files, once for a process; the list is kept in the scratch folder for the next one,
 // under a key of the archives' names, sizes and dates.
+using BethAgent.Index;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
@@ -76,9 +77,10 @@ public sealed class WwiseEvents
     static WwiseEvents Load(string folder)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var archives = Directory.Exists(folder) ? Directory.EnumerateFiles(folder, "*.ba2").OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList() : new List<string>();
-        string looseFolder = Path.Combine(folder, "sound", "soundbanks");
-        var loose = Directory.Exists(looseFolder) ? Directory.EnumerateFiles(looseFolder, "*.json").OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList() : new List<string>();
+        var data = DataView.Of(folder);
+        var archives = Directory.Exists(folder) ? data.TopFiles("*.ba2").OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList() : new List<string>();
+        string looseFolder = Path.Combine("sound", "soundbanks");
+        var loose = data.HasFolder(looseFolder) ? data.FilesIn(looseFolder, "*.json").OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList() : new List<string>();
         string key = Key(archives.Concat(loose));
         if (FromCache(folder, key) is { } kept) return kept;
 

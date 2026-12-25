@@ -26,7 +26,7 @@ public static class LinkSubrecords
     {
         "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float", "Double", "Half", "Bool", "Char",
         "Enum", "String", "TranslatedString", "AssetLink", "ByteArray", "Percent", "Color", "Guid", "RecordType", "ModKey",
-        "P2Int", "P2Int16", "P2Int32", "P2UInt8", "P2Float", "P3Float", "P3UInt8", "P3Int16", "P3UInt16", "Break", "Marker",
+        "P2Int", "P2Int16", "P2Int32", "P2UInt8", "P2Float", "P3Float", "P3UInt8", "P3Int8", "P3Int16", "P3UInt16", "Break", "Marker",
         "TimeOnly", "DateOnly",
     };
 

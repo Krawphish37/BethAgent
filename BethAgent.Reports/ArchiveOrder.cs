@@ -171,7 +171,9 @@ public sealed partial class ArchiveOrder
         if (Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataFolder))) is { Length: > 0 } game) foreach (var n in names) { files.Add(Path.Combine(game, n + ".ini")); files.Add(Path.Combine(game, n + "_Default.ini")); }
 
         var lists = new List<(string Ini, List<string> Names)>();
-        foreach (var file in files.Distinct(StringComparer.OrdinalIgnoreCase))
+        // (an MO2 profile may have ini files of its own, which stand in for those in My Games)
+        var data = DataView.Of(dataFolder);
+        foreach (var file in files.Select(data.InsteadOf).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             try
             {

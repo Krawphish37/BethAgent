@@ -7,6 +7,7 @@
 // stepped through (XXXX sizes the next one), those inside components (BFCB ... BFCE) too, and each one asked for counts by
 // record type and signature: uses, records, shortest and longest, the empty ones (records, plugins, the record itself or
 // the component they stand in) and the first records with an empty one and with data. Nothing goes through Mutagen.
+// --length 72 (or <92, 8-16) lists the records instead: every one that holds a subrecord asked for in that length (GAPS S299).
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Text;
@@ -102,8 +103,8 @@ public sealed class SubrecordLengthsReport(ReportSession session)
         var want = every ? null : sigs.Select(s => BinaryPrimitives.ReadUInt32LittleEndian(Encoding.Latin1.GetBytes(s))).ToArray();
         var set = PluginSet.Parse(session, o.In, "@all");
         string? onlyType = SubrecordsReport.TypeSig(session, o.Type);
-        var answer = new SubrecordLengthsAnswer { Set = set, Asked = every ? new List<string> { "*" } : sigs, Type = onlyType };
         var index = set.Index;
+        var answer = new SubrecordLengthsAnswer { Set = set, Asked = every ? new List<string> { "*" } : sigs, Type = onlyType, Length = o.Length, Describe = r => index.Describe(r) };
         var sets = new List<ReadSet>();
         foreach (var p in set.Plugins)
         {
@@ -138,6 +139,11 @@ public sealed class SubrecordLengthsReport(ReportSession session)
             var rr = new RecordRef(p.Id, r.Entry);
             foreach (var m in r.Met!)
             {
+                if (o.Length is { } wanted)
+                {
+                    long[] fit = (m.MoreLens == null ? new[] { m.Len1 } : m.MoreLens.Prepend(m.Len1)).Where(wanted.Has).ToArray();
+                    if (fit.Length > 0) answer.Listed.Add(new RecordOfLength(rr, m.Sig, fit.Distinct().Order().ToArray(), fit.Length, r.Form));
+                }
                 if (!kinds.TryGetValue((r.RecordSig, m.Sig), out var k))
                     kinds[(r.RecordSig, m.Sig)] = k = new SubrecordLengths { RecordSig = r.RecordSig, Subrecord = SigText(m.Sig) };
                 k.Uses += m.Times; k.Records++;
@@ -182,7 +188,7 @@ public sealed class SubrecordLengthsReport(ReportSession session)
         if (form > lc.FormMax) lc.FormMax = form;
     }
 
-    static string SigText(uint sig) { Span<byte> b = stackalloc byte[4]; BinaryPrimitives.WriteUInt32LittleEndian(b, sig); return Encoding.Latin1.GetString(b); }
+    internal static string SigText(uint sig) { Span<byte> b = stackalloc byte[4]; BinaryPrimitives.WriteUInt32LittleEndian(b, sig); return Encoding.Latin1.GetString(b); }
 
     /// <summary>The lengths of the subrecords asked for (all when <paramref name="want"/> is null) in one record, one
     /// entry a signature. A BFCB opens a component and its BFCE closes it; the BFCB itself stands in the run around it.
@@ -226,8 +232,15 @@ public sealed class SubrecordLengthsReport(ReportSession session)
     }
 }
 
+/// <summary>One record that holds a subrecord in a length asked for: the lengths, how many of them, the record's form version.</summary>
+public sealed record RecordOfLength(RecordRef Ref, uint Sig, long[] Lengths, int Times, ushort Form);
+
 public sealed class SubrecordLengthsAnswer : ReportAnswer
 {
+    /// <summary>--length: the records are listed instead of the lengths, in the set's order, then the FormIDs'.</summary>
+    public LengthRange? Length { get; init; }
+    public List<RecordOfLength> Listed { get; } = new();
+    internal Func<RecordRef, RecordInfo>? Describe { get; init; }
     public override string Kind => "profile";
     public required PluginSet Set { get; init; }
     public required List<string> Asked { get; init; }
@@ -248,6 +261,7 @@ public sealed class SubrecordLengthsAnswer : ReportAnswer
         var some = empty.Where(k => k.Class == LengthClass.SometimesEmpty).ToList();
         var rest = Kinds.Where(k => k.Empty == 0).ToList();
         string what = Asked.SequenceEqual(new[] { "*" }) ? "every subrecord" : string.Join(", ", Asked);
+        if (Length != null) { RenderList(body); return; }
         body.Head.Add($"The lengths of {what} in {(Type != null ? $"the {Type} records" : "the records")} of {Set.Shown}: {Plural(Records, "record")} of {Plural(PluginsRead, "plugin")} stepped through, from the files' bytes (subrecords inside components, BFCB ... BFCE, too); {Plural(Kinds.Count, "kind")} (record type and subrecord), {Plural(Kinds.Sum(k => k.Uses), "subrecord")}.");
         body.Head.Add($"{Plural(empty.Count, "kind")} hold an empty subrecord (no bytes), {N(empty.Sum(k => k.Empty))} in all: {N(empty.Count - some.Count)} always empty (end markers such as BFCE, STOP, DSTF; marker fields), {N(some.Count)} sometimes empty and sometimes with data (present-but-empty against absent matters there). "
             + $"The other {N(rest.Count)}: {N(rest.Count(k => k.Class == LengthClass.Fixed))} of one length, {N(rest.Count(k => k.Class == LengthClass.Varying))} varying{(options.Detail ? " (listed after)" : " (--detail lists them)")}.");
@@ -293,6 +307,26 @@ public sealed class SubrecordLengthsAnswer : ReportAnswer
         static int KeptOf(SubrecordLengths k) => k.EmptySamples.Count;
     }
 
+    void RenderList(ReportBody body)
+    {
+        string what = Asked.SequenceEqual(new[] { "*" }) ? "a subrecord" : string.Join(" or ", Asked);
+        long held = Kinds.Sum(k => k.Uses);
+        body.Head.Add($"The records of {Set.Shown}{(Type != null ? $" of type {Type}" : "")} with {what} {Length!.Text}: {Plural(Listed.Count, "row")}, one for each record and subrecord; {Plural(Records, "record")} of {Plural(PluginsRead, "plugin")} stepped through, {Plural(held, "such subrecord")} of any length in them, from the files' bytes.");
+        body.RowNoun = "rows";
+        if (Listed.Count > 0)
+        {
+            body.Head.Add("");
+            body.Head.Add($"| Record | Type | In | Subrecord | Bytes |{(LengthCount.HasForms ? " Form version |" : "")}");
+            body.Head.Add($"|---|---|---|---|---|{(LengthCount.HasForms ? "---|" : "")}");
+        }
+        foreach (var r in Listed)
+        {
+            var i = Describe!(r.Ref);
+            body.Rows.Add($"| {Cell(i.Label)} | {i.Signature} | {Cell(i.Plugin)} | {SubrecordLengthsReport.SigText(r.Sig)}{(r.Times > 1 ? $" x{N(r.Times)}" : "")} | {string.Join(", ", r.Lengths.Take(12).Select(N))}{(r.Lengths.Length > 12 ? ", …" : "")} |{(LengthCount.HasForms ? $" {r.Form} |" : "")}");
+        }
+        body.Empty = Missing.Count == Asked.Count ? $"No record in {Set.Shown}{(Type != null ? $" of type {Type}" : "")} holds it{Set.ButNot(Type)}." : $"None: the lengths they do have are in --lengths --detail without --length.";
+    }
+
     const int JsonLengths = 12;
 
     protected override void Fill(JsonObject json)
@@ -304,6 +338,22 @@ public sealed class SubrecordLengthsAnswer : ReportAnswer
         json["pluginsRead"] = PluginsRead;
         json["inflated"] = Inflated;
         json["unreadable"] = Unreadable;
+        if (Length is { } range)
+        {
+            json["length"] = new JsonArray(range.From, range.To == long.MaxValue ? null : range.To);
+            json["rowsTotal"] = Listed.Count;
+            json["rows"] = JsonPart(json, Listed, "rows", r =>
+            {
+                var i = Describe!(r.Ref);
+                return new JsonObject
+                {
+                    ["formKey"] = i.FormKey, ["editorId"] = i.EditorId, ["recordType"] = i.Signature, ["plugin"] = i.Plugin, ["subrecord"] = SubrecordLengthsReport.SigText(r.Sig),
+                    ["lengths"] = new JsonArray(r.Lengths.Select(x => (JsonNode)x).ToArray()), ["times"] = r.Times, ["formVersion"] = LengthCount.HasForms ? r.Form : null,
+                };
+            });
+            json["missing"] = new JsonArray(Missing.Select(s => (JsonNode)s).ToArray());
+            return;
+        }
         static string ClassName(LengthClass c) => c switch { LengthClass.AlwaysEmpty => "alwaysEmpty", LengthClass.Fixed => "fixed", LengthClass.Varying => "varying", _ => "sometimesEmpty" };
         // Every kind with an empty subrecord in full
         json["withEmpty"] = new JsonArray(Kinds.Where(k => k.Empty > 0).Select(k => (JsonNode)new JsonObject

@@ -117,6 +117,9 @@ public sealed record ListLevel(string Path, string Kind)
 {
     /// <summary>A dictionary keyed by an enum (the schema's "keyed by Enum X"): the enum's schema name; null otherwise.</summary>
     public string? KeyEnum { get; init; }
+    /// <summary>For a flags field read as a list of names: its column, which gives the flags a record leaves out because they are the
+    /// ones a new record starts with (a camera shot's, from Mutagen 0.55.0-rebuild.9 on).</summary>
+    internal ColumnSpec? Flags { get; init; }
 }
 
 /// <summary>Everything SQL can name for one typed view: the view, its list views, and hints for fields that are elsewhere.</summary>
@@ -329,7 +332,7 @@ public sealed class ViewBuilder
             string name = root + "_" + col.Name;
             if (cat.Lists.ContainsKey(name) || _roots.ContainsKey(name)) continue;
             var v = new ViewSpec { Name = name, Root = root, Types = types, IsUnion = union, ScalarEntries = true, Key = "flags:" + col.Name };
-            v.Lists.Add(new ListLevel(col.RelPath, "Flags"));
+            v.Lists.Add(new ListLevel(col.RelPath, "Flags") { Flags = col });
             v.FixedColumns.AddRange(new[] { "FormKey", "EditorID", "Plugin", "Idx" });
             var value = new ColumnSpec { Name = "Value", Expr = "{E}.value", Kind = "Enum", SchemaPath = col.SchemaPath, Readable = col.Readable, XEdit = col.XEdit, Subrecord = col.Subrecord };
             v.Columns.Add(value); v.ByName["Value"] = value;
@@ -599,7 +602,7 @@ public sealed class ViewBuilder
         "TimeOnly" => (string?)DirectColumn.Plain(TimeOnly.MinValue),
         "Guid" => (string?)DirectColumn.Plain(Guid.Empty),
         "P2Int16" or "P2Int32" or "P2UInt8" => "0, 0",
-        "P3Int16" or "P3Int32" or "P3UInt8" or "P3UInt16" => "0, 0, 0",
+        "P3Int16" or "P3Int32" or "P3UInt8" or "P3Int8" or "P3UInt16" => "0, 0, 0",
         _ => null,
     };
 
@@ -711,7 +714,7 @@ public sealed class ViewBuilder
             for (int i = 0; i < v.Lists.Count; i++)
             {
                 string src = i == 0 ? "r.Json" : v.Lists[i - 1].Kind == "Dictionary" ? $"(e{i}.value -> '$.Value')" : $"e{i}.value";
-                sb.Append($", json_each({src}, '{JsonPath(v.Lists[i].Path)}') e{i + 1}");
+                sb.Append($", {Each(v.Lists[i], src, lang)} e{i + 1}");
             }
             sb.Append(json.From);
             sb.Append(" WHERE r.Type IN (").Append(types).Append(')');
@@ -753,11 +756,14 @@ public sealed class ViewBuilder
         for (int i = 0; i < k; i++)
         {
             string src = i == 0 ? "r.Json" : v.Lists[i - 1].Kind == "Dictionary" ? $"(e{i}.value -> '$.Value')" : $"e{i}.value";
-            sb.Append($", json_each({src}, '{JsonPath(v.Lists[i].Path)}') e{i + 1}");
+            sb.Append($", {Each(v.Lists[i], src, lang)} e{i + 1}");
         }
         sb.Append(ListsOnly(k, " WHERE "));
         return sb.ToString();
     }
+
+    /// <summary>A list's entries out of the value that holds it; a flags field's with the ones it has where the JSON leaves it out.</summary>
+    static string Each(ListLevel l, string src, string lang) => l.Flags is { DefaultSql: { } d } of && d != "'[]'" ? $"json_each({Fill(of.Expr, src, src, lang)})" : $"json_each({src}, '{JsonPath(l.Path)}')";
 
     /// <summary>
     /// Only a list's own entries: every list is a JSON array, whose entries json_each numbers 0, 1, … A field of the

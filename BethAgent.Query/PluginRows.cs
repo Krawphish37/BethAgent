@@ -15,6 +15,7 @@ using Mutagen.Bethesda.Oblivion;
 using Mutagen.Bethesda.Starfield;
 #endif
 using BethAgent.Index;
+using BethAgent.Records;
 
 namespace BethAgent.Query;
 
@@ -25,13 +26,39 @@ public sealed partial class QueryEngine
     {
         "Plugin", "LoadOrder", "Slot", "Size", "Flags", "FlagNames", "FormVersion", "Version", "NumRecords", "NextFormID",
         "MasterCount", "Masters", "Author", "Description", "OverriddenCount", "InteriorCellCount", "Subrecords", "HeaderSize", "FileSize", "Records", "Groups",
+        "OverriddenForms", "TransientForms",
     };
+
+    /// <summary>The last columns are read from the plugin's header only where a query names them (GAPS S295): Starfield.esm lists
+    /// thousands of records there.</summary>
+    const int PluginColumnsMade = 21;
+
+    /// <summary>The records a header names, as JSON: ONAM's, each a FormKey; TNAM's, each with the number of its form type. A FormID
+    /// no FormKey can be told for (a master of the plugin isn't in Data) stands as the file stores it, 8 digits. Null
+    /// when the header has no such list.</summary>
+    internal static string? HeaderForms(HeaderIndex index, string? plugin, bool transient)
+    {
+        if (plugin == null || index.Plugin(plugin) is not { Header: { } header } p || !header.Subrecords.Contains(transient ? "TNAM" : "ONAM")) return null;
+        RawRecord raw;
+        using (var file = File.OpenHandle(p.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) raw = RawRecord.Read(file, 0);
+        string Key(uint id) => id == 0 ? "Null" : p.FormIds.TryResolve(id, out string owner, out uint local) ? $"{local:X6}:{index.Plugin(owner)?.Name ?? owner}" : id.ToString("X8", CultureInfo.InvariantCulture);
+        var list = new System.Text.Json.Nodes.JsonArray();
+        foreach (var s in raw.Subrecords)
+        {
+            if (s.Signature != (transient ? "TNAM" : "ONAM")) continue;
+            var ids = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(raw.Content(s)[..(s.Length / 4 * 4)]);
+            for (int i = transient ? 1 : 0; i < ids.Length; i++)
+                if (transient) list.Add(new System.Text.Json.Nodes.JsonObject { ["FormType"] = ids[0], ["Form"] = Key(ids[i]) });
+                else list.Add((System.Text.Json.Nodes.JsonNode)Key(ids[i]));
+        }
+        return list.ToJsonString(MastersJson);
+    }
 
     /// <summary>
     /// A header's flags by name: Mutagen's names for the bits it knows (StarfieldModHeader.HeaderFlag: Master,
     /// Localized, Light, Medium, Blueprint, ...; Blueprint and Optimized since fixes.18, C48), and any other bit as its number.
     /// </summary>
-    internal static string FlagNames(uint flags)
+    public static string FlagNames(uint flags)
     {
         var names = new List<string>();
         uint left = flags;
@@ -62,7 +89,7 @@ public sealed partial class QueryEngine
             ScratchFile.Exec(_con, "CREATE TEMP TABLE beth_plugins (Plugin TEXT COLLATE NOCASE, LoadOrder INTEGER, Slot TEXT, Size TEXT, Flags INTEGER, FlagNames TEXT, FormVersion INTEGER, "
                 + "Version REAL, NumRecords INTEGER, NextFormID INTEGER, MasterCount INTEGER, Masters TEXT, Author TEXT, Description TEXT, OverriddenCount INTEGER, "
                 + "InteriorCellCount INTEGER, Subrecords TEXT, HeaderSize INTEGER, FileSize INTEGER, Records INTEGER, Groups INTEGER)");
-            using var ins = new BulkInsert(_con, $"INSERT INTO temp.beth_plugins VALUES ({string.Join(", ", PluginColumns.Select((_, i) => "?" + (i + 1)))})");
+            using var ins = new BulkInsert(_con, $"INSERT INTO temp.beth_plugins VALUES ({string.Join(", ", PluginColumns.Take(PluginColumnsMade).Select((_, i) => "?" + (i + 1)))})");
             foreach (var p in Index.Plugins.OrderBy(p => p.Order.Enabled ? p.Order.Position : int.MaxValue).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
             {
                 var h = p.Header;

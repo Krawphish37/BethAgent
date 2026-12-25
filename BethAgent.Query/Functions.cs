@@ -217,9 +217,22 @@ sealed class Functions
         // A GUID column's value in the form Wwise and xEdit show (a sound reference's events): wwise(StartEvent)
         c.CreateFunction("wwise", (string? guid) => BethAgent.Records.Card.WwiseGuid(guid), isDeterministic: true);
         // The event's name and its path in the Wwise project, from the sound banks' descriptions in the Data folder
-        // (GAPS S191): wwise_name(Equip_StartEvent). NULL for a GUID no description names
+        // (GAPS S191): wwise_name(Equip_Start). NULL for a GUID no description names
         c.CreateFunction("wwise_name", (string? guid) => WwiseEvent(guid)?.Name, isDeterministic: true);
         c.CreateFunction("wwise_path", (string? guid) => WwiseEvent(guid)?.Path, isDeterministic: true);
+        // One number of a point, a rotation or a color ("6, 0, 126"), to count with (GAPS S304): part(Value, 3)
+        c.CreateFunction("part", (string? v, long? n) => Part(v, n), isDeterministic: true);
+    }
+
+    /// <summary>The n-th number (from 1) of a text of numbers with commas between them: a whole number where it is written as one, else a decimal; NULL when there is none.</summary>
+    static object? Part(string? v, long? n)
+    {
+        if (v == null || n is not (>= 1 and <= 64)) return null;
+        var parts = v.Split(',');
+        if (n > parts.Length) return null;
+        string s = parts[(int)n - 1].Trim();
+        if (long.TryParse(s, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out long whole)) return whole;
+        return double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : null;
     }
 
     public void Register(SqliteConnection c)
@@ -234,6 +247,7 @@ sealed class Functions
         // The Forms view's FlagNames (GAPS S108): a record header's flags by Mutagen's names for its type
         var flags = RecordFlags.For(_records.Schema);
         c.CreateFunction("beth_flagnames", (string? sig, long? f) => f is long v ? flags.Names(sig, unchecked((uint)v)) : null, isDeterministic: true);
+        c.CreateFunction("beth_headerforms", (string? plugin, long? transient) => QueryEngine.HeaderForms(_records.Index, plugin, transient == 1), isDeterministic: true);
         // Added for stored queries (M10): what kind of record a FormKey is, from the header index
         c.CreateFunction("sig", (string? fk) => Signature(fk), isDeterministic: true);
         c.CreateFunction("type", (string? fk) => TypeOf(fk), isDeterministic: true);

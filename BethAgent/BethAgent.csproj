@@ -15,7 +15,8 @@
     <!-- Two starts are compiled in: the engine's, and the agent server's (BethAgent.Mcp, run as "BethAgent.exe mcp") -->
     <StartupObject>BethAgent.Program</StartupObject>
     <!-- Not marked for Windows' hardware-enforced stack protection (CET), as the SDK does by itself: Mod Organizer 2 loads its file
-         system library into every program it starts, and a marked one crashes there before its first line (0xC0000005, GAPS S301) -->
+         system library into every program it starts, and a marked one crashes there before its first line (0xC0000005, GAPS S301). MO2's own page on it, for authors of such programs:
+         https://github.com/ModOrganizer2/modorganizer/wiki/Disabling-Hardware%E2%80%90enforced-Stack-Protection-to-run-protected-executables-through-USVFS -->
     <CETCompat>false</CETCompat>
   </PropertyGroup>
 

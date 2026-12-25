@@ -656,7 +656,7 @@ INFO	SCHR	\Result Script\SCHR - Basic Script Data\CompiledSize	Script.MetadataSu
 INFO	SCHR	\Result Script\SCHR - Basic Script Data\RefCount	Script.MetadataSummary.RefCount	same place	0	0	0	
 INFO	SCHR	\Result Script\SCHR - Basic Script Data\Type	Script.MetadataSummary.Type	same place	0	0	0	Magic Effect=MagicEffect (1); Object=Object (1); Quest=Quest (1)
 INFO	SCHR	\Result Script\SCHR - Basic Script Data\Unused	Script.MetadataSummary.Unknown	same place	0	0	0	
-INFO	SCHR	\Result Script\SCHR - Basic Script Data\VariableCount	Script.MetadataSummary.VariableCount	same place	0	0	0	
+INFO	SCHR	\Result Script\SCHR - Basic Script Data\VariableCount	Script.MetadataSummary.LastVariableIndex	same place	0	0	0	
 INFO	SCHD	\Result Script\SCHD - Basic Script Data	Script.MetadataSummaryOld	same subrecord	0	0	0	
 INFO	SCTX	\Result Script\SCTX - Result script source	Script.SourceCode	same subrecord	0	0	0	
 INFO	TPIC	\TPIC - Previous Topic	Topic	same subrecord	0	0	0	
@@ -989,7 +989,7 @@ QUST	SCHR	\Stages\Stage\Log Entries\Log Entry\Result Script\SCHR - Basic Script 
 QUST	SCHR	\Stages\Stage\Log Entries\Log Entry\Result Script\SCHR - Basic Script Data\RefCount	Stages[*].LogEntries[*].ResultScript.MetadataSummary.RefCount	same place	0	0	0	
 QUST	SCHR	\Stages\Stage\Log Entries\Log Entry\Result Script\SCHR - Basic Script Data\Type	Stages[*].LogEntries[*].ResultScript.MetadataSummary.Type	same place	0	0	0	Magic Effect=MagicEffect (1); Object=Object (1); Quest=Quest (1)
 QUST	SCHR	\Stages\Stage\Log Entries\Log Entry\Result Script\SCHR - Basic Script Data\Unused	Stages[*].LogEntries[*].ResultScript.MetadataSummary.Unknown	same place	0	0	0	
-QUST	SCHR	\Stages\Stage\Log Entries\Log Entry\Result Script\SCHR - Basic Script Data\VariableCount	Stages[*].LogEntries[*].ResultScript.MetadataSummary.VariableCount	same place	0	0	0	
+QUST	SCHR	\Stages\Stage\Log Entries\Log Entry\Result Script\SCHR - Basic Script Data\VariableCount	Stages[*].LogEntries[*].ResultScript.MetadataSummary.LastVariableIndex	same place	0	0	0	
 QUST	SCHD	\Stages\Stage\Log Entries\Log Entry\Result Script\SCHD - Basic Script Data	Stages[*].LogEntries[*].ResultScript.MetadataSummaryOld	same subrecord	0	0	0	
 QUST	SCTX	\Stages\Stage\Log Entries\Log Entry\Result Script\SCTX - Result script source	Stages[*].LogEntries[*].ResultScript.SourceCode	same subrecord	0	0	0	
 QUST	INDX	\Stages\Stage\INDX - Stage index	Stages[*].Stage	same subrecord	0	0	0	
@@ -1133,7 +1133,7 @@ REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Min Slope
 REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Object	Objects.Objects[*].Object	same place	0	0	0	
 REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Parent Index	Objects.Objects[*].ParentIndex	same place	0	0	0	
 REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Radius	Objects.Objects[*].Radius	same place	0	0	0	
-REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Radius wrt Parent	Objects.Objects[*].RadiusWrtPercent	same place	0	0	0	
+REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Radius wrt Parent	Objects.Objects[*].RadiusWrtParent	same place	0	0	0	
 REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Sink	Objects.Objects[*].Sink	same place	0	0	0	
 REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Sink Variance	Objects.Objects[*].SinkVariance	same place	0	0	0	
 REGN	RDOT	\Region Data Entries\Region Data Entry\RDOT - Objects\Object\Size Variance	Objects.Objects[*].SizeVariance	same place	0	0	0	

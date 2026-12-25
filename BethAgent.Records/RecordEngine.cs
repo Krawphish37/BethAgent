@@ -216,8 +216,8 @@ public sealed partial class RecordEngine : IDisposable
             {
                 if (!HeaderIndex.TryParseFormKey(info.FormKey, out var owner, out var id)) throw new RecordException($"The header index gives no FormKey for the record at 0x{info.Offset:X} of {info.Plugin}.");
                 var key = new FormKey(ModKey.FromFileName(owner), id);
-                bool twice = Index.Plugins[r.Plugin].Problems.Duplicates > 0;
-                if (group.RecordCache.TryGetValue(key) is { } rec && (!twice || Same(rec, info)))
+                bool twice = HeldTwice(r);
+                if (!(twice && Schema.TypesOf(info.Signature).Count == 1) && group.RecordCache.TryGetValue(key) is { } rec && (!twice || Same(rec, info)))
                     return new LoadedRecord { Ref = r, Info = info, Type = RecordSerializer.TypeName(rec), Record = rec, Route = ReadRoute.Group, Session = session };
             }
             // Not in its group: a FormKey the plugin holds twice (Mutagen keeps the later record), or a type with
@@ -231,6 +231,15 @@ public sealed partial class RecordEngine : IDisposable
         var obj = (IMajorRecordGetter)session.ReadDirect(types.Count == 1 ? type : null, info.Offset, holder && childStubs, out int stubs);
         if (types.Count > 1 && !types.Contains(RecordSerializer.TypeName(obj))) throw new RecordException($"Mutagen read {info.Label} at 0x{info.Offset:X} of {info.Plugin} as a {RecordSerializer.TypeName(obj)}, which isn't one of {info.Signature}'s types ({string.Join(", ", types)}).");
         return new LoadedRecord { Ref = r, Info = info, Type = RecordSerializer.TypeName(obj), Record = obj, Route = ReadRoute.Direct, Session = session, Children = stubs };
+    }
+
+    /// <summary>Whether the record's plugin holds its FormKey more than once.</summary>
+    bool HeldTwice(RecordRef r)
+    {
+        var p = Index.Plugins[r.Plugin];
+        if (p.Problems.Duplicates == 0 || p.Segment is not { } seg) return false;
+        ulong key = seg[r.Entry].Key;
+        return r.Entry > 0 && seg[r.Entry - 1].Key == key || r.Entry + 1 < seg.Count && seg[r.Entry + 1].Key == key;
     }
 
     /// <summary>A group gives the last record of a FormKey the plugin holds twice. The record asked for is the one
@@ -334,6 +343,11 @@ public sealed partial class RecordEngine : IDisposable
             Compressed = (info.Flags & RawRecord.CompressedFlag) != 0, Language = Sessions.Language.ToString(),
             Fields = builder.Build(rec.Type, json),
             FromRecord = path => PropertyAt(rec.Record, path),
+            NotHeld = path =>
+            {
+                var raw = Raw(rec.Ref);
+                return BethAgent.SchemaGen.OlderForms.Lacks(rec.Type, path, raw.FormVersion, sig => { foreach (var s in raw.Subrecords) if (s.Signature == sig) return raw.Content(s).Length; return null; });
+            },
         };
         var problems = Index.Plugins[rec.Ref.Plugin].Problems;
         if (problems.TypeMismatches.Contains(rec.Ref.Entry))

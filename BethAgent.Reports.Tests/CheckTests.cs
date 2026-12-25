@@ -635,9 +635,11 @@ static class CheckTests
         var s = ctx.Session;
         var report = new CheckReport(s);
         var parts = new List<string>();
-        foreach (string plugin in new[] { "darkstarpatch_crimsonx.esm", "darkstarpatch_bountyhunteroutfitz.esm", "MissionsGalore.esm", "darkstar.esm" })
+        // A made plugin with one of each, so that the test needs no installed mod; beside it the installed ones that are there
+        string made = Tests.Made.Faulty(ctx, "m12_index.esm", 3, twice: true);
+        foreach (string plugin in new[] { "darkstarpatch_crimsonx.esm", "darkstarpatch_bountyhunteroutfitz.esm", "MissionsGalore.esm", "darkstar.esm" }.Where(x => s.Index.Plugin(x) != null).Prepend(made))
         {
-            var p = s.Index.Plugin(plugin) ?? throw new TestFailed($"{plugin} isn't in the Data folder");
+            var p = s.Side(plugin).Plugin;
             var a = report.Check(plugin);
             // The rows are the header index's own findings, one row each
             Check(a.Finding("override-type").Rows.Count == p.Problems.TypeMismatches.Count, $"{plugin}: {a.Finding("override-type").Rows.Count} type rows, the index has {p.Problems.TypeMismatches.Count}");
@@ -649,10 +651,13 @@ static class CheckTests
                 var m = Regex.Match(r.Problem, @"^is a (\w+) in (\S+)$");
                 Check(m.Success && m.Groups[1].Value != r.Signature, $"{plugin}: {r.Record} {r.Signature}: \"{r.Problem}\"");
             }
-            parts.Add($"{plugin}: {a.Finding("override-type").Rows.Count} overrides of another type, {a.Finding("override-nothing").Rows.Count} of nothing, {p.Problems.Duplicates} repeated FormKey(s), {a.Finding("deleted").Rows.Count} deleted, {a.Finding("editorid-unique").Rows.Count} EditorIDs used twice, {a.Finding("editorid-master").Rows.Count} that repeat a master's");
+            parts.Add($"{Path.GetFileName(plugin)}: {a.Finding("override-type").Rows.Count} overrides of another type, {a.Finding("override-nothing").Rows.Count} of nothing, {p.Problems.Duplicates} repeated FormKey(s), {a.Finding("deleted").Rows.Count} deleted, {a.Finding("editorid-unique").Rows.Count} EditorIDs used twice, {a.Finding("editorid-master").Rows.Count} that repeat a master's");
         }
-        var bh = report.Check("darkstarpatch_bountyhunteroutfitz.esm");
-        Check(bh.Finding("override-type").Rows.Count == 92 && bh.Finding("override-nothing").Rows.Count == 55, $"darkstarpatch_bountyhunteroutfitz.esm: {bh.Finding("override-type").Rows.Count} and {bh.Finding("override-nothing").Rows.Count}; 92 and 55 were expected (M7's note)");
+        var one = report.Check(made);
+        Check(one.Finding("override-type").Rows.Count == 1 && one.Finding("override-nothing").Rows.Count == 1 && one.Finding("formkey-repeat").Rows.Count == 2 && one.Finding("links-exist").Rows.Count == 3,
+            $"the made plugin: {one.Finding("override-type").Rows.Count} of another type, {one.Finding("override-nothing").Rows.Count} of nothing, {one.Finding("formkey-repeat").Rows.Count} rows of a repeated FormKey, {one.Finding("links-exist").Rows.Count} broken links; 1, 1, 2 and 3 were expected");
+        var bh = s.Index.Plugin("darkstarpatch_bountyhunteroutfitz.esm") == null ? null : report.Check("darkstarpatch_bountyhunteroutfitz.esm");
+        if (bh != null) Check(bh.Finding("override-type").Rows.Count == 92 && bh.Finding("override-nothing").Rows.Count == 55, $"darkstarpatch_bountyhunteroutfitz.esm: {bh.Finding("override-type").Rows.Count} and {bh.Finding("override-nothing").Rows.Count}; 92 and 55 were expected (M7's note)");
         return string.Join("; ", parts) + ".";
     }
 
@@ -1057,9 +1062,9 @@ static class CheckTests
 static class RefusedTests
 {
     /// <summary>
-    /// fixes.17 (C204, GAPS Part 2 row 6, the user's decision): Mutagen refuses MissionsGalore.esm (GLOB 000867 twice,
-    /// GLOB/TMLM 000869). The header index takes Mutagen's error, leaves the plugin out of the winners (Starfield.esm's
-    /// MB_MaxTargetLevel wins again), changes lists it, and check and the raw view still read it (KeepLater).
+    /// MissionsGalore.esm holds one FormKey twice in one group (GLOB 000867) and once in two groups (GLOB/TMLM 000869). Mutagen refused it
+    /// from 0.55.0-fixes.17 (C204) to rebuild.7, and BethAgent left it out; since rebuild.8 it opens, as in official, and the game loads it
+    /// (by its code: the later record is read over the first). So it counts like any plugin, and check names the pairs.
     /// </summary>
     public static string MissionsGalore(Ctx ctx)
     {
@@ -1067,37 +1072,26 @@ static class RefusedTests
         var s = ctx.Session;
         var p = s.Index.Plugin(Name);
         if (p == null) return $"SKIP {Name} isn't in Data";
-        string? refused = p.Problems.Refused;
-        Ctx.Check(refused != null && refused.StartsWith("DuplicateFormKeyException: ", StringComparison.Ordinal) && refused.Contains("000867:MissionsGalore.esm", StringComparison.Ordinal),
-            $"{Name} isn't refused with Mutagen's error: {refused ?? "(not refused)"}");
-        // (0.55.0-rebuild.4 names the pair of one type, GLOB/GLOB; fixes.17 named the pair of two types too, GLOB/TMLM 000869. check lists both)
-        int pairs = int.Parse(System.Text.RegularExpressions.Regex.Match(refused!, @"(\d+) pairs? of its records").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-        Ctx.Check(p.LeftOut != null && p.Problems.Lines().Any(l => l.StartsWith("refused by Mutagen", StringComparison.Ordinal)), $"{Name} isn't left out: {p.LeftOut}");
+        Ctx.Check(p.Problems.Refused == null && p.LeftOut == null, $"{Name} is left out: {p.LeftOut}");
 
-        // The winners: its 184 overrides no longer win; the version before each does
-        var v = s.Index.Versions("028FBC:Starfield.esm")!;
-        string winner = v.Winner < 0 ? "none" : s.Index.Plugins[v.Holders[v.Winner].Plugin].Name;
-        Ctx.Check(winner == "Starfield.esm" && v.Holders.Any(h => s.Index.Plugins[h.Plugin].Name == Name), $"028FBC:Starfield.esm is won by {winner}");
+        // Its records count: the version that wins is the last loaded one that holds the record
+        int wins = 0, overrides = p.Segment!.FirstOwn;
+        for (int i = 0; i < overrides; i++) if (s.Index.IsWinner(new RecordRef(p.Id, i))) wins++;
+        Ctx.Check(!p.InPlay || wins > 0, $"none of {Name}'s {overrides} overrides wins");
         var own = s.Index.Versions("000801:MissionsGalore.esm")!;
-        Ctx.Check(own.Winner < 0, "000801:MissionsGalore.esm still has a winner");
-        int overrides = p.Segment!.FirstOwn, stillWin = 0;
-        for (int i = 0; i < overrides; i++) if (s.Index.IsWinner(new RecordRef(p.Id, i))) stillWin++;
-        Ctx.Check(stillWin == 0, $"{stillWin} of {Name}'s {overrides} overrides still win");
-
-        // changes lists it with Mutagen's error
+        Ctx.Check(!p.InPlay || own.Winner >= 0, "000801:MissionsGalore.esm has no winner");
         var changes = new ChangesReport(s, historyFolder: ctx.Folder("refused-history")).Changes();
-        Ctx.Check(changes.Refused.Any(r => r.Plugin == Name && r.Why == refused), $"changes doesn't list {Name} as refused ({changes.Refused.Count} listed)");
+        Ctx.Check(changes.Refused.All(r => r.Plugin != Name), $"changes lists {Name} as refused");
 
-        // check reads it all the same (KeepLater): the repeated FormKeys and the FormIDs past its masters, as before fixes.17
         var check = new CheckReport(s).Check(Name);
         var repeat = check.Finding("formkey-repeat"); var prefix = check.Finding("formid-master");
-        Ctx.Check(repeat.Rows.Count == 4 && repeat.Note != null && repeat.Note.Contains("Mutagen refuses the plugin", StringComparison.Ordinal), $"formkey-repeat: {repeat.Rows.Count} rows, note {repeat.Note}");
-        Ctx.Check(prefix.Rows.Count == 219 && check.RecordsRead == 405 && check.Findings.All(f => f.NotRun == null || f.Id == "masters-order" && !p.Order.Enabled), $"formid-master {prefix.Rows.Count} rows, {check.RecordsRead} records read, {check.NotRun} not run");
+        Ctx.Check(repeat.Rows.Count == 4 && !(repeat.Note ?? "").Contains("refuses the plugin", StringComparison.Ordinal), $"formkey-repeat: {repeat.Rows.Count} rows, note {repeat.Note}");
+        Ctx.Check(prefix.Rows.Count == 219 && check.RecordsRead == 405 && check.Findings.All(f => f.NotRun == null || f.Id == "masters-order" && !p.Order.Enabled), $"formid-master {prefix.Rows.Count} rows, {check.RecordsRead} records read");
 
         // The raw view of each record of a pair, read with Mutagen's KeepLater read
         var a = s.Engine.Find(Name, "ShipTerminalMod_Show_ModSettings_MissionsGalore");
         var raw = s.Engine.Raw(a);
         Ctx.Check(raw.Signature == "GLOB", $"the raw view of 000867 reads {raw.Signature}");
-        return $"{Name}: refused ({refused!.Length} characters of Mutagen's error: {pairs} pair(s), 000867 one), left out; 028FBC:Starfield.esm won by {winner}, none of its {overrides} overrides wins; changes lists it; check read {check.RecordsRead} records (formkey-repeat {repeat.Rows.Count} rows, formid-master {prefix.Rows.Count}); the raw view reads 000867 ({raw.Signature})";
+        return $"{Name}: read like any plugin{(p.InPlay ? "" : " (not loaded here)")}: {wins} of its {overrides} overrides win; check read {check.RecordsRead} records and lists {repeat.Rows.Count} records of a repeated FormKey and {prefix.Rows.Count} past its masters";
     }
 }

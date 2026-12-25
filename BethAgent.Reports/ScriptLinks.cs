@@ -546,7 +546,7 @@ public sealed class ScriptInjections
     (string Where, string Stamp, Func<byte[]> Bytes)? Find(string script, string? plugin)
     {
         string rel = ScriptsReport.PathOfScript(script);
-        string full = Path.Combine(_store.DataFolder, rel);
+        string full = _store.PathOf(rel);
         var fi = new FileInfo(full);
         if (fi.Exists) return ("loose", $"loose|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}", () => File.ReadAllBytes(full));
         string? archive = Archives(plugin).FirstOrDefault(a => _store.Names(a).Has(rel));

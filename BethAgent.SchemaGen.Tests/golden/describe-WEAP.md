@@ -68,7 +68,7 @@ Fields that can hold several kinds of object show one row. Add --all to spell ev
 | Transforms.Unknown | PTT2 | FormLink → Transform, 4 B @28 | Research Menu 3D Override Transform | **unknown** |
 | XALG | XALG | UInt64, 8 B |  | **unknown**; may be absent |
 | Components |  | List | Base Form Components |  |
-| Components[*] |  | Object AComponent | Component | one of 66 kinds of AComponent: `describe AComponent` lists them |
+| Components[*] |  | Object AComponent | Component | one of 67 kinds of AComponent: `describe AComponent` lists them |
 | Name | FULL | String | Name | may be absent; translated text (.strings) |
 | Model |  | Object Model |  | may be absent |
 | Model.File | MODL | AssetLink | Model | may be absent |
@@ -106,8 +106,8 @@ Fields that can hold several kinds of object show one row. Add --all to spell ev
 | ObjectTemplates[*] |  | Object ObjectTemplate | Object Mod Template Item |  |
 | ObjectTemplates[*].IsEditorOnly | OBTF | Bool, 0 B |  | true when the subrecord is present |
 | ObjectTemplates[*].Name | FULL | String | Name | may be absent; translated text (.strings) |
-| ObjectTemplates[*].OBTSLogic | OBTS | CustomLogic |  | may be absent; read by hand-written Mutagen code; a parsing step, not a value: no property; reads OBTS; fills LevelMin, LevelMax, AddonIndex, Default, Keywords, MinLevelForRanks, AltLevelsPerTier, Includes, Properties |
-| ObjectTemplates[*].AddonIndex | OBTS | Int16, 2 B | Parent Combination Index | default -1; read by hand-written Mutagen code; filled by Mutagen's hand-written code (OBTSLogic) from OBTS; signature from xEdit's pairs (Mutagen's files name it for the hand-written code that fills the field, OBTSLogic) |
+| ObjectTemplates[*].OBTSLogic | OBTS | CustomLogic |  | may be absent; read by hand-written Mutagen code; a parsing step, not a value: no property; reads OBTS; fills LevelMin, LevelMax, ParentTemplateIndex, Default, Keywords, MinLevelForRanks, AltLevelsPerTier, Includes, Properties |
+| ObjectTemplates[*].ParentTemplateIndex | OBTS | Int16, 2 B | Parent Combination Index | default -1; read by hand-written Mutagen code; filled by Mutagen's hand-written code (OBTSLogic) from OBTS; signature from xEdit's pairs (Mutagen's files name it for the hand-written code that fills the field, OBTSLogic) |
 | ObjectTemplates[*].LevelMin | OBTS | UInt16, 2 B | Level Min | read by hand-written Mutagen code; filled by Mutagen's hand-written code (OBTSLogic) from OBTS; signature from xEdit's pairs (Mutagen's files name it for the hand-written code that fills the field, OBTSLogic) |
 | ObjectTemplates[*].LevelMax | OBTS | UInt16, 2 B | Level Max | read by hand-written Mutagen code; filled by Mutagen's hand-written code (OBTSLogic) from OBTS; signature from xEdit's pairs (Mutagen's files name it for the hand-written code that fills the field, OBTSLogic) |
 | ObjectTemplates[*].Default | OBTS | Bool, 1 B | Default | read by hand-written Mutagen code; filled by Mutagen's hand-written code (OBTSLogic) from OBTS; signature from xEdit's pairs (Mutagen's files name it for the hand-written code that fills the field, OBTSLogic) |

@@ -222,6 +222,12 @@ if installed:
           f"the running programs load .NET from BethAgent's folder only ({len(inside)} libraries from it, {len(modules) - len(inside)} of Windows)",
           'from elsewhere: ' + ', '.join(outside[:6]) if outside else out[:300])
 
+    # A game's programs load that game's Mutagen library, not the other games' too (each costs time and memory at every start: GAPS S311)
+    others = [m for m in inside if re.fullmatch(r'mutagen\.bethesda\.(oblivion|skyrim|starfield|fallout3|fallout4|falloutnv)\.dll', os.path.basename(m).lower())
+              and os.path.basename(m).lower() != f"mutagen.bethesda.{'fallout3' if g == 'FalloutNV' else g.lower()}.dll"]
+    own = [m for m in inside if os.path.basename(m).lower().startswith('mutagen.bethesda.')]
+    check(own and not others, f"the programs for {g} load that game's record types only", 'too: ' + ', '.join(os.path.basename(m) for m in others) if others else f'no Mutagen library among the {len(inside)} loaded')
+
     code, out = beth_run('service', 'stop')
     check(code == 0, 'service stop', out[-200:])
     code, out = run(['powershell', '-NoProfile', '-Command', "@(Get-Process BethAgent -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $env:BA_EXE }).Count"], env=dict(env, BA_EXE=exe))

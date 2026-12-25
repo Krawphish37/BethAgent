@@ -23,6 +23,9 @@ public sealed partial class QueryEngine
                 return new QueryException($"there is no table \"{name}\": {name.ToUpperInvariant()} is the signature of the record type {(bySig.Count == 1 ? view : $"{view} ({string.Join(", ", bySig)})")}",
                     $"use {view}");
             }
+            // A list whose field had another name in an earlier BethAgent
+            if (_e.Views.RootOf(name) is { } renamedOf && BethAgent.SchemaGen.RenamedNames.InPath(name, _e.Views.Catalog(renamedOf).Lists.Values.Select(l => l.Name).ToList()) is { } list)
+                return new QueryException($"there is no table \"{name}\": {list.Rename.Say}", $"write {list.Name}");
             var candidates = new List<(string Name, string What)>();
             foreach (var root in _e.Views.RootNames) candidates.Add((root, ""));
             foreach (var s in Special.Names) candidates.Add((s, ""));
@@ -49,6 +52,10 @@ public sealed partial class QueryEngine
             if (OldNames.Column(column) is { } old && !views.Any(v => v.FixedColumns.Concat(v.Columns.Select(c => c.Name)).Contains(column, StringComparer.OrdinalIgnoreCase)))
                 return new QueryException($"{string.Join(", ", views.Select(v => v.Name).Concat(specials).Take(4))} {(views.Count + specials.Count > 1 ? "have" : "has")} no column \"{column}\": {old}",
                     "the old names and what replaced each are in references\\old-tools.md, \"Old SQL\"");
+            // A field that had another name in an earlier BethAgent
+            foreach (var v in views)
+                if (BethAgent.SchemaGen.RenamedNames.InPath(column, v.Columns.Select(c => c.Name).Concat(v.IsList ? Array.Empty<string>() : _e.Views.Catalog(v.Root).Hints.Select(h => h.Name)).ToList()) is { } renamed)
+                    return new QueryException($"{v.Name} has no column \"{column}\": {renamed.Rename.Say}", $"write {renamed.Name}");
             var candidates = new List<Candidate>();
             foreach (var v in views)
             {
@@ -113,6 +120,17 @@ public sealed partial class QueryEngine
                     ? $"'{toks[i].Text}' is the EditorID of {info.Label}{more}. EditorIDs aren't inside a record's JSON: links are written as FormKeys. Search for '{info.FormKey}', or compare a link column with edid(column) = '{text}'."
                     : $"'{toks[i].Text}' is the EditorID of {info.Label}{more}, but {column} holds FormKeys, so this comparison finds nothing. Use edid({column}) = '{text}', or {column} = '{info.FormKey}'.");
             }
+        }
+
+        /// <summary>A choice looked for by the name it had in an earlier BethAgent finds nothing, without a word: said (renamed-names.tsv).</summary>
+        void CheckRenamedChoices(List<Tok> toks, Probed probed)
+        {
+            for (int i = 0; i < toks.Count; i++)
+                if (toks[i] is { Kind: TokKind.String } t && !t.Text.StartsWith('$')    // (a JSON path names fields)
+                    && ComparedColumn(toks, i) is var column && column?.ToLowerInvariant() is not ("editorid" or "name" or "plugin" or "formkey"))
+                    foreach (var word in System.Text.RegularExpressions.Regex.Matches(t.Text, "[A-Za-z][A-Za-z0-9]+").Select(m => m.Value).Distinct(StringComparer.OrdinalIgnoreCase))
+                        if (BethAgent.SchemaGen.RenamedNames.Choice(_e._schema.Model, probed.Views.Keys.SelectMany(v => v.Types).Distinct(), word) is { } r)
+                            Note($"'{t.Text}' looks for a name that isn't there any more: {r.Say}.");
         }
 
         /// <summary>The column a literal is compared with: "col = 'x'", "col LIKE 'x'", "col IN ('x', …)", "'x' = col".</summary>

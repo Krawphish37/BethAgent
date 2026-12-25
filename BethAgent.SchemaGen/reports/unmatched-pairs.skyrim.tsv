@@ -1,5 +1,10 @@
-# xEdit pairs that match no field of Mutagen 0.55.0-rebuild.7 (cf625e1477): 0 of 4901.
+# xEdit pairs that match no field of Mutagen 0.55.0-rebuild.9 (e25e954d20): 5 of 4901.
 # Written by schemagen at every build. A pair listed here needs a rerun of the pairing on current names.
 # After them: the 0 pairs whose Mutagen side is Mutagen's own bookkeeping, not data in the file (reason "not data: …", not counted above);
 # then two lists of matched pairs worth a look: matched by subrecord only, and matched by name where xEdit's subrecord differs from the schema's.
 Sig	Type	Subrecord	MutagenPath	xEditPath	Reason	Detail
+WTHR	Weather	ANAM	ANAM	\Old Cloud Textures\ANAM - Layer #2	unknown field since named or split	Weather has no field "ANAM" today (looked under Weather). No field of Weather is in ANAM today.
+WTHR	Weather	BNAM	BNAM	\Old Cloud Textures\BNAM - Layer #3	unknown field since named or split	Weather has no field "BNAM" today (looked under Weather). No field of Weather is in BNAM today.
+WTHR	Weather	CNAM	CNAM	\Old Cloud Textures\CNAM - Layer #1	unknown field since named or split	Weather has no field "CNAM" today (looked under Weather). No field of Weather is in CNAM today.
+WTHR	Weather	DNAM	DNAM	\Old Cloud Textures\DNAM - Layer #0	unknown field since named or split	Weather has no field "DNAM" today (looked under Weather). No field of Weather is in DNAM today.
+WTHR	Weather	ONAM	ONAM	\ONAM - Old Cloud Speeds (Unused)	unknown field since named or split	Weather has no field "ONAM" today (looked under Weather). No field of Weather is in ONAM today.

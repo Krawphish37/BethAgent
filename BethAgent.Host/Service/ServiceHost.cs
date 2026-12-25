@@ -589,6 +589,10 @@ namespace BethAgent.Service
                 if (used != null && SamePath(asked, used)) continue;
                 other.Add($"{name} is {asked.Trim()} where this was asked, and the running service doesn't use it: {(used != null ? $"it uses {used.Trim()}" : "it was started without one and uses its own")}");
             }
+            // (the mo2 setting's variable: its folder, or folder|profile)
+            if (game.Length > 0 && caller.TryGetValue("BETHAGENT_MO2_" + game.ToUpperInvariant(), out var mo2) && !string.IsNullOrWhiteSpace(mo2)
+                && !mo2.Trim().Equals(Environment.GetEnvironmentVariable("BETHAGENT_MO2_" + game.ToUpperInvariant())?.Trim(), StringComparison.OrdinalIgnoreCase))
+                other.Add($"BETHAGENT_MO2_{game.ToUpperInvariant()} is {mo2.Trim()} where this was asked, and the running service doesn't use it");
             return other.Count == 0 ? null : $"[session] {string.Join("; ", other)}. A service keeps the environment it was started with: 'Service restart' takes the new one.";
         }
 
@@ -1593,7 +1597,7 @@ namespace BethAgent.Service
             lock (Gate)
             {
                 sb.AppendLine($"Service running since {Started:yyyy-MM-dd HH:mm} (process {Environment.ProcessId}). Answered {_served} command(s): {_failed} with errors, {_crashed} worker crash(es), {_retried} retried, {_killed} stopped (time, memory or cancel), {_rejected} turned away (busy).");
-                if (MemoryInfo.UnderMo2) sb.AppendLine("Started by Mod Organizer 2: it reads the mods and the load order of the MO2 profile it was started with. After a change in MO2, run 'Service restart' from MO2 again.");
+                if (MemoryInfo.UnderMo2) sb.AppendLine("Started by Mod Organizer 2: it reads the mods and the load order of the MO2 profile it was started with. After a change in MO2, run 'Service restart' from MO2 again. (The setting mo2 is left aside meanwhile.)");
                 sb.AppendLine($"Workers: {_workers.Count} (up to {Workers} running at once; {MinIdle} kept ready{(_extraRetired > 0 ? $"; {_extraRetired} started while others waited retired once idle" : "")}). Each command may take {JobTimeout.TotalMinutes:0} min; a worker is replaced after {RecycleJobs} commands or {RecycleMB / 1024.0:0.#} GB.");
                 if (UsePacks) sb.AppendLine($"Game packs: {(Packs.All().Count == 0 ? "none" : string.Join(", ", Packs.All().Select(p => p.Game)))}{(Packs.Default() is { } d && Packs.All().Count > 1 ? $" (used when no game is named: {d.Game})" : "")}. Each game's indexes and state are in its own folder under {Path.Combine(_home, "games")}.");
                 if (UsePacks) foreach (var refused in Packs.Refused()) sb.AppendLine("  Not used: " + Packs.RefusedLine(refused)["Error: ".Length..]);

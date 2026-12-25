@@ -67,9 +67,9 @@ public sealed class SessionUse
 }
 
 /// <summary>
-/// Whether Mutagen refuses a plugin (fixes.17, C204): a plugin in which two stored FormIDs read as one FormKey is
-/// refused when it is opened, with a <see cref="DuplicateFormKeyException"/> that names each pair. The header index asks
-/// this for a plugin whose headers repeat a FormKey; the answer is Mutagen's own, from an open with its default.
+/// Whether Mutagen refuses a plugin whose headers repeat a FormKey: asked of Mutagen itself, by opening it as the sessions do. From
+/// 0.55.0-rebuild.8 on it opens every such plugin (as official does; until then a Starfield plugin with two records of one type under one
+/// FormKey was refused, and left out of queries and of the winners). A plugin named here is left out.
 /// </summary>
 public sealed class MutagenRefusals : RefusalSource
 {
@@ -82,15 +82,18 @@ public sealed class MutagenRefusals : RefusalSource
         var read = new BinaryReadParameters
         {
             MasterFlagsLookup = lookup, ThrowOnUnknownSubrecord = false, Parallel = false, FileShare = PluginSession.Sharing,
-            DuplicateFormKeys = DuplicateFormKeyOption.Refuse,
+            DuplicateFormKeys = DuplicateFormKeyOption.KeepLater,
         };
         try
         {
             using var mod = GameMod.CreateFromBinaryOverlay(new ModPath(ModKey.FromFileName(plugin.Name), plugin.Path), GameInfo.ModRelease, read);
             return null;
         }
-        catch (DuplicateFormKeyException e) { return $"{nameof(DuplicateFormKeyException)}: {e.Message}"; }
+        // (its FormKeys in brackets, as every answer writes a record's)
+        catch (DuplicateFormKeyException e) { return $"{nameof(DuplicateFormKeyException)}: {BareKey.Replace(e.Message.TrimEnd('.'), "($0)")}"; }
     }
+
+    static readonly System.Text.RegularExpressions.Regex BareKey = new(@"(?<![(\[0-9A-Fa-f])[0-9A-F]{6}:[^:;]+?\.es[mpl](?=:)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 }
 
 /// <summary>One plugin held open: its overlay, read handles for raw slices, and what a direct read needs.</summary>
@@ -173,13 +176,12 @@ public sealed class PluginSession : IDisposable
             ThrowOnUnknownSubrecord = false,
             Parallel = false,
             FileShare = Sharing,
+            FileSystem = StringFiles.FileSystemOf(dataFolder),
             StringsParam = StringFiles.ReadParameters(Path, Name, dataFolder, language),
-            // A plugin Mutagen refuses (C204, one FormKey held twice) is opened all the same, with Mutagen's read for
-            // diagnostic tools: of each pair, the later record is in the groups. The tools that answer for the load
-            // order leave such a plugin out (IndexedPlugin.LeftOut); record and check read it, and say so.
-            // In the games with one list of masters such a plugin isn't left out: every tool reads its records one by one,
-            // both of the pair, and the notes and check name it (GAPS S279)
-            DuplicateFormKeys = Refused != null || !BethAgent.Index.PluginHeader.SeparatedMasters ? DuplicateFormKeyOption.KeepLater : DuplicateFormKeyOption.Refuse,
+            // A plugin that holds one FormKey twice is read as the game reads it: of each pair the later record is in the groups
+            // (by the code of Starfield and Fallout 4 the later one is read over the first). Every tool reads its records one by
+            // one, both of the pair, and the notes and check name it (GAPS S279, S297)
+            DuplicateFormKeys = DuplicateFormKeyOption.KeepLater,
         };
         var modPath = new ModPath(ModKey, Path);
         _mod = new Lazy<IGameModDisposableGetter>(() =>
@@ -202,8 +204,7 @@ public sealed class PluginSession : IDisposable
         OpenSeconds = clock.Elapsed.TotalSeconds;
     }
 
-    /// <summary>Mutagen's error when it refuses the plugin by default (C204): the session reads it with
-    /// <c>DuplicateFormKeys = KeepLater</c>. Null for a plugin Mutagen reads.</summary>
+    /// <summary>Mutagen's error when it refuses the plugin (<see cref="MutagenRefusals"/>). Null for a plugin Mutagen reads.</summary>
     public string? Refused { get; }
 
     /// <summary>Each master's size as the header index has it (read from that master's own header), and the plugin's

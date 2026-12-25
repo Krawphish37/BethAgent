@@ -38,7 +38,7 @@ ACHR	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\Enabled	Patrol.E
 ACHR	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\RefCount	Patrol.EmbeddedScript.MetadataSummary.RefCount	same place	0	0	0	
 ACHR	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\Type	Patrol.EmbeddedScript.MetadataSummary.Type	same place	0	0	0	Effect=MagicEffect (1); Object=Object (1); Quest=Quest (1)
 ACHR	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\Unused	Patrol.EmbeddedScript.MetadataSummary.Unknown	same place	0	0	0	
-ACHR	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\VariableCount	Patrol.EmbeddedScript.MetadataSummary.VariableCount	same place	0	0	0	
+ACHR	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\VariableCount	Patrol.EmbeddedScript.MetadataSummary.LastVariableIndex	same place	0	0	0	
 ACHR	SCTX	\Patrol Data\Embedded Script\SCTX - Embedded Script Source	Patrol.EmbeddedScript.SourceCode	same subrecord	0	0	0	
 ACHR	INAM	\Patrol Data\INAM - Idle	Patrol.Idle	same subrecord	0	0	0	
 ACHR	XPRD	\Patrol Data\XPRD - Idle Time	Patrol.IdleTime	same subrecord	0	0	0	
@@ -97,7 +97,7 @@ ACRE	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\Enabled	Patrol.E
 ACRE	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\RefCount	Patrol.EmbeddedScript.MetadataSummary.RefCount	same place	0	0	0	
 ACRE	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\Type	Patrol.EmbeddedScript.MetadataSummary.Type	same place	0	0	0	Effect=MagicEffect (1); Object=Object (1); Quest=Quest (1)
 ACRE	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\Unused	Patrol.EmbeddedScript.MetadataSummary.Unknown	same place	0	0	0	
-ACRE	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\VariableCount	Patrol.EmbeddedScript.MetadataSummary.VariableCount	same place	0	0	0	
+ACRE	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\VariableCount	Patrol.EmbeddedScript.MetadataSummary.LastVariableIndex	same place	0	0	0	
 ACRE	SCTX	\Patrol Data\Embedded Script\SCTX - Embedded Script Source	Patrol.EmbeddedScript.SourceCode	same subrecord	0	0	0	
 ACRE	INAM	\Patrol Data\INAM - Idle	Patrol.Idle	same subrecord	0	0	0	
 ACRE	XPRD	\Patrol Data\XPRD - Idle Time	Patrol.IdleTime	same subrecord	0	0	0	
@@ -1662,7 +1662,7 @@ INFO	SCHR	\Script (Begin)\Embedded Script\SCHR - Basic Script Data\Enabled	Begin
 INFO	SCHR	\Script (Begin)\Embedded Script\SCHR - Basic Script Data\RefCount	BeginScript.MetadataSummary.RefCount	same place	0	0	0	
 INFO	SCHR	\Script (Begin)\Embedded Script\SCHR - Basic Script Data\Type	BeginScript.MetadataSummary.Type	same place	0	0	0	Effect=MagicEffect (1); Object=Object (1); Quest=Quest (1)
 INFO	SCHR	\Script (Begin)\Embedded Script\SCHR - Basic Script Data\Unused	BeginScript.MetadataSummary.Unknown	same place	0	0	0	
-INFO	SCHR	\Script (Begin)\Embedded Script\SCHR - Basic Script Data\VariableCount	BeginScript.MetadataSummary.VariableCount	same place	0	0	0	
+INFO	SCHR	\Script (Begin)\Embedded Script\SCHR - Basic Script Data\VariableCount	BeginScript.MetadataSummary.LastVariableIndex	same place	0	0	0	
 INFO	SCTX	\Script (Begin)\Embedded Script\SCTX - Embedded Script Source	BeginScript.SourceCode	same subrecord	0	0	0	
 INFO	TCLT	\Choices\TCLT - Choice	Choices[*]	same subrecord	0	0	0	
 INFO	CTDA	\Conditions\CTDA - Condition	Conditions[*]	same subrecord	0	0	0	
@@ -1684,7 +1684,7 @@ INFO	SCHR	\Script (End)\Embedded Script\SCHR - Basic Script Data\Enabled	EndScri
 INFO	SCHR	\Script (End)\Embedded Script\SCHR - Basic Script Data\RefCount	EndScript.MetadataSummary.RefCount	same place	0	0	0	
 INFO	SCHR	\Script (End)\Embedded Script\SCHR - Basic Script Data\Type	EndScript.MetadataSummary.Type	same place	0	0	0	Effect=MagicEffect (1); Object=Object (1); Quest=Quest (1)
 INFO	SCHR	\Script (End)\Embedded Script\SCHR - Basic Script Data\Unused	EndScript.MetadataSummary.Unknown	same place	0	0	0	
-INFO	SCHR	\Script (End)\Embedded Script\SCHR - Basic Script Data\VariableCount	EndScript.MetadataSummary.VariableCount	same place	0	0	0	
+INFO	SCHR	\Script (End)\Embedded Script\SCHR - Basic Script Data\VariableCount	EndScript.MetadataSummary.LastVariableIndex	same place	0	0	0	
 INFO	SCTX	\Script (End)\Embedded Script\SCTX - Embedded Script Source	EndScript.SourceCode	same subrecord	0	0	0	
 INFO		\Record Header\FormID	FormKey	record header	0	0	0	
 INFO		\Record Header\Form Version	FormVersion	record header	0	0	0	
@@ -2302,8 +2302,8 @@ NAVM	NVGD	\NVGD - Navmesh Grid\Navmesh Bounds\Max	NavmeshGrid.Max	same place	0	0
 NAVM	NVGD	\NVGD - Navmesh Grid\Navmesh Bounds\Max\X	NavmeshGrid.Max.X	same place	0	0	0	
 NAVM	NVGD	\NVGD - Navmesh Grid\Navmesh Bounds\Max\Y	NavmeshGrid.Max.Y	same place	0	0	0	
 NAVM	NVGD	\NVGD - Navmesh Grid\Navmesh Bounds\Max\Z	NavmeshGrid.Max.Z	same place	0	0	0	
-NAVM	NVGD	\NVGD - Navmesh Grid\Max X Distance	NavmeshGrid.MaxDistanceX	same place	0	0	0	
-NAVM	NVGD	\NVGD - Navmesh Grid\Max Y Distance	NavmeshGrid.MaxDistanceY	same place	0	0	0	
+NAVM	NVGD	\NVGD - Navmesh Grid\Max X Distance	NavmeshGrid.CellSizeX	same place	0	0	0	
+NAVM	NVGD	\NVGD - Navmesh Grid\Max Y Distance	NavmeshGrid.CellSizeY	same place	0	0	0	
 NAVM	NVGD	\NVGD - Navmesh Grid\Navmesh Bounds\Min	NavmeshGrid.Min	same place	0	0	0	
 NAVM	NVGD	\NVGD - Navmesh Grid\Navmesh Bounds\Min\X	NavmeshGrid.Min.X	same place	0	0	0	
 NAVM	NVGD	\NVGD - Navmesh Grid\Navmesh Bounds\Min\Y	NavmeshGrid.Min.Y	same place	0	0	0	
@@ -2480,7 +2480,7 @@ PACK	SCHR	\OnBegin\Embedded Script\SCHR - Basic Script Data\Enabled	OnBegin.Embe
 PACK	SCHR	\OnBegin\Embedded Script\SCHR - Basic Script Data\RefCount	OnBegin.EmbeddedScript.MetadataSummary.RefCount	same place	0	0	0	
 PACK	SCHR	\OnBegin\Embedded Script\SCHR - Basic Script Data\Type	OnBegin.EmbeddedScript.MetadataSummary.Type	same place	0	0	0	Effect=MagicEffect (1); Object=Object (1); Quest=Quest (1)
 PACK	SCHR	\OnBegin\Embedded Script\SCHR - Basic Script Data\Unused	OnBegin.EmbeddedScript.MetadataSummary.Unknown	same place	0	0	0	
-PACK	SCHR	\OnBegin\Embedded Script\SCHR - Basic Script Data\VariableCount	OnBegin.EmbeddedScript.MetadataSummary.VariableCount	same place	0	0	0	
+PACK	SCHR	\OnBegin\Embedded Script\SCHR - Basic Script Data\VariableCount	OnBegin.EmbeddedScript.MetadataSummary.LastVariableIndex	same place	0	0	0	
 PACK	SCTX	\OnBegin\Embedded Script\SCTX - Embedded Script Source	OnBegin.EmbeddedScript.SourceCode	same subrecord	0	0	0	
 PACK	INAM	\OnBegin\INAM - Idle	OnBegin.Idle	same subrecord	0	0	0	
 PACK	TNAM	\OnBegin\TNAM - Topic	OnBegin.Topic	same subrecord	0	0	0	
@@ -2497,7 +2497,7 @@ PACK	SCHR	\OnChange\Embedded Script\SCHR - Basic Script Data\Enabled	OnChange.Em
 PACK	SCHR	\OnChange\Embedded Script\SCHR - Basic Script Data\RefCount	OnChange.EmbeddedScript.MetadataSummary.RefCount	same place	0	0	0	
 PACK	SCHR	\OnChange\Embedded Script\SCHR - Basic Script Data\Type	OnChange.EmbeddedScript.MetadataSummary.Type	same place	0	0	0	Effect=MagicEffect (1); Object=Object (1); Quest=Quest (1)
 PACK	SCHR	\OnChange\Embedded Script\SCHR - Basic Script Data\Unused	OnChange.EmbeddedScript.MetadataSummary.Unknown	same place	0	0	0	
-PACK	SCHR	\OnChange\Embedded Script\SCHR - Basic Script Data\VariableCount	OnChange.EmbeddedScript.MetadataSummary.VariableCount	same place	0	0	0	
+PACK	SCHR	\OnChange\Embedded Script\SCHR - Basic Script Data\VariableCount	OnChange.EmbeddedScript.MetadataSummary.LastVariableIndex	same place	0	0	0	
 PACK	SCTX	\OnChange\Embedded Script\SCTX - Embedded Script Source	OnChange.EmbeddedScript.SourceCode	same subrecord	0	0	0	
 PACK	INAM	\OnChange\INAM - Idle	OnChange.Idle	same subrecord	0	0	0	
 PACK	TNAM	\OnChange\TNAM - Topic	OnChange.Topic	same subrecord	0	0	0	
@@ -2514,7 +2514,7 @@ PACK	SCHR	\OnEnd\Embedded Script\SCHR - Basic Script Data\Enabled	OnEnd.Embedded
 PACK	SCHR	\OnEnd\Embedded Script\SCHR - Basic Script Data\RefCount	OnEnd.EmbeddedScript.MetadataSummary.RefCount	same place	0	0	0	
 PACK	SCHR	\OnEnd\Embedded Script\SCHR - Basic Script Data\Type	OnEnd.EmbeddedScript.MetadataSummary.Type	same place	0	0	0	Effect=MagicEffect (1); Object=Object (1); Quest=Quest (1)
 PACK	SCHR	\OnEnd\Embedded Script\SCHR - Basic Script Data\Unused	OnEnd.EmbeddedScript.MetadataSummary.Unknown	same place	0	0	0	
-PACK	SCHR	\OnEnd\Embedded Script\SCHR - Basic Script Data\VariableCount	OnEnd.EmbeddedScript.MetadataSummary.VariableCount	same place	0	0	0	
+PACK	SCHR	\OnEnd\Embedded Script\SCHR - Basic Script Data\VariableCount	OnEnd.EmbeddedScript.MetadataSummary.LastVariableIndex	same place	0	0	0	
 PACK	SCTX	\OnEnd\Embedded Script\SCTX - Embedded Script Source	OnEnd.EmbeddedScript.SourceCode	same subrecord	0	0	0	
 PACK	INAM	\OnEnd\INAM - Idle	OnEnd.Idle	same subrecord	0	0	0	
 PACK	TNAM	\OnEnd\TNAM - Topic	OnEnd.Topic	same subrecord	0	0	0	
@@ -2581,7 +2581,7 @@ PBEA	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\Enabled	Patrol.E
 PBEA	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\RefCount	Patrol.EmbeddedScript.MetadataSummary.RefCount	same place	0	0	0	
 PBEA	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\Type	Patrol.EmbeddedScript.MetadataSummary.Type	same place	0	0	0	Effect=MagicEffect (1); Object=Object (1); Quest=Quest (1)
 PBEA	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\Unused	Patrol.EmbeddedScript.MetadataSummary.Unknown	same place	0	0	0	
-PBEA	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\VariableCount	Patrol.EmbeddedScript.MetadataSummary.VariableCount	same place	0	0	0	
+PBEA	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\VariableCount	Patrol.EmbeddedScript.MetadataSummary.LastVariableIndex	same place	0	0	0	
 PBEA	SCTX	\Patrol Data\Embedded Script\SCTX - Embedded Script Source	Patrol.EmbeddedScript.SourceCode	same subrecord	0	0	0	
 PBEA	INAM	\Patrol Data\INAM - Idle	Patrol.Idle	same subrecord	0	0	0	
 PBEA	XPRD	\Patrol Data\XPRD - Idle Time	Patrol.IdleTime	same subrecord	0	0	0	
@@ -2662,7 +2662,7 @@ PGRE	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\Enabled	Patrol.E
 PGRE	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\RefCount	Patrol.EmbeddedScript.MetadataSummary.RefCount	same place	0	0	0	
 PGRE	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\Type	Patrol.EmbeddedScript.MetadataSummary.Type	same place	0	0	0	Effect=MagicEffect (1); Object=Object (1); Quest=Quest (1)
 PGRE	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\Unused	Patrol.EmbeddedScript.MetadataSummary.Unknown	same place	0	0	0	
-PGRE	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\VariableCount	Patrol.EmbeddedScript.MetadataSummary.VariableCount	same place	0	0	0	
+PGRE	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\VariableCount	Patrol.EmbeddedScript.MetadataSummary.LastVariableIndex	same place	0	0	0	
 PGRE	SCTX	\Patrol Data\Embedded Script\SCTX - Embedded Script Source	Patrol.EmbeddedScript.SourceCode	same subrecord	0	0	0	
 PGRE	INAM	\Patrol Data\INAM - Idle	Patrol.Idle	same subrecord	0	0	0	
 PGRE	XPRD	\Patrol Data\XPRD - Idle Time	Patrol.IdleTime	same subrecord	0	0	0	
@@ -2724,7 +2724,7 @@ PMIS	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\Enabled	Patrol.E
 PMIS	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\RefCount	Patrol.EmbeddedScript.MetadataSummary.RefCount	same place	0	0	0	
 PMIS	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\Type	Patrol.EmbeddedScript.MetadataSummary.Type	same place	0	0	0	Effect=MagicEffect (1); Object=Object (1); Quest=Quest (1)
 PMIS	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\Unused	Patrol.EmbeddedScript.MetadataSummary.Unknown	same place	0	0	0	
-PMIS	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\VariableCount	Patrol.EmbeddedScript.MetadataSummary.VariableCount	same place	0	0	0	
+PMIS	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\VariableCount	Patrol.EmbeddedScript.MetadataSummary.LastVariableIndex	same place	0	0	0	
 PMIS	SCTX	\Patrol Data\Embedded Script\SCTX - Embedded Script Source	Patrol.EmbeddedScript.SourceCode	same subrecord	0	0	0	
 PMIS	INAM	\Patrol Data\INAM - Idle	Patrol.Idle	same subrecord	0	0	0	
 PMIS	XPRD	\Patrol Data\XPRD - Idle Time	Patrol.IdleTime	same subrecord	0	0	0	
@@ -2885,7 +2885,7 @@ QUST	DATA	\DATA - General	QuestData	same subrecord	0	0	0
 QUST	DATA	\DATA - General\Flags	QuestData.Flags	same place	0	0	0	
 QUST	DATA	\DATA - General\Flags\Allow repeated conversation topics	QuestData.Flags.AllowRepeatedConversationTopics	same bit	0	0	0	
 QUST	DATA	\DATA - General\Flags\Allow repeated stages	QuestData.Flags.AllowRepeatedStages	same bit	0	0	0	
-QUST	DATA	\DATA - General\Flags\Default Script Processing Delay	QuestData.Flags.DefaultScriptProcessingDelay	same bit	0	0	0	
+QUST	DATA	\DATA - General\Flags\Default Script Processing Delay	QuestData.Flags.StartsEnabled	same bit	0	0	0	
 QUST	DATA	\DATA - General\Flags\Start game enabled	QuestData.Flags.StartGameEnabled	same bit	0	0	0	
 QUST	DATA	\DATA - General\Priority	QuestData.Priority	same place	0	0	0	
 QUST	DATA	\DATA - General\Quest Delay	QuestData.QuestDelay	same place	0	0	0	
@@ -2908,7 +2908,7 @@ QUST	SCHR	\Stages\Stage\Log Entries\Log Entry\Embedded Script\SCHR - Basic Scrip
 QUST	SCHR	\Stages\Stage\Log Entries\Log Entry\Embedded Script\SCHR - Basic Script Data\RefCount	Stages[*].LogEntries[*].EmbeddedScript.MetadataSummary.RefCount	same place	0	0	0	
 QUST	SCHR	\Stages\Stage\Log Entries\Log Entry\Embedded Script\SCHR - Basic Script Data\Type	Stages[*].LogEntries[*].EmbeddedScript.MetadataSummary.Type	same place	0	0	0	Effect=MagicEffect (1); Object=Object (1); Quest=Quest (1)
 QUST	SCHR	\Stages\Stage\Log Entries\Log Entry\Embedded Script\SCHR - Basic Script Data\Unused	Stages[*].LogEntries[*].EmbeddedScript.MetadataSummary.Unknown	same place	0	0	0	
-QUST	SCHR	\Stages\Stage\Log Entries\Log Entry\Embedded Script\SCHR - Basic Script Data\VariableCount	Stages[*].LogEntries[*].EmbeddedScript.MetadataSummary.VariableCount	same place	0	0	0	
+QUST	SCHR	\Stages\Stage\Log Entries\Log Entry\Embedded Script\SCHR - Basic Script Data\VariableCount	Stages[*].LogEntries[*].EmbeddedScript.MetadataSummary.LastVariableIndex	same place	0	0	0	
 QUST	SCTX	\Stages\Stage\Log Entries\Log Entry\Embedded Script\SCTX - Embedded Script Source	Stages[*].LogEntries[*].EmbeddedScript.SourceCode	same subrecord	0	0	0	
 QUST	CNAM	\Stages\Stage\Log Entries\Log Entry\CNAM - Log Entry	Stages[*].LogEntries[*].Entry	same subrecord	0	0	0	
 QUST	QSDT	\Stages\Stage\Log Entries\Log Entry\QSDT - Stage Flags	Stages[*].LogEntries[*].Flags	same subrecord	0	0	0	
@@ -3079,10 +3079,10 @@ REFR	XOCP	\XOCP - Occlusion Plane Data\Position	OcclusionPlane.Position	same pla
 REFR	XOCP	\XOCP - Occlusion Plane Data\Position\X	OcclusionPlane.Position.X	same place	0	0	0	
 REFR	XOCP	\XOCP - Occlusion Plane Data\Position\Y	OcclusionPlane.Position.Y	same place	0	0	0	
 REFR	XOCP	\XOCP - Occlusion Plane Data\Position\Z	OcclusionPlane.Position.Z	same place	0	0	0	
-REFR	XOCP	\XOCP - Occlusion Plane Data\Rotation (Quaternion?)\q1	OcclusionPlane.RotationQ1	same place	0	0	0	
-REFR	XOCP	\XOCP - Occlusion Plane Data\Rotation (Quaternion?)\q2	OcclusionPlane.RotationQ2	same place	0	0	0	
-REFR	XOCP	\XOCP - Occlusion Plane Data\Rotation (Quaternion?)\q3	OcclusionPlane.RotationQ3	same place	0	0	0	
-REFR	XOCP	\XOCP - Occlusion Plane Data\Rotation (Quaternion?)\q4	OcclusionPlane.RotationQ4	same place	0	0	0	
+REFR	XOCP	\XOCP - Occlusion Plane Data\Rotation (Quaternion?)\q1	OcclusionPlane.RotationAxis.X	same place	0	0	0	
+REFR	XOCP	\XOCP - Occlusion Plane Data\Rotation (Quaternion?)\q2	OcclusionPlane.RotationAxis.Y	same place	0	0	0	
+REFR	XOCP	\XOCP - Occlusion Plane Data\Rotation (Quaternion?)\q3	OcclusionPlane.RotationAxis.Z	same place	0	0	0	
+REFR	XOCP	\XOCP - Occlusion Plane Data\Rotation (Quaternion?)\q4	OcclusionPlane.RotationAngle	same place	0	0	0	
 REFR	XOCP	\XOCP - Occlusion Plane Data\Size\Width	OcclusionPlane.Width	same place	0	0	0	
 REFR	XRNK	\Ownership\XRNK - Faction rank	Ownership.FactionRank	same subrecord	0	0	0	
 REFR	XOWN	\Ownership\XOWN - Owner	Ownership.Owner	same subrecord	0	0	0	
@@ -3099,7 +3099,7 @@ REFR	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\Enabled	Patrol.E
 REFR	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\RefCount	Patrol.EmbeddedScript.MetadataSummary.RefCount	same place	0	0	0	
 REFR	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\Type	Patrol.EmbeddedScript.MetadataSummary.Type	same place	0	0	0	Effect=MagicEffect (1); Object=Object (1); Quest=Quest (1)
 REFR	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\Unused	Patrol.EmbeddedScript.MetadataSummary.Unknown	same place	0	0	0	
-REFR	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\VariableCount	Patrol.EmbeddedScript.MetadataSummary.VariableCount	same place	0	0	0	
+REFR	SCHR	\Patrol Data\Embedded Script\SCHR - Basic Script Data\VariableCount	Patrol.EmbeddedScript.MetadataSummary.LastVariableIndex	same place	0	0	0	
 REFR	SCTX	\Patrol Data\Embedded Script\SCTX - Embedded Script Source	Patrol.EmbeddedScript.SourceCode	same subrecord	0	0	0	
 REFR	INAM	\Patrol Data\INAM - Idle	Patrol.Idle	same subrecord	0	0	0	
 REFR	XPRD	\Patrol Data\XPRD - Idle Time	Patrol.IdleTime	same subrecord	0	0	0	
@@ -3119,10 +3119,10 @@ REFR	XPTL	\XPTL - Portal Data\Position	PortalRoom.Position	same place	0	0	0
 REFR	XPTL	\XPTL - Portal Data\Position\X	PortalRoom.Position.X	same place	0	0	0	
 REFR	XPTL	\XPTL - Portal Data\Position\Y	PortalRoom.Position.Y	same place	0	0	0	
 REFR	XPTL	\XPTL - Portal Data\Position\Z	PortalRoom.Position.Z	same place	0	0	0	
-REFR	XPTL	\XPTL - Portal Data\Rotation (Quaternion?)\q1	PortalRoom.RotationQ1	same place	0	0	0	
-REFR	XPTL	\XPTL - Portal Data\Rotation (Quaternion?)\q2	PortalRoom.RotationQ2	same place	0	0	0	
-REFR	XPTL	\XPTL - Portal Data\Rotation (Quaternion?)\q3	PortalRoom.RotationQ3	same place	0	0	0	
-REFR	XPTL	\XPTL - Portal Data\Rotation (Quaternion?)\q4	PortalRoom.RotationQ4	same place	0	0	0	
+REFR	XPTL	\XPTL - Portal Data\Rotation (Quaternion?)\q1	PortalRoom.RotationAxis.X	same place	0	0	0	
+REFR	XPTL	\XPTL - Portal Data\Rotation (Quaternion?)\q2	PortalRoom.RotationAxis.Y	same place	0	0	0	
+REFR	XPTL	\XPTL - Portal Data\Rotation (Quaternion?)\q3	PortalRoom.RotationAxis.Z	same place	0	0	0	
+REFR	XPTL	\XPTL - Portal Data\Rotation (Quaternion?)\q4	PortalRoom.RotationAngle	same place	0	0	0	
 REFR	XPTL	\XPTL - Portal Data\Size\Width	PortalRoom.Width	same place	0	0	0	
 REFR	XPOD	\XPOD - Portal Data\Room	Portals[*]	same subrecord	0	0	0	
 REFR	XPRM	\XPRM - Primitive	Primitive	same subrecord	0	0	0	
@@ -3307,7 +3307,7 @@ SCPT	SCHR	\SCHR - Basic Script Data\Enabled	Fields.MetadataSummary.Enabled	same 
 SCPT	SCHR	\SCHR - Basic Script Data\RefCount	Fields.MetadataSummary.RefCount	same place	0	0	0	
 SCPT	SCHR	\SCHR - Basic Script Data\Type	Fields.MetadataSummary.Type	same place	0	0	0	Effect=MagicEffect (1); Object=Object (1); Quest=Quest (1)
 SCPT	SCHR	\SCHR - Basic Script Data\Unused	Fields.MetadataSummary.Unknown	same place	0	0	0	
-SCPT	SCHR	\SCHR - Basic Script Data\VariableCount	Fields.MetadataSummary.VariableCount	same place	0	0	0	
+SCPT	SCHR	\SCHR - Basic Script Data\VariableCount	Fields.MetadataSummary.LastVariableIndex	same place	0	0	0	
 SCPT	SCTX	\SCTX - Script Source	Fields.SourceCode	same subrecord	0	0	0	
 SCPT		\Record Header\FormID	FormKey	record header	0	0	0	
 SCPT		\Record Header\Form Version	FormVersion	record header	0	0	0	
@@ -3507,7 +3507,7 @@ TERM	SCHR	\Menu Items\Menu Item\Embedded Script\SCHR - Basic Script Data\Enabled
 TERM	SCHR	\Menu Items\Menu Item\Embedded Script\SCHR - Basic Script Data\RefCount	MenuItems[*].EmbeddedScript.MetadataSummary.RefCount	same place	0	0	0	
 TERM	SCHR	\Menu Items\Menu Item\Embedded Script\SCHR - Basic Script Data\Type	MenuItems[*].EmbeddedScript.MetadataSummary.Type	same place	0	0	0	Effect=MagicEffect (1); Object=Object (1); Quest=Quest (1)
 TERM	SCHR	\Menu Items\Menu Item\Embedded Script\SCHR - Basic Script Data\Unused	MenuItems[*].EmbeddedScript.MetadataSummary.Unknown	same place	0	0	0	
-TERM	SCHR	\Menu Items\Menu Item\Embedded Script\SCHR - Basic Script Data\VariableCount	MenuItems[*].EmbeddedScript.MetadataSummary.VariableCount	same place	0	0	0	
+TERM	SCHR	\Menu Items\Menu Item\Embedded Script\SCHR - Basic Script Data\VariableCount	MenuItems[*].EmbeddedScript.MetadataSummary.LastVariableIndex	same place	0	0	0	
 TERM	SCTX	\Menu Items\Menu Item\Embedded Script\SCTX - Embedded Script Source	MenuItems[*].EmbeddedScript.SourceCode	same subrecord	0	0	0	
 TERM	ITXT	\Menu Items\Menu Item\ITXT - Item Text	MenuItems[*].ItemText	same subrecord	0	0	0	
 TERM	ANAM	\Menu Items\Menu Item\ANAM - Flags	MenuItems[*].MenuItemFlags	same subrecord	0	0	0	

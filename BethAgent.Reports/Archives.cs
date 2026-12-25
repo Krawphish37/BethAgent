@@ -10,6 +10,7 @@
 //  - the material list of a compiled material database it holds (materialsbeta.cdb), once asked for: 8 bytes a material;
 //    and the database's contents (its objects and their textures), once a report needs a compiled material's textures.
 //    Both once per process, like the path hashes.
+using BethAgent.Index;
 using System.Collections.Concurrent;
 using System.IO.Hashing;
 using System.Runtime.InteropServices;
@@ -639,7 +640,7 @@ public sealed class ArchiveStore
     /// couldn't be read is tried again by the next report (GAPS S282).</summary>
     public MaterialDatabase Database(string? archive, string path)
     {
-        string full = archive == null ? System.IO.Path.Combine(DataFolder, path) : System.IO.Path.GetFullPath(archive);
+        string full = archive == null ? PathOf(path) : System.IO.Path.GetFullPath(archive);
         var stamp = Stamp(full);
         string key = full + "|" + path;
         if (_databases.TryGetValue(key, out var have) && have.Stamp.SameCopy(new FileInfo(full)) && (have.Db.Error == null || _databasesReadNow.Contains(key))) return have.Db;
@@ -675,7 +676,7 @@ public sealed class ArchiveStore
 
     /// <summary>Every archive in the Data folder, by name.</summary>
     public List<string> AllInData() =>
-        Directory.Exists(DataFolder) ? Directory.GetFiles(DataFolder, "*" + GameInfo.ArchiveExtension).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList() : new List<string>();
+        DataView.Of(DataFolder).TopFiles("*" + GameInfo.ArchiveExtension).OrderBy(f => System.IO.Path.GetFileName(f), StringComparer.OrdinalIgnoreCase).ToList();
 
     /// <summary>A plugin's own archives in a folder: "&lt;plugin name&gt; - &lt;part&gt;.ba2", the names the game loads with the
     /// plugin; New Vegas' Update.bsa with the game's main plugin (GAPS S282).</summary>
@@ -683,16 +684,17 @@ public sealed class ArchiveStore
     {
         string stem = System.IO.Path.GetFileNameWithoutExtension(pluginFileName);
         if (!Directory.Exists(folder)) return new List<string>();
+        var data = DataView.Of(folder);
         bool main = stem.Equals(System.IO.Path.GetFileNameWithoutExtension(GameInfo.MainPlugin), StringComparison.OrdinalIgnoreCase);
-        return Directory.GetFiles(folder, "*" + GameInfo.ArchiveExtension)
+        return data.TopFiles("*" + GameInfo.ArchiveExtension)
             .Where(f => ArchiveOrder.IsGameUpdate(System.IO.Path.GetFileName(f)) ? main
-                : GameInfo.ArchiveIsOf(System.IO.Path.GetFileName(f), stem) && !OfLongerName(folder, System.IO.Path.GetFileName(f), stem))
-            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
+                : GameInfo.ArchiveIsOf(System.IO.Path.GetFileName(f), stem) && !OfLongerName(data, System.IO.Path.GetFileName(f), stem))
+            .OrderBy(f => System.IO.Path.GetFileName(f), StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     /// <summary>The archive is another plugin's of the folder, whose longer name it carries (GAPS S278).</summary>
-    static bool OfLongerName(string folder, string archive, string stem) =>
-        GameInfo.ArchiveStems(archive).TakeWhile(s => s.Length > stem.Length).Any(s => new[] { ".esm", ".esp", ".esl" }.Any(e => File.Exists(System.IO.Path.Combine(folder, s + e))));
+    static bool OfLongerName(DataView data, string archive, string stem) =>
+        GameInfo.ArchiveStems(archive).TakeWhile(s => s.Length > stem.Length).Any(s => new[] { ".esm", ".esp", ".esl" }.Any(e => data.Find(s + e) != null));
 
     /// <summary>The loose files under the Data folder's own folders, as Data-relative paths. Read once per report.</summary>
     public HashSet<string> Loose
@@ -701,20 +703,18 @@ public sealed class ArchiveStore
         {
             if (_loose != null) return _loose;
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (Directory.Exists(DataFolder))
-                foreach (var dir in Directory.EnumerateDirectories(DataFolder))
-                {
-                    try
-                    {
-                        foreach (var f in Directory.EnumerateFiles(dir, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 }))
-                            set.Add(System.IO.Path.GetRelativePath(DataFolder, f));
-                    }
-                    catch (IOException) { }
-                    catch (UnauthorizedAccessException) { }
-                }
+            var data = DataView.Of(DataFolder);
+            _loosePlace.Clear();
+            foreach (var (relative, full) in data.Loose()) if (set.Add(relative) && data is MergedData) _loosePlace[relative] = full;
             return _loose = set;
         }
     }
+
+    /// <summary>With MO2's mods laid over Data: where each loose file lies.</summary>
+    readonly Dictionary<string, string> _loosePlace = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Where a file of Data really lies: in the Data folder, or in the MO2 mod it comes from.</summary>
+    public string PathOf(string dataRelativePath) => _loosePlace.TryGetValue(dataRelativePath, out var p) ? p : DataView.Of(DataFolder).Place(dataRelativePath);
 
     /// <summary>True when Data holds the path as a loose file (in one of its folders).</summary>
     public bool IsLoose(string dataRelativePath) => dataRelativePath.Contains('\\') && Loose.Contains(dataRelativePath);

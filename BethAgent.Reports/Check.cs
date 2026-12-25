@@ -8,6 +8,9 @@
 //  - From the diff engine: overrides that change nothing (ITMs).
 //  - From the bytes: how the plugin stores its own FormIDs (record headers, and the links the walk found, placed in the
 //    record's bytes): the full index, FE (Small) or FD (Medium); a plugin that mixes forms, or uses one its size hasn't.
+//  - From the strings files of a localized plugin: numbers out of order, texts no file has (CheckStrings.cs).
+//  - From the games' own rules: what a record says and the game doesn't do (GameRules.cs).
+//  - From a master's worldspaces: their tables of cell places against where the cells stand (CheckCells.cs).
 // World data (cells and what they hold, navmeshes, terrain) is left out of the checks that read records unless asked.
 using System.Text.Json.Nodes;
 using Mutagen.Bethesda.Plugins.Records;
@@ -78,10 +81,12 @@ public sealed class CheckFinding
     public List<CheckRow> Rows { get; } = new();
     /// <summary>Printed under the check's heading when it found something.</summary>
     public string? Note { get; set; }
+    /// <summary>The lines after this one say what was found: no PASS, and nothing counted twice.</summary>
+    public bool Told { get; set; }
     /// <summary>Set when the check couldn't be made at all (the plugin's records can't be read): why.</summary>
     public string? NotRun { get; set; }
     /// <summary>PASS, WARN, ERROR, or NOT RUN.</summary>
-    public string Result => NotRun != null ? "NOT RUN" : Rows.Count == 0 ? (AlsoLinks > 0 ? "WARN" : "PASS") : Level == CheckLevel.Error ? "ERROR" : "WARN";
+    public string Result => NotRun != null ? "NOT RUN" : Told ? "SEE" : Rows.Count == 0 ? (AlsoLinks > 0 ? "WARN" : "PASS") : Level == CheckLevel.Error ? "ERROR" : "WARN";
 }
 
 /// <summary>How a plugin stores its own FormIDs, by form (<see cref="StoredForm"/>): in its record headers, and in its
@@ -244,7 +249,7 @@ public sealed class CheckAnswer : ReportAnswer
     }
 }
 
-public sealed class CheckReport
+public sealed partial class CheckReport
 {
     /// <summary>Whether a FormID's master number is past the plugin's masters and the plugin itself (the next number): it reads as the
     /// plugin's own record. One rule for the headers, the links and the head line's count (GAPS S282). A number in a form the plugin's
@@ -336,10 +341,25 @@ public sealed class CheckReport
             fText.Note = "Each row gives the text as BethAgent shows it everywhere (UTF-8 when all of its bytes are valid UTF-8, else code page 1252), the bytes outside ASCII, and how it reads the other way. " +
                 "Which one the game uses for text stored in a plugin isn't known. Plain ASCII reads the same everywhere: write ’ as ', — as -, or move the text to strings files.";
 
+            var fStrings = StringsFiles(side, answer);
+
             CheckRow Row(int entry, string problem, string? field = null, string? target = null)
             {
                 var info = side.Index.Describe(new RecordRef(p.Id, entry));
                 return new CheckRow { Record = info.Label, FormKey = info.FormKey, Signature = info.Signature, EditorId = info.EditorId, Problem = problem, Field = field, Target = target, TargetLabel = target == null ? null : label(target) };
+            }
+
+            CellPlaces(side, answer, Row);
+            // ---- the games' own rules: one line for all of them, and one for each that a record breaks (GameRules.cs)
+            if (GameRules.All.Count > 0)
+            {
+                var broken = new GameRules(_s).Find(new[] { side }, out _);
+                int kinds = broken.Select(b => b.Rule).Distinct().Count();
+                Add(answer, "game-rules", "The game does what its records say", CheckLevel.Warn, kinds == 0
+                    ? $"{GameRules.All.Count} rules of the game's own that a record alone doesn't show, each {GameRules.Read}; what: rules checks several plugins at once"
+                    : $"of {GameRules.All.Count} rules of the game's own {(kinds == 1 ? "1 is broken: the next line" : $"{kinds} are broken: the next {kinds} lines")}. Each was {GameRules.Read}").Told = kinds > 0;
+                foreach (var g in broken.GroupBy(b => b.Rule))
+                    Add(answer, g.Key.Id, g.Key.Name, g.Key.Level, g.Key.Loses).Rows.AddRange(g.Select(b => Row(b.Entry, b.Problem, b.Field)));
             }
 
             // ---- from the header index: every record, world data included
@@ -449,6 +469,7 @@ public sealed class CheckReport
             // ---- from the records
             if (!readable)
             {
+                if (fStrings is { Rows.Count: 0 }) fStrings.NotRun = unreadable;
                 bool missing = p.Problems.MissingMasters.Count > 0 && BethAgent.Index.PluginHeader.SeparatedMasters;
                 // Overrides can't be told from new records without every master (Starfield); a file Mutagen refuses still has its
                 // header index, and its record headers' FormIDs were judged
@@ -457,7 +478,7 @@ public sealed class CheckReport
                 answer.Notes.Add(missing ? $"{unreadable}. {N(seg.Unresolved)} records have a FormID that can't be resolved. Put the master back, then check again."
                     : $"{unreadable}. The checks made from record headers were made; the ones that read records weren't.");
             }
-            else ReadRecords(side, answer, options, scope, label, Row, typeMismatch, ofNothing, fMissing, fKind, fForeign, fItm, fUnread, forms, ownLinks);
+            else ReadRecords(side, answer, options, scope, label, Row, typeMismatch, ofNothing, fMissing, fKind, fForeign, fItm, fUnread, fStrings, forms, ownLinks);
             // Links with a number past the plugin's own: counted in the same check, never hidden behind its PASS (GAPS S279)
             if (fPrefix.NotRun == null)
                 fPrefix.What += forms.LinksNotCounted != null || forms.NotCounted != null ? ". Every record header was judged; links weren't"
@@ -473,7 +494,7 @@ public sealed class CheckReport
             // ---- notes
             int left = answer.WorldLeftOut.Values.Sum();
             if (left > 0)
-                answer.Notes.Add(WorldData.LeftOut("was left out of the link and ITM checks", left, answer.WorldBytesLeftOut, 0, $"about {2 + left * WorldSecondsPerRecord:F0} s more",
+                answer.Notes.Add(WorldData.LeftOut(fStrings == null ? "was left out of the link and ITM checks" : "was left out of the link, text and ITM checks", left, answer.WorldBytesLeftOut, 0, $"about {2 + left * WorldSecondsPerRecord:F0} s more",
                     string.Join(", ", answer.WorldLeftOut.OrderByDescending(k => k.Value).Take(6).Select(k => $"{k.Key} {N(k.Value)}")) + (answer.WorldLeftOut.Count > 6 ? ", …" : ""), "the checks read each record") +
                     " The checks made from record headers covered them.");
             foreach (var (master, count) in answer.LinksToMissing)
@@ -642,7 +663,7 @@ public sealed class CheckReport
 
     void ReadRecords(PluginSide side, CheckAnswer answer, CheckOptions options, ReadScope scope, Func<string, string> label, Func<int, string, string?, string?, CheckRow> row,
         HashSet<int> typeMismatch, HashSet<int> ofNothing, CheckFinding fMissing, CheckFinding fKind, CheckFinding fForeign, CheckFinding fItm, CheckFinding fUnread,
-        OwnFormCounts forms, List<OwnLinks> ownLinks)
+        CheckFinding? fStrings, OwnFormCounts forms, List<OwnLinks> ownLinks)
     {
         var p = side.Plugin; var seg = side.Segment;
         var known = new HashSet<string>(side.Masters, StringComparer.OrdinalIgnoreCase) { side.Name };
@@ -747,6 +768,7 @@ public sealed class CheckReport
             answer.RecordsRead++;
 
             int at = i;
+            if (fStrings != null) TextsWithout(mine.Json, "", (path, id) => fStrings.Rows.Add(row(at, $"no strings file has its number {id:X8}", path, null)));
             wanted.Clear();
             _walker.Walk(mine.Type, mine.Json, link =>
             {

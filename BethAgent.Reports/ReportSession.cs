@@ -148,6 +148,8 @@ public sealed class ReportSession : IDisposable
         string full = Path.GetFullPath(path).TrimEnd('\\') + "\\";
         string data = Path.GetFullPath(DataFolder).TrimEnd('\\');
         if (full.StartsWith(data + "\\", StringComparison.OrdinalIgnoreCase)) return data;
+        // (nor into the folders of the mods an MO2 instance lays over it)
+        if (BethAgent.Index.DataView.Of(data) is BethAgent.Index.MergedData merged && merged.Plan.Layers.FirstOrDefault(l => full.StartsWith(Path.TrimEndingDirectorySeparator(l.Folder) + "\\", StringComparison.OrdinalIgnoreCase)) is { } layer) return layer.Folder;
         string? game = Path.GetDirectoryName(data);
         if (game != null && Path.GetFileName(data).Equals("Data", StringComparison.OrdinalIgnoreCase) && Path.GetPathRoot(game) != game
             && full.StartsWith(game.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) return game;

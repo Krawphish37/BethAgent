@@ -36,7 +36,7 @@ public static class WorldBytes
         "NavmeshGeometry.Parent{WorldspaceNavmeshParent}.Parent", "NavmeshGeometry.Parent{CellNavmeshParent}.Parent",
         "NavmeshGeometry.Parent{CellNavmeshParent}.ParentWorld", "NavmeshGeometry.EdgeLinks[*].Mesh", "NavmeshGeometry.DoorTriangles[*].Door",
         "SurfacePatterns[*]", "SurfacePatterns2[*]",
-        "MapInfos[*].NavigationMesh", "MapInfos[*].MergedTo[*]", "MapInfos[*].PreferredMerges[*]", "MapInfos[*].LinkedDoors[*].Door",
+        "MapInfos[*].NavigationMesh", "MapInfos[*].StandardLinks[*]", "MapInfos[*].PreferredLinks[*]", "MapInfos[*].LinkedDoors[*].Door",
         "MapInfos[*].Unknown2[*].Unknown2", "MapInfos[*].Unknown2[*].Unknown3", "MapInfos[*].Unknown2[*].Unknown8", "MapInfos[*].Unknown2[*].Unknown9",
         "MapInfos[*].PathingCell.ParentWorld", "MapInfos[*].PathingCell.ParentCell",
     };

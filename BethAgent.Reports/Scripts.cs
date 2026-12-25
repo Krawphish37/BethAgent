@@ -598,7 +598,7 @@ public sealed class ScriptsReport
             var others = new List<string>();
             void Take(string rel)
             {
-                string full = Path.Combine(store.DataFolder, rel);
+                string full = store.PathOf(rel);
                 if (byPath.ContainsKey(rel)) c.LooseOverArchived++;
                 byPath[rel] = new Pex { Name = rel, From = "loose", Read = () => System.IO.File.ReadAllBytes(full) };
                 c.Loose++;

@@ -37,7 +37,7 @@ static class PluginsTests
         var one = c.Ok("SELECT count(*) FROM Plugins", "kgcdoom.esm");
         Check((long)one.Rows[0][0]! == inData.Count, $"Plugins with the scope kgcdoom.esm has {one.Rows[0][0]} rows, not {inData.Count}");
 
-        int checkedFields = 0, walked = 0;
+        int checkedFields = 0, walked = 0, unread = 0; long named = 0;
         var bad = new List<string>();
         void Same(string plugin, string what, object? view, object? want)
         {
@@ -55,6 +55,8 @@ static class PluginsTests
         {
             var r = rows[p.Name];
             object? V(string n) => r[col(n)];
+            // (Mutagen reads no header whose master isn't in Data: its plain parts are the view's own, GAPS S297)
+            if (p.Problems.MissingMasters.Count > 0) { unread++; continue; }
             var h = c.Records.LoadHeader(p.Name);
             var m = h.Header;
             uint flags = (uint)m.Flags;
@@ -67,11 +69,21 @@ static class PluginsTests
             Same(p.Name, "NextFormID", V("NextFormID"), m.Stats.NextFormID);
             var masters = m.MasterReferences.Select(x => x.Master.FileName.String).ToList();
             Same(p.Name, "MasterCount", V("MasterCount"), masters.Count);
-            Same(p.Name, "Masters", V("Masters"), JsonSerializer.Serialize(masters, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+            // (the view spells a master as its file in Data is named, not as this header does: GAPS S278)
+            Same(p.Name, "Masters", ((string?)V("Masters"))?.ToLowerInvariant(), JsonSerializer.Serialize(masters, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).ToLowerInvariant());
             Same(p.Name, "Author", V("Author"), m.Author);
             Same(p.Name, "Description", V("Description"), m.Description);
             Same(p.Name, "OverriddenCount", V("OverriddenCount"), m.OverriddenForms?.Count ?? 0);
             Same(p.Name, "InteriorCellCount", V("InteriorCellCount"), m.InteriorCellCount);
+            // GAPS S295: the records the header names, each as Mutagen reads its FormID (a plugin's name as Data spells it)
+            string Key(Mutagen.Bethesda.Plugins.FormKey k) => k.IsNull ? "null" : k.ToString().ToLowerInvariant();
+            var over = V("OverriddenForms") is string o ? JsonSerializer.Deserialize<string[]>(o)!.Select(x => x.ToLowerInvariant()).ToArray() : null;
+            var mine = m.OverriddenForms?.Select(x => Key(x.FormKey)).ToArray();
+            Same(p.Name, "OverriddenForms", over == null ? null : string.Join(" ", over), mine == null ? null : string.Join(" ", mine));
+            var trans = V("TransientForms") is string t ? JsonSerializer.Deserialize<JsonElement[]>(t)!.Select(x => $"{x.GetProperty("FormType").GetInt64()}:{x.GetProperty("Form").GetString()!.ToLowerInvariant()}").ToArray() : null;
+            var types = m.TransientTypes.SelectMany(x => x.Links.Select(l => $"{x.FormType}:{Key(l.FormKey)}")).ToArray();
+            Same(p.Name, "TransientForms", string.Join(" ", trans ?? Array.Empty<string>()), string.Join(" ", types));
+            named += (over?.Length ?? 0) + types.Length;
             // Not Mutagen's: the TES4 record as BethAgent's raw reader cuts it, and the header index
             Same(p.Name, "HeaderSize", V("HeaderSize"), h.Raw.StoredSize);
             Same(p.Name, "Subrecords", V("Subrecords"), string.Join(" ", h.Raw.Subrecords.Select(s => s.Signature).Distinct()));
@@ -101,6 +113,7 @@ static class PluginsTests
                 Same(p.Name, "Groups", V("Groups"), p.Segment?.Groups);
             }
         }
+        Check(named > 1000, $"only {named} records named by the headers were compared");
         Check(walked >= 5, $"only {walked} plugins of up to 40 MB were walked for their records and groups");
         Check(bad.Count == 0, $"{bad.Count} field(s) differ: {string.Join("; ", bad)}");
 
@@ -153,7 +166,7 @@ static class PluginsTests
         Check(typed.Notes.Any(n => n.Contains("The view Plugins has every plugin's header")), "the empty StarfieldModHeader view doesn't point at Plugins");
 
         c.Save("plugins.tsv", new[] { string.Join("\t", a.Columns) }.Concat(a.Rows.Select(r => string.Join("\t", r.Select(v => v?.ToString() ?? "")))));
-        return $"{rows.Count} plugins in Data, {checkedFields:N0} fields held against Mutagen's ModHeader, the raw TES4 record and the header index, all equal; Records and Groups counted again in {walked} plugins' own bytes. "
+        return $"{rows.Count} plugins in Data, {checkedFields:N0} fields held against Mutagen's ModHeader, the raw TES4 record and the header index, all equal ({named:N0} records named by ONAM and TNAM among them; {unread} plugins without a master of theirs left out); Records and Groups counted again in {walked} plugins' own bytes. "
             + $"J62's scan again: the most masters {most} ({string.Join(", ", mostScan)}); flag 0x800 on {x800Scan.Count} ({string.Join(", ", x800Scan)}); "
             + $"{flagKinds.Count} flag values; {withData} headers with a DATA; {dark} plugins need darkstar.esm";
     }

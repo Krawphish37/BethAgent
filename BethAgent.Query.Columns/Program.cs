@@ -58,6 +58,14 @@ int typedCols = 0, listCols = 0, listViews = 0, objectCols = 0, types = 0;
             var places = RawList.For(v, Array.Empty<string>(), schema, cat.Typed);
             if (cols.Count > 0 || places != null && Language == "English") lists.Add((v, cols, raws.ToArray(), places));
         }
+        // COLUMNS_LIST=1: only which columns the bytes can give, one a line: two versions' lists side by side say what a new Mutagen or a change to the readers took or gave
+        if (Environment.GetEnvironmentVariable("COLUMNS_LIST") is { Length: > 0 })
+        {
+            foreach (string n in tCols) Console.WriteLine($"{type}.{n}");
+            foreach (var l in lists) { if (l.Places != null) Console.WriteLine($"{l.View.Name} (rows)"); foreach (string n in l.Cols) Console.WriteLine($"{l.View.Name}.{n}"); }
+            foreach (string n in dCols) Console.WriteLine($"{type}.{n} (object)");
+            continue;
+        }
         bool counted = false;
         foreach (var plugin in plugins)
         {
@@ -72,10 +80,12 @@ int typedCols = 0, listCols = 0, listViews = 0, objectCols = 0, types = 0;
             var tMany = tAt.Select(at => new RawRecordColumns(at.Select(i => RawColumn.For(cat.Typed, cat.Typed.ByName[tCols[i]], schema)!).ToArray())).ToArray();
             string tSql = JsonbMaker.ProjectSql(ViewBuilder.ProjectionExprs(cat.Typed, tCols, Language));
             var lSql = lists.Select(l => ViewBuilder.ListProjectSql(l.View, l.Cols, Language)).ToArray();
+            // (a list whose rows both parts below want the same: worked out from the JSON once a record)
+            var both = dLists.Select(l => l.Sql).Intersect(lSql).ToHashSet(StringComparer.Ordinal);
             var rawPlugin = new RawPlugin(p, e.Sessions.Get(p.Name), Language);
             e.OpenForThreads(entries.Select(x => new RecordRef(p.Id, x)));
             var makers = new ConcurrentBag<JsonbMaker>();
-            using var maker = new ThreadLocal<JsonbMaker>(() => { var m = new JsonbMaker(con => Functions.RegisterPure(con, Language)); makers.Add(m); return m; });
+            using var maker = new ThreadLocal<JsonbMaker>(() => { var m = new JsonbMaker(con => Functions.RegisterPure(con, Language)); m.KeepStatements(); makers.Add(m); return m; });
             Column Of(string name) => stats.GetOrAdd(name, _ => new Column());
             foreach (string problem in RecordPipeline.Read<string>(new[] { new ReadSet { Plugin = p, Entries = entries } }, (in PipelineRecord r, List<string> output) =>
             {
@@ -93,12 +103,12 @@ int typedCols = 0, listCols = 0, listViews = 0, objectCols = 0, types = 0;
                 catch (Exception x) { unread.TryAdd(label, $"{type}: {x.GetType().Name}: {x.Message}"); return; }
                 Interlocked.Increment(ref records);
                 if (r.Problem != PipelineProblem.None) { unread.TryAdd(label, $"{type}: its bytes weren't read: {r.Problem}"); return; }
-                var m = maker.Value!;
+                var m = maker.Value!; m.Hold(utf8);   // (this record, for every statement below)
                 if (classOf != null && classOf(RawRecord.FromInflated(r.Head, r.Data)) is { } cls) Of($"{type} (its class)").Take(cls == type, show, () => $"{label}: the bytes say {cls}");
                 DirectColumn.TextSession = rec.Session.Localized ? null : rec.Session;
                 if (dCols.Count > 0)
                 {
-                    var want = m.Project(utf8, dSql, dCols.Count);
+                    var want = m.Project(default, dSql, dCols.Count);
                     for (int i = 0; i < dCols.Count; i++)
                     {
                         object? v; int at = i; try { v = dRead[i].Read(rec.Record); } catch (NotStraightException) { Interlocked.Increment(ref Of($"{type}.{dCols[i]} (object)").Left); continue; }   // (the reader takes the JSON then)
@@ -108,7 +118,7 @@ int typedCols = 0, listCols = 0, listViews = 0, objectCols = 0, types = 0;
                 // The columns' defaults: each value as the object holds it, defaults too
                 if (dCols.Count > 0)
                 {
-                    var want = m.Project(utf8, dSql, dCols.Count);
+                    var want = m.Project(default, dSql, dCols.Count);
                     DirectColumn.KeepDefaults = true;
                     try
                     {
@@ -120,10 +130,12 @@ int typedCols = 0, listCols = 0, listViews = 0, objectCols = 0, types = 0;
                     }
                     finally { DirectColumn.KeepDefaults = false; }
                 }
+                var rowsOf = new Dictionary<string, List<object?[]>>(StringComparer.Ordinal);
                 foreach (var (v, cols, direct, rawAll, sql) in dLists)
                 {
                     long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
-                    var want = m.ProjectRows(utf8, sql, v.Lists.Count + cols.Count + 1);
+                    var want = m.ProjectRows(default, sql, v.Lists.Count + cols.Count + 1);
+                    if (both.Contains(sql)) rowsOf[sql] = want;
                     Of(v.Name + " (JSON)").Time(v.Name + " (JSON)", t1);
                     foreach (string way in new[] { "object", "bytes", "default" })
                     {
@@ -142,7 +154,7 @@ int typedCols = 0, listCols = 0, listViews = 0, objectCols = 0, types = 0;
                 }
                 if (tCols.Count > 0)
                 {
-                    var json = m.Project(utf8, tSql, tCols.Count);
+                    var json = m.Project(default, tSql, tCols.Count);
                     var one = new object?[1];
                     for (int g = 0; g < tMany.Length; g++)
                     {
@@ -168,7 +180,7 @@ int typedCols = 0, listCols = 0, listViews = 0, objectCols = 0, types = 0;
                 {
                     var (v, cols, raws, places) = lists[l];
                     long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                    var want = m.ProjectRows(utf8, lSql[l], v.Lists.Count + cols.Count + 1);
+                    if (!rowsOf.Remove(lSql[l], out var want)) want = m.ProjectRows(default, lSql[l], v.Lists.Count + cols.Count + 1);
                     Of(v.Name + " (JSON)").Time(v.Name + " (JSON)", t0);
                     for (int k = -1; k < cols.Count; k++)
                     {
@@ -192,13 +204,14 @@ int typedCols = 0, listCols = 0, listViews = 0, objectCols = 0, types = 0;
                         }
                     }
                 }
-            }, new PipelineOptions { Data = PipelineData.Plain, CostPerByte = PipelineOptions.MutagenCostPerByte, PieceRecords = 64, PieceBytes = 1 << 20, Ahead = 8 }))
+            }, new PipelineOptions { Data = PipelineData.Plain, CostPerByte = PipelineOptions.MutagenCostPerByte, PieceRecords = Math.Clamp(entries.Length / 64, 1, 64), PieceBytes = 1 << 20, Ahead = 8 }))
                 Console.WriteLine(problem);
             foreach (var m in makers) m.Dispose();
         }
     }
 }
 try { Directory.Delete(work, true); } catch (IOException) { }
+if (Environment.GetEnvironmentVariable("COLUMNS_LIST") is { Length: > 0 }) return 0;
 var bad = stats.Where(x => x.Value.Differ > 0).OrderBy(x => x.Key, StringComparer.Ordinal).ToList();
 long values = stats.Values.Sum(x => x.Same + x.Differ), differ = bad.Sum(x => x.Value.Differ);
 Console.WriteLine($"{(bad.Count == 0 && values > 0 && unread.IsEmpty ? "PASS" : "FAIL")} {string.Join(",", plugins)}: {records:N0} records; {typedCols:N0} columns and {listCols:N0} columns of {listViews:N0} lists the bytes can give, each alone: "
@@ -206,6 +219,8 @@ Console.WriteLine($"{(bad.Count == 0 && values > 0 && unread.IsEmpty ? "PASS" : 
 foreach (var (name, c) in stats.Where(x => x.Value.Ticks > System.Diagnostics.Stopwatch.Frequency).OrderByDescending(x => x.Value.Ticks).Take(15)) Console.WriteLine($"  slow: {name}: {c.Ticks / System.Diagnostics.Stopwatch.Frequency:N0} s");
 foreach (var (name, c) in bad) Console.WriteLine($"  {name}: {c.Differ:N0} of {c.Same + c.Differ:N0} differ | {string.Join(" | ", c.First)}");
 foreach (var (label, why) in unread.Take(5)) Console.WriteLine($"  not read by Mutagen: {label}: {(why.Length > 200 ? why[..200] : why)}");
+// COLUMNS_LEFT=1: which columns the bytes left to Mutagen, and how often
+if (Environment.GetEnvironmentVariable("COLUMNS_LEFT") is { Length: > 0 }) foreach (var (name, c) in stats.Where(x => x.Value.Left > 0).OrderBy(x => x.Key, StringComparer.Ordinal)) Console.WriteLine($"LEFT {c.Left} {name}");
 // (what the shell script holds against build/gate-baseline.tsv: a check that compares less than before must say so)
 Console.WriteLine($"COUNTS records={records} types={types} columns={typedCols} listcolumns={listCols} lists={listViews} objectcolumns={objectCols} values={values} readers={stats.Values.Count(x => x.Same > 0)} left={stats.Values.Sum(x => x.Left)} toobig={tooBig}");
 return bad.Count == 0 && values > 0 && unread.IsEmpty ? 0 : 1;

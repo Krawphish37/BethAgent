@@ -147,7 +147,7 @@ namespace BethAgent.Engine
                         answer.Note($"Names are looked for in English only. To search {nameLanguage} texts: text \"<words>\" with language {ask.Language} (find --text \"<words>\" --language {ask.Language}).");
                 }
             }
-            catch (FileNotFoundException e) { answer.Fail(e.Message.Split('\n')[0], "set the Data folder with SetData, or the BETHAGENT_DATA environment variable"); }
+            catch (FileNotFoundException e) { answer.NoData(e); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
             {
                 answer.Fail($"the header index couldn't be brought up to date ({e.Message.TrimEnd('.')})", "ask again; if it stays, run loadorder problems to see which plugin is at fault");
@@ -751,8 +751,10 @@ namespace BethAgent.Engine
                             if (laid is { Why: not null }) answer.Note($"{ProblemNotes.Label(info)}: what wins is {PartialForms.Say(main, laid)}.");
                         }
                         catch (RecordException) { }
-                        inCell += kept == true ? $" (the game keeps it under {over}'s partial form)" : kept == false ? $" ({over}'s partial form over it has another)" : $" (the game uses {over}'s version)";
+                        inCell += kept == true ? $" (the game keeps it under {over}'s partial form)" : kept == false ? $" ({((info.Flags & PartialForms.Flag) != 0 && PartialForms.NotTaken(info.Signature) is { } nothing ? nothing : $"{over}'s partial form over it has another")})" : $" (the game uses {over}'s version)";
                     }
+                    else if (!sp.ByPath && (info.Flags & PartialForms.Flag) != 0 && main.IsWinner(new RecordRef(sp.P.Id, h.Entry)))
+                        try { if (EngineRecords.For(eng, main, language).NotTakenInGame(new RecordRef(sp.P.Id, h.Entry), h.Field) is { } not) inCell += $" ({not})"; } catch (RecordException) { }
                     answer.Line($"| {Cell(ProblemNotes.Label(info))} | {Cell(types.Label(info.Signature))} | {Cell(h.Field)} | {Cell(Around(h.Text, pattern))} | {Cell(inCell)} |");
                 }
                 int next = offset + page.Count;

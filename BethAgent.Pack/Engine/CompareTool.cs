@@ -24,6 +24,7 @@ namespace BethAgent.Engine
             compare records <a: plugin> <record> <b: plugin> [<record_b>] [--expect <field,...>]
             compare plugin_vs_masters <a: plugin> [<filter>] [--like-xedit]
             compare plugins <a> <b> [--match formkey|editorid] [--as <plugin name>]
+            compare plugins <a> <b> --bytes
             compare patch_vs_reference <a> <b> [--match formkey|editorid]
                     [--detail] [--max-chars N] [--cursor C] [--all] [--language <language>] [--json]
               Comparisons, read live from the plugin files. No database is read or built.
@@ -39,6 +40,8 @@ namespace BethAgent.Engine
               plugins             two versions of one mod (a file in Data against a copy elsewhere), or a patch against the plugin it masters.
                                   --match editorid pairs a plugin's own records by type and EditorID; repeated EditorIDs are listed, not dropped.
                                   --as reads a file under another plugin name on purpose (a renamed master)
+                                  --bytes compares the files' bytes instead, record by record: each header number and subrecord that
+                                  differs, in hex, with how a FormID is stored and how data is packed. No master is needed
               patch_vs_reference  two patches for the same masters: same change, only in a, only in b, different
 
               A plugin is a file name in Data or the path of a plugin file. A record is a FormKey, an EditorID, or a FormID with its plugin.
@@ -55,11 +58,11 @@ namespace BethAgent.Engine
               memory free for it.
             """;
 
-        static readonly string[] Known = { "kind", "a", "b", "record", "record_b", "plugin", "expect", "match", "as", "filter", "detail", "all", "like_xedit", "world", "max_chars", "cursor", "language" };
+        static readonly string[] Known = { "kind", "a", "b", "record", "record_b", "plugin", "expect", "match", "as", "filter", "detail", "all", "like_xedit", "world", "bytes", "max_chars", "cursor", "language" };
         static readonly VerbSpec Spec = new()
         {
             Verb = "compare", Positional = new[] { "kind", "p1", "p2", "p3", "p4" }, Options = new[] { "a", "b", "record", "record_b", "plugin", "expect", "match", "as", "filter", "max_chars", "cursor", "language" },
-            Flags = new[] { "detail", "all", "like_xedit", "world" }, Aliases = new(StringComparer.OrdinalIgnoreCase) { ["lang"] = "language", ["in"] = "plugin" }, JoinRest = false,
+            Flags = new[] { "detail", "all", "like_xedit", "world", "bytes" }, Aliases = new(StringComparer.OrdinalIgnoreCase) { ["lang"] = "language", ["in"] = "plugin" }, JoinRest = false,
         };
 
         public static void Tool(IReadOnlyDictionary<string, JsonElement> args)
@@ -108,7 +111,7 @@ namespace BethAgent.Engine
             try { Run(a, answer); }
             catch (CompareException e) { Fail(answer, e.Message, e.Fix); }
             catch (RecordException e) { answer.Fail(e.Message.Split('\n')[0], "ask again; loadorder problems lists what is wrong with a plugin"); }
-            catch (FileNotFoundException e) { answer.Fail(e.Message.Split('\n')[0], "set the Data folder with SetData, or the BETHAGENT_DATA environment variable"); }
+            catch (FileNotFoundException e) { answer.NoData(e); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
             {
                 answer.Fail($"the comparison couldn't be made ({e.Message.Split('\n')[0].TrimEnd('.')})", "ask again; if it stays, loadorder problems shows which plugin is at fault");
@@ -156,6 +159,14 @@ namespace BethAgent.Engine
 
             var eng = EngineIndex.Get();
             answer.Checked(eng.Check());
+            if (a.Flag("bytes"))
+            {
+                if (kind != "plugins") { answer.Fail($"bytes compares two plugin files, not compare {kind}", "compare plugins <a> <b> --bytes; record <record> --plugin <plugin> --view raw shows one record's bytes", 2); return; }
+                if (a.Text("a") is not { } fileA || a.Text("b") is not { } fileB) { answer.Fail("compare plugins needs two plugin files", "give a and b", 2); return; }
+                if (a.Text("match") != null || a.Text("as") != null) { answer.Fail("bytes was given with match or as", "leave them out: records are paired by whose record they are and its number", 2); return; }
+                ByteCompare.Run(eng, fileA, fileB, detail, start, maxChars, question, JobContext.HeavyAllowed, answer);
+                return;
+            }
             using var session = EngineLibs.Compare(eng, language);
             var compare = new Comparer(session) { KeepValues = EngineAnswer.JsonMode };
             string? pa = a.Text("a"), pb = a.Text("b"), record = a.Text("record"), recordB = a.Text("record_b");

@@ -61,6 +61,9 @@ namespace BethAgent.Engine
         /// <summary>keepRemovedPluginIndexMB (J43): the parts of plugins no longer in Data are kept, and trimmed to that size by <see cref="KeptParts"/>.</summary>
         public static bool KeepsRemovedParts() => ServiceConfig.Load(Home.EngineDir, makeFile: false).KeepsRemovedParts;
 
+        /// <summary>The index in use, or null when nothing has asked for it yet.</summary>
+        public static EngineIndex? Current => _current;
+
         /// <summary>The index of this program for the Data folder and home in use now. It is made on first use; call <see cref="Check"/> before reading it.</summary>
         public static EngineIndex Get()
         {
@@ -274,11 +277,11 @@ namespace BethAgent.Engine
         /// <summary>The load order as a source: plugins.txt's size and date, and a key over the loaded plugins and their slots.</summary>
         public SourceInfo LoadOrderSource()
         {
-            string path = PluginsTxt ?? LoadOrder.DefaultPluginsTxt(DataFolder);
+            string path = PluginsTxt ?? LoadOrder.PluginsTxtOf(DataFolder);
             var loaded = Index.LoadOrderEntries.Where(e => e.Enabled).ToList();
             // An enabled plugin with a missing master can't be loaded (Mutagen's load order drops it, xEdit doesn't load it)
             int cant = loaded.Count(e => Index.Plugin(e.Name) is { CantLoad: true });
-            var s = new SourceInfo { Plugin = $"load order ({loaded.Count - cant} loaded{(cant > 0 ? $", {cant} more enabled that can't be loaded" : "")}, {(File.Exists(path) ? "plugins.txt" : "no plugins.txt")})", Key = Wire.Hash(string.Join("|", loaded.Select(e => e.Slot + "=" + e.Name)))[..8].ToLowerInvariant() };
+            var s = new SourceInfo { Plugin = $"load order ({loaded.Count - cant} loaded{(cant > 0 ? $", {cant} more enabled that can't be loaded" : "")}, {(File.Exists(path) ? "plugins.txt" : "no plugins.txt")}{(DataView.Of(DataFolder) is MergedData ? $" of the MO2 profile {Path.GetFileName(Path.GetDirectoryName(path))}" : "")})", Key = Wire.Hash(string.Join("|", loaded.Select(e => e.Slot + "=" + e.Name)))[..8].ToLowerInvariant() };
             try
             {
                 var fi = new FileInfo(path);

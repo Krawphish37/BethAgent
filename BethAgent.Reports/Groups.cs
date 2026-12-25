@@ -250,8 +250,6 @@ public sealed class GroupsAnswer : ReportAnswer
     public int PluginsRead { get; set; }
     public SortedDictionary<int, GroupTypeStats> ByType { get; } = new();
     public List<GroupRow> Rows { get; } = new();
-    /// <summary>Rows the structured form holds at most; the text pages through all of them.</summary>
-    public const int JsonRows = 5000;
     /// <summary>The records without a group of their own that are named, per group; and the runs of record types shown.</summary>
     public const int NamesKept = 200, Named = 3, RunsShown = 8;
 
@@ -324,7 +322,7 @@ public sealed class GroupsAnswer : ReportAnswer
         if (Listed)
         {
             json["groupsTotal"] = Rows.Count;
-            json["groups"] = new JsonArray(Rows.Take(JsonRows).Select(r => (JsonNode)new JsonObject
+            json["groups"] = JsonPart(json, Rows, "groups", r => new JsonObject
             {
                 ["plugin"] = r.Plugin, ["offset"] = r.Offset, ["depth"] = r.Depth, ["groupType"] = r.GroupType, ["name"] = GroupsReport.TypeName(r.GroupType),
                 ["label"] = r.Label, ["labelText"] = r.LabelText, ["top"] = r.Top, ["stamp"] = r.Stamp, ["version"] = r.Version, ["unknown"] = r.Unknown,
@@ -332,9 +330,8 @@ public sealed class GroupsAnswer : ReportAnswer
                 ["inside"] = new JsonArray(r.Inside.Take(NamesKept).Select(x => (JsonNode)new JsonArray(x.Sig, x.N)).ToArray()), ["insideRuns"] = r.Inside.Count,
                 ["canHaveGroup"] = new JsonObject(r.CanHave.Select(c => KeyValuePair.Create(c.Key, (JsonNode?)c.Value))), ["withoutGroup"] = r.Alone.Count,
                 ["withoutGroupNames"] = new JsonArray(r.AloneNames.Select(a => (JsonNode)a).ToArray()),
-            }).ToArray());
+            });
             if (!Unknown20) foreach (var g in json["groups"]!.AsArray()) g!.AsObject().Remove("unknown");
-            if (Rows.Count > JsonRows) json["groupsCut"] = $"the first {JsonRows:N0} of {Rows.Count:N0} groups; narrow with type or group, or page through the text form";
         }
     }
 }

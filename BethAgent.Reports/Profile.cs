@@ -213,11 +213,14 @@ public sealed partial class ProfileReport(ReportSession session)
             }
         }
         if (found.Count == 0 && every)
-            throw new ReportException($"no record type has a field {path}", "check the path: describe *word* searches every field name");
+            throw new ReportException($"no record type has a field {path}", string.Concat(RenamedNames.Anywhere(model, path).Select(r => $"on {string.Join(", ", r.On)} {r.Say}. ")) + "check the path: describe *word* searches every field name");
         if (found.Count == 0)
         {
             string where = last == null ? "" : last.PathSoFar.Length > 0 ? $" (the path stops at \"{last.StoppedAtSegment}\" after {last.PathSoFar})" : $" (no field \"{last.StoppedAtSegment}\")";
-            throw new ReportException($"{types[0].Name} has no field {path}{where}", $"describe {types[0].Name} lists its fields and their paths; describe {types[0].Name} <word> filters them");
+            // The nearest names there, as every tool gives them (a name an earlier BethAgent had: its name now)
+            var near = last == null || last.StoppedAtLeaf != null ? new List<string>()
+                : NearNames.Fields(session.Schema.Db, last.StoppedAtObjects.Count > 0 ? last.StoppedAtObjects : new List<string> { types[0].Name }, last.StoppedAtSegment);
+            throw new ReportException($"{types[0].Name} has no field {path}{where}", $"{(near.Count > 0 ? NearNames.Fix(near) + ". " : "")}describe {types[0].Name} lists its fields and their paths; describe {types[0].Name} <word> filters them");
         }
         return found;
     }

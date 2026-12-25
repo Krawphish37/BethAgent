@@ -56,7 +56,10 @@ public sealed class PluginSource
     internal Dictionary<string, string> List()
     {
         var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var paths = _folder != null ? Directory.EnumerateFiles(_folder) : _files!.Where(File.Exists);
+        // (Data as the game sees it: with MO2's mods where the setting mo2 names an instance, looked at again each time)
+        var data = _folder != null ? DataView.Of(_folder) : null;
+        data?.Refresh();
+        var paths = data != null ? data.TopFiles() : _files!.Where(File.Exists);
         foreach (var f in paths)
         {
             string name = Path.GetFileName(f);
@@ -266,7 +269,7 @@ public sealed class HeaderIndex : IDisposable
     public IReadOnlyList<LoadOrderEntry> LoadOrderEntries => _order;
     /// <summary>Lines of plugins.txt that name no plugin.</summary>
     /// <summary>The plugins.txt the load order is read from: the one the options name, else the game's own.</summary>
-    public string PluginsTxt => _options.PluginsTxt ?? LoadOrder.DefaultPluginsTxt(_source.DataFolder);
+    public string PluginsTxt => _options.PluginsTxt ?? LoadOrder.PluginsTxtOf(_source.DataFolder);
     /// <summary>The plugins the load order enables whose records can't be read: held by another program, cut short, or no plugin at
     /// all. Any of them may hold a record that another plugin then seems to win (GAPS S279).</summary>
     public IReadOnlyList<IndexedPlugin> EnabledUnread => _plugins.Where(p => p.Segment == null && _order.Any(e => e.Marked && e.Name.Equals(p.Name, StringComparison.OrdinalIgnoreCase))).ToList();
@@ -639,7 +642,7 @@ public sealed class HeaderIndex : IDisposable
     /// <summary>Reads the lists again and rebuilds the order. True when the order, an enabled mark or a slot changed.</summary>
     bool ReadLoadOrder()
     {
-        string? txt = _options.PluginsTxt ?? LoadOrder.DefaultPluginsTxt(_source.DataFolder);
+        string? txt = _options.PluginsTxt ?? LoadOrder.PluginsTxtOf(_source.DataFolder);
         string? ccc = _options.Ccc ?? (_source.DataFolder != null ? LoadOrder.DefaultCcc(_source.DataFolder) : null);
         var txtLines = LoadOrder.ReadLines(txt, out ulong s1);
         var cccLines = LoadOrder.ReadLines(ccc, out ulong s2);

@@ -677,8 +677,8 @@ public sealed class LinkByteWalker
             foreach (var p in HandLaidOut.Paths(m, h))
                 if (!held.Any(x => p == x || p.StartsWith(x + ".", StringComparison.Ordinal) || p.StartsWith(x + "[", StringComparison.Ordinal))) reach[p] = null;
         // A list of subrecords the type's own layout cuts under a name no object of the type has (0.55.0-plain.8's QUST
-        // StoryManagerConditions, the old fork's name, where Quest has UnusedConditions): the layout takes those
-        // subrecords, and the object's list that holds them would read as empty (Quest_UnusedConditions gave no rows of
+        // StoryManagerConditions, the old fork's name, where Quest had UnusedConditions, EventConditions today): the layout takes
+        // those subrecords, and the object's list that holds them would read as empty (Quest_UnusedConditions gave no rows of
         // Starfield.esm's 1,007, 1.0.6 too). Every field in them, and the lists above it, is Mutagen's to give.
         if (!SkipLayout(m, sig) && OutOfStepLists(k.Item1, k.Item2) is { Count: > 0 } outOfStep)
             foreach (var r in m.Expand(k.Item2))
@@ -2473,7 +2473,13 @@ internal sealed partial class ItemLocator
         // A color with no size in the schema is Mutagen's default binary color: R G B A
         int size = f.Size ?? (f.Kind == "ByteArray" ? content.Length - p : f.Kind == "Color" ? 4 : throw new NotFollowed($"{path}: the schema gives no size for a {f.Kind}"));
         if (p + size > content.Length) throw new NotFollowed($"{path}: {size} bytes at offset {p} run past the end of {Sig(x)} ({content.Length} bytes)");
-        if (f.Kind is "FormLink" or "FormLinkOrIndex" || f.LinkTo != null && size == 4) _link!(path, BinaryPrimitives.ReadUInt32LittleEndian(content[p..]), x, p);
+        if (f.Kind is "FormLink" or "FormLinkOrIndex" || f.LinkTo != null && size == 4)
+        {
+            uint stored = BinaryPrimitives.ReadUInt32LittleEndian(content[p..]);
+            if (OlderForms.OfOwner(f.Object, f.Name)) stored = OlderForms.InOwner(stored, _raw.FormId);
+            else if (OlderForms.Here.Any(o => o.Below == OlderForms.ActorValueLinks && o.Object == f.Object && o.Field == f.Name)) stored = OlderForms.ActorValue(stored, _raw.FormVersion);
+            _link!(path, stored, x, p);
+        }
         _values?.Value(path, f, x, p, p + size);
         return p + size;
     }
@@ -2554,7 +2560,7 @@ internal sealed partial class ItemLocator
         // Skyrim and Fallout 4: no field of a condition placed by their XML; Mutagen's hand-written reader followed by
         // ConditionParameters.HandLinks (GAPS S252)
         if (!_m.Ancestry(kind).Any(o => o.Fields.Any(f => f.LayoutOffsetNumber != null))
-            && ConditionParameters.HandLinks(_m, content, (name, v, lo) => _link!(at + ".Data" + (name.StartsWith('{') ? "" : ".") + name, v, s, lo), _inList))
+            && ConditionParameters.HandLinks(_m, content, (name, v, lo) => _link!(at + ".Data" + (name.StartsWith('{') ? "" : ".") + name, v, s, lo), _inList, _raw.FormVersion))
         {
             // A global condition's global: the FormID at 4, after the flags byte and Unknown1 (Skyrim's
             // FillBinaryFunctionParseCustom; Fallout 4's ConditionGlobal reader after the condition's own structs)

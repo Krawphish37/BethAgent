@@ -120,7 +120,8 @@ namespace BethAgent.Engine
                 var enums = nothing ? db.Model.Enums.Keys.Where(k => k.Contains(what, StringComparison.OrdinalIgnoreCase)).Take(4).ToList() : new List<string>();
                 var (problem, fix) = EngineLibs.ErrorParts(line, null, "describe <type> lists a record type's fields (describe WEAP); one word searches every field name (describe damage, or describe *ammo* for a word that is also a record type)");
                 // A name that is nothing at all: the nearest record types, by their letters
-                if (nothing && SchemaTypes.Default.Nearest(what) is { Count: > 0 } types)
+                // (not for a field an earlier BethAgent named so: the line says its name now)
+                if (nothing && !line.Contains(" since BethAgent ", StringComparison.Ordinal) && SchemaTypes.Default.Nearest(what) is { Count: > 0 } types)
                     fix = $"{BethAgent.SchemaGen.NearNames.Fix(types)}. describe <type> lists a type's fields; one word searches every field name (describe damage)";
                 if (enums.Count > 0) fix += $". Enums with that text in their name: {string.Join(", ", enums)}";
                 answer.Fail(problem, fix, 2);

@@ -73,6 +73,28 @@ namespace BethAgent.Index
 
         public bool Matches(ReadOnlySpan<byte> data) => Next(data, 0) >= 0;
 
+        /// <summary>The ID as the number of a Fallout 4 cell's previs file (RVIS), where another plugin's highest byte may stand before it: the
+        /// game takes the low three bytes, and the plugin that made the cell (seven installed cells: 000BE6:DLCCoast.esm in Wasteland
+        /// Illumination.esp). What it finds may be a cell of another plugin's: the record is read, as for any match.</summary>
+        public bool InPrevis(ReadOnlySpan<byte> data)
+        {
+            ReadOnlySpan<byte> n = stackalloc byte[] { (byte)'R', (byte)'V', (byte)'I', (byte)'S', 4, 0, (byte)_local, (byte)(_local >> 8), (byte)(_local >> 16) };
+            return data.IndexOf(n) >= 0;
+        }
+
+        /// <summary>The ID as the number an actor value had in the older games, which a Fallout 4 record below form version 78 holds in its place:
+        /// an actor value condition's first parameter, an equip slot's ANAM (Mutagen's ActorValueNumbers.cs; 000370 LeftMobilityCondition is
+        /// B4 in 04A7DB:Fallout4.esm). What it finds may be another thing: the record is read, as for any match.</summary>
+        public bool InOldActorValue(ReadOnlySpan<byte> data)
+        {
+            if (_local is < 0x2BC or >= 0x2BC + 206) return false;
+            uint n = (uint)_local - 0x2BC;
+            for (int at = 0; data[at..].IndexOf("CTDA"u8) is >= 0 and var i; at += i + 4)
+                if (at + i + 22 <= data.Length && System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(data[(at + i + 18)..]) == n) return true;
+            ReadOnlySpan<byte> anam = stackalloc byte[] { (byte)'A', (byte)'N', (byte)'A', (byte)'M', 4, 0, (byte)n, 0, 0, 0 };
+            return data.IndexOf(anam) >= 0;
+        }
+
         /// <summary>Where the first match at or after <paramref name="from"/> starts: the first of its four bytes. -1: none.</summary>
         public int Next(ReadOnlySpan<byte> data, int from)
         {
@@ -251,6 +273,16 @@ namespace BethAgent.Index
 
         enum Found : byte { Hit, NotInflated, NoLinkField }
 
+        /// <summary>A record that names actor values by their old numbers: Fallout 4's below form version 78.</summary>
+        static bool HoldsNumbers(ReadOnlySpan<byte> head)
+        {
+#if GAME_FALLOUT4
+            return head.Length >= 24 && BinaryPrimitives.ReadUInt16LittleEndian(head[20..]) < 78;
+#else
+            return false;
+#endif
+        }
+
         /// <summary>
         /// Whether a number written in decimal digits in one of the record's activity texts (ATAV: a Starfield perk's or
         /// challenge's activity, whose "Stream" lists the FormIDs it watches as "147489") is the FormID searched for. The
@@ -322,6 +354,7 @@ namespace BethAgent.Index
                 {
                     // (a link of a perk activity's text, written in decimal digits: read through Mutagen like any hit)
                     if (PluginHeader.SeparatedMasters && r.Data.IndexOf("ATAV"u8) >= 0 && InActivityText(r.Data, job.Pattern)) output.Add((r.Set, r.EntryIndex, Found.Hit));
+                    else if (!PluginHeader.SeparatedMasters && (job.Pattern.InPrevis(r.Data) || HoldsNumbers(r.Head) && job.Pattern.InOldActorValue(r.Data))) output.Add((r.Set, r.EntryIndex, Found.Hit));
                     return;
                 }
                 var noLink = job.NoLink?[r.Header.Signature];

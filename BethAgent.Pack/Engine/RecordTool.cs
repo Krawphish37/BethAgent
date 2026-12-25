@@ -22,18 +22,21 @@ namespace BethAgent.Engine
     public static class RecordTool
     {
         public const int DefaultChars = 24_000, LeastChars = 1_000, MostChars = 8_000_000;
-        static readonly string[] Views = { "card", "full", "fields", "json", "raw", "versions", "evidence", "verify" };
+        static readonly string[] Views = { "card", "full", "fields", "json", "raw", "versions", "game", "evidence", "verify" };
 
         public const string Help = """
-            record <record> [--plugin <plugin>] [--view card|full|fields|json|raw|versions|evidence|verify] [--fields <name,...>]
+            record <record> [--plugin <plugin>] [--view card|full|fields|json|raw|versions|game|evidence|verify] [--fields <name,...>]
                    [--max-chars N] [--cursor C] [--language <language>] [--allow-heavy | --allow-heavy=save-index]
               One record, read live from the plugin file through Mutagen. No database is read or built.
 
               record      a FormKey (0476C4:Starfield.esm), an EditorID (Eon), or a FormID with --plugin (0003C2).
-                          A name that fits more than one record lists them all and picks none.
+                          A name that fits more than one record lists them all and picks none. Two records of one plugin
+                          can share a FormKey, a fault of the plugin: the list gives the place of each in the file, and
+                          that names it (0x33A with --plugin).
                           A plugin's name (darkstar.esm), or a plugin file's path, is its plugin header (TES4): its flags,
                           HEDR (version, record count, next object ID), masters, author and the rest. The card, fields,
                           json, raw and evidence views take it (evidence: Flags, Stats.NumRecords, MasterReferences[0].Master).
+                          Starfield: with a master that isn't in Data, the card (its plain parts) and raw views do.
               --plugin    which plugin's version to read: a name in Data, or the path of a plugin file elsewhere.
                           Left out: the version the game uses (the last loaded plugin that holds the record). The answer says which.
               --view      card      (default) the fields that are set, with readable names; links as EditorID (FormID:plugin).
@@ -46,6 +49,9 @@ namespace BethAgent.Engine
                           raw       the record as the file has it: its header and every subrecord's bytes (a subrecord of over 64 bytes is cut;
                                     --fields <signature,...> shows those subrecords alone and whole: --fields DATA)
                           versions  every plugin that holds the record, in load order, the winner marked
+                          game      Fallout 4 and Starfield, for the records the game doesn't take whole from the last plugin:
+                                    a location's lists added up over every plugin, the navmesh map by plugin, every record of
+                                    a game setting's or default object's name, a topic's lines in order (Starfield)
                           evidence  for the fields named with --fields: the file's bytes beside the Mutagen field and the xEdit path
                           verify    the JSON turned back into a record, written by Mutagen, compared with the file's bytes
               --max-chars the answer is cut to about this many characters (default 24,000). The [more] line gives the cursor for the rest.
@@ -110,7 +116,7 @@ namespace BethAgent.Engine
         {
             try { Run(ask, answer); }
             catch (RecordException e) { FailRecord(answer, e); }
-            catch (FileNotFoundException e) { answer.Fail(e.Message.Split('\n')[0], "set the Data folder with SetData, or the BETHAGENT_DATA environment variable"); }
+            catch (FileNotFoundException e) { answer.NoData(e); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
             {
                 answer.Fail($"the record couldn't be read ({e.Message.TrimEnd('.')})", "ask again; if it stays, run loadorder problems to see which plugin is at fault");
@@ -214,7 +220,14 @@ namespace BethAgent.Engine
 
             for (int attempt = 0; ; attempt++)
             {
-                var pick = RecordPick.Resolve(eng, ask.Record, ask.Plugin, answer, "record");
+                // A setting's name is what the game goes by: every record of it is shown, so none has to be picked (GAPS S292)
+                if (view == "game" && ask.Plugin == null && GameHas.ByName(eng.Index, ask.Record.Trim().Trim('"', '\'')) is { } setting)
+                {
+                    GameView(eng, setting, answer, offset, maxChars, question);
+                    answer.Source(eng.AllSource()); answer.Source(eng.LoadOrderSource());
+                    return;
+                }
+                var pick = RecordPick.Resolve(eng, ask.Record, ask.Plugin, answer, "record", oneOfTwo: view is not ("versions" or "game"));
                 if (pick == null) return;
                 // Problems of the plugin the record is read from lead the notes; one that can't be read at all is an error
                 if (!ProblemNotes.Add(answer, new[] { (pick.Ix, pick.Plugin, pick.ByPath ? (string?)pick.Plugin.Path : null) }, required: true)) return;
@@ -224,6 +237,15 @@ namespace BethAgent.Engine
                 if (view == "versions")
                 {
                     VersionsView(eng, pick, answer, schema, offset, maxChars, question);
+                    Sources(eng, pick, answer, withLoadOrder: true);
+                    return;
+                }
+
+                if (view == "game")
+                {
+                    if (pick.ByPath) { answer.Fail("the game view shows what the loaded plugins give together, and the plugin named is outside Data", "leave the plugin out", 2); return; }
+                    GameView(eng, pick.Ref, answer, offset, maxChars, question);
+                    if (answer.Failed) return;
                     Sources(eng, pick, answer, withLoadOrder: true);
                     return;
                 }
@@ -305,11 +327,12 @@ namespace BethAgent.Engine
                         head = 3;
                         if (asGame)
                         {
-                            if (info.EditorId == null && rec.Record.EditorID is { Length: > 0 } named) lines[0] = $"{named} ({info.FormKey})";   // (left to the version under it)
+                            if (info.EditorId != rec.Record.EditorID && rec.Record.EditorID is { Length: > 0 } named) lines[0] = $"{named} ({info.FormKey})";   // (left to the version under it)
                             lines[2] += $" Shown laid together: {PartialForms.Say(engine.Index, chain!)}.";
-                            answer.Note($"The version that wins is a partial form (header flag 0x4000): it holds only what {pick.Plugin.Name} changes. Its fields are shown laid over the version before it in the load order; the game may use less of it than that. What {pick.Plugin.Name} holds itself: record {info.FormKey} --plugin \"{pick.Plugin.Name}\" (plugin: \"{pick.Plugin.Name}\").");
+                            answer.Note($"The version that wins is a partial form (header flag 0x4000): it holds only what {pick.Plugin.Name} changes. It is shown laid over the version before it in the load order. {PartialForms.GameTakes(info.Signature)} What {pick.Plugin.Name} holds itself: record {info.FormKey} --plugin \"{pick.Plugin.Name}\" (plugin: \"{pick.Plugin.Name}\").");
                         }
                         else if (Mutagen.Bethesda.Plugins.Records.PartialFormMixIn.IsPartialForm(rec.Record)) answer.Note(PartialNote(eng, pick, chain));
+                        if (view is "card" or "json" or "fields") foreach (var n in GameHas.Notes(pick.Ix, pick.Ref, winner: !pick.ByPath && pick.IsWinner && ask.Plugin == null)) answer.Note(n);
                         switch (view)
                         {
                             case "card":
@@ -468,6 +491,25 @@ namespace BethAgent.Engine
                 under = v.Holders.Where(h => (eng.Index.Plugins[h.Plugin].Segment![h.Entry].Flags & PartialForms.Flag) == 0).Select(h => eng.Index.Plugins[h.Plugin]).Where(p => p.InPlay && p.Order.Position < rank && p.Name != pick.Plugin.Name).OrderBy(p => p.Order.Position).LastOrDefault()?.Name;
             }
             return says + (under == null ? "" : $" The last whole version before it is {under}'s: record {pick.Info.FormKey} --plugin \"{under}\" (plugin: \"{under}\").");
+        }
+
+        /// <summary>What the game has of a record it doesn't take whole from the last plugin (GAPS S292).</summary>
+        static void GameView(EngineIndex eng, RecordRef r, EngineAnswer answer, int offset, int maxChars, string question)
+        {
+            var info = eng.Index.Describe(r);
+            string type = $"{SchemaTypes.Default.Label(info.Signature)}";
+            var view = GameHas.View(eng.Index, r, key => eng.Index.Versions(key) is { } v ? ProblemNotes.Label(eng.Index.Describe(v.Winner >= 0 ? v.Holders[v.Winner] : v.Holders[0])) : key);
+            if (view is not { } has)
+            {
+                answer.Fail($"nothing is known that the game takes for a {type} from elsewhere than the version that wins", $"the card view shows that version (record {info.FormKey}); versions lists the plugins that hold it", 2);
+                return;
+            }
+            var lines = new List<string> { ProblemNotes.Label(info) };
+            lines.AddRange(has.Head);
+            int head = lines.Count;
+            lines.AddRange(has.Rows);
+            if (offset > 0 && offset >= lines.Count - head) { answer.Fail($"the cursor points past the end ({lines.Count - head:N0} lines)", "leave the cursor out to start over", 2); return; }
+            answer.Lines(lines, head, offset, maxChars, next => Cursors.Make(next, question));
         }
 
         // ---------------------------------------------------------------- Versions

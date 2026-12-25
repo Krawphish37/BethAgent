@@ -215,8 +215,9 @@ static class MaterialFileTests
         foreach (var d in past) log.Append("  past its summary: ").Append(d).Append('\n');
         foreach (var n in lostNames.OrderBy(n => n, StringComparer.OrdinalIgnoreCase)) log.Append("  nowhere: ").Append(n).Append('\n');
         ctx.WriteReport("materials-files.txt", log.ToString());
-        Check(read >= 3000 && withInherited >= 500, $"{N(read)} material files read, {N(withInherited)} with an inherited texture: fewer than this Data folder held when the test was written (3,762 and 1,018)");
-        Check(withSummary >= 2000 && summaryInherited >= 1000 && summaryHeld >= withSummary - 40,
+        // How many there are goes with the mods installed (3,762 and 1,018 on 2026-12-16, 1,237 and 210 on 2026-12-24): enough of them to mean something
+        Check(read >= 500 && withInherited >= 100, $"{N(read)} material files read, {N(withInherited)} with an inherited texture: too few in this Data folder for the test to mean anything");
+        Check(withSummary >= 300 && summaryInherited >= 100 && summaryHeld >= withSummary - 40,
             $"{N(withSummary)} material files have a summary, {N(summaryInherited)} of its textures are inherited ones, and {N(summaryHeld)} files list every texture of their summary: fewer than when the test was written (2,617, 1,339, 2,588)");
         Check(summaryLost.Count == 0, $"{N(summaryLost.Count)} textures a file's summary names, and an object of the file itself names, aren't listed: {string.Join(" | ", summaryLost.Take(3))}");
         parts.Add($"{N(read)} material files of Data read with what they inherit ({N(withInherited)} inherit a texture; {N(lostFiles)} name a parent or part that is nowhere); {N(summaryHeld)} of the {N(withSummary)} with the Creation Kit's summary of their layers list every texture it names ({N(summaryInherited)} of them inherited), and what the other {N(withSummary - summaryHeld)} leave out is what they inherited when the summary was written ({N(summaryParentLost)} with a parent that isn't in Data, {N(withSummary - summaryHeld - summaryParentLost)} whose parents give other textures now): none of it is named by an object of the file itself");
@@ -292,7 +293,7 @@ static class MaterialFileTests
             log.Append($"the single-material view against the report: {N(compared)} material files of {string.Join(", ", asked)}, {N(viewInherited)} with an inherited texture, {N(viewDiffer.Count)} differ\n");
             foreach (var d in viewDiffer) log.Append("  view: ").Append(d).Append('\n');
             ctx.WriteReport("materials-files.txt", log.ToString());
-            Check(compared >= 100 && viewInherited >= 20, $"only {N(compared)} material files were held against the view, {N(viewInherited)} with an inherited texture");
+            Check(compared >= 50 && viewInherited >= 5, $"only {N(compared)} material files were held against the view, {N(viewInherited)} with an inherited texture");
             Check(viewDiffer.Count == 0, $"the single-material view lists other textures than the report for {N(viewDiffer.Count)} of {N(compared)} material files: {string.Join(" | ", viewDiffer.Take(3))}");
 
             // The decal made from another file: its texture set shows its own normal map and what the parent file gives

@@ -285,6 +285,8 @@ public static class FieldLookup
                 Note = "read from Mutagen's record: a property Mutagen adds beyond its XML, which the record's JSON doesn't carry",
             };
         }
+        if (card.NotHeld?.Invoke(path) is { } why)
+            return new FieldValue { Asked = asked, Path = path, Kind = def.Kind, Signature = def.Subrecord, Readable = def.Readable, Note = "not held by this record: " + why };
         var (json, text) = DefaultOf(schema, def);
         return new FieldValue
         {
@@ -444,8 +446,14 @@ public static class FieldLookup
             case Half h: return Number(Mutagen.Bethesda.Serialization.Newtonsoft.JsonScalarText.Format(h));
             case string text: return Str(text);
             case Mutagen.Bethesda.Plugins.FormKey key: return Str(key.IsNull ? "Null" : key.ToString());
+            // (a decal's white, a weather's thunder of 1, a material's downward projection: from 0.55.0-rebuild.9 on)
+            case System.Drawing.Color c: return Str((c.A == 255 ? "#" : $"#{c.A:X2}") + $"{c.R:X2}{c.G:X2}{c.B:X2}");
+            case Noggog.Percent p: return Number(Mutagen.Bethesda.Serialization.Newtonsoft.JsonScalarText.Format(p.Value));
+            case Noggog.P2Float p2: return Str($"{Plain(p2.X)}, {Plain(p2.Y)}");
+            case Noggog.P3Float p3: return Str($"{Plain(p3.X)}, {Plain(p3.Y)}, {Plain(p3.Z)}");
             default: return null;
         }
+        static string Plain(float x) => x.ToString("R", CultureInfo.InvariantCulture);
         // A float's token as the JSON holds it: a number, or a text with its quotes
         static (JsonNode?, string?) Number(string token) => token.StartsWith('"') ? (JsonNode.Parse(token), token[1..^1]) : Raw(token);
     }
@@ -546,7 +554,7 @@ public static class FieldLookup
         // Where Mutagen's reader read the value: the record's value positions (C60), for every value (a list item's, a
         // translated text's, a gendered half's, one hand-written code places, the plugin header's: C82), each slice read
         // back and held against Mutagen's value
-        CardField? leaf = value.IsSet ? value.Field : value.IsDefault ? DefaultLeaf(card, value) : null;
+        CardField? leaf = value.IsSet ? value.Field : value.IsDefault ? DefaultLeaf(card, value, row.Def.Custom) : null;
         ItemPlace? place = leaf == null || leaf.Children != null || positionsOf?.Invoke(raw) is not { } positions ? null
             : ItemLocator.FromPositions(schema, row.Def, leaf, raw, positions, formIdOf, label, textOf, positionPath);
         string? subrecord = place is { Located: true } ? raw.Subrecords[place.Subrecord].Signature : row.Subrecord;
@@ -802,11 +810,14 @@ public static class FieldLookup
     }
 
     /// <summary>A value the record's JSON leaves out at its default, inside a list item the record has: a card field
-    /// for it under that item, so its bytes can be found and checked like any other (Mutagen writes it all the same).</summary>
-    static CardField? DefaultLeaf(Card card, FieldValue value)
+    /// for it under that item, so its bytes can be found and checked like any other (Mutagen writes it all the same). And a
+    /// field of the record itself that hand-written code reads (<paramref name="custom"/>): an old form may have it somewhere
+    /// else than the schema says (the light of 078C57:Skyrim.esm was shown beside the bytes of its force).</summary>
+    static CardField? DefaultLeaf(Card card, FieldValue value, bool custom)
     {
         int dot = value.Path.LastIndexOf('.');
-        if (dot < 0 || value.Json == null) return null;
+        if (value.Json == null) return null;
+        if (dot < 0) return custom ? new CardField { Name = value.Path, Readable = value.Readable ?? value.Path, Kind = value.Kind ?? "", Signature = value.Signature, Json = value.Json, Text = value.Text, IsDefault = true } : null;
         string parentPath = value.Path[..dot], name = value.Path[(dot + 1)..];
         var parent = Find(card.Fields, parentPath);
         if (parent?.Children == null) return null;

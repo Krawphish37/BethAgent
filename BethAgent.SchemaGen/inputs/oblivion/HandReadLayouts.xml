@@ -169,13 +169,46 @@
     <Sub sig="PGAG" optional="true"><Bytes field="PGAG" /></Sub>
   </Record>
 
-  <!-- REFR (Records/Major Records/PlacedObject.cs): XSED's first byte is the SpeedTree seed, any bytes after it Unknown
-       (FillBinarySpeedTreeSeedCustom; 573 of Oblivion.esm's XSED are 4 bytes); an ONAM, whatever it holds, makes
+  <!-- SKIL (Records/Major Records/SkillRecord.cs, from 0.55.0-rebuild.9): the skill's actor value, twice; a mod's own skill has the
+       FormID of the item that stands for it in its place (a number above 255, but not -1). -->
+  <Record sig="SKIL" object="SkillRecord">
+    <Sub sig="INDX" optional="true">
+      <Peek offset="0" type="U32" name="number" />
+      <Switch on="number">
+        <Case value="0..255,4294967295"><I32 field="Skill" /><Null field="ActorValueItem" /></Case>
+        <Default><FormID field="ActorValueItem" /></Default>
+      </Switch>
+    </Sub>
+    <Sub sig="DATA" optional="true" field="Data">
+      <Peek offset="0" type="U32" name="number" />
+      <Switch on="number">
+        <Case value="0..255,4294967295"><I32 field="Action" /><Null field="ActorValueItem" /></Case>
+        <Default><FormID field="ActorValueItem" /></Default>
+      </Switch>
+      <I32 field="Attribute" />
+      <I32 field="Specialization" />
+      <F32 field="UseValueFirst" />
+      <F32 field="UseValueSecond" />
+    </Sub>
+  </Record>
+
+  <!-- IDLE ANAM (Records/Major Records/IdleAnimation.cs, from 0.55.0-rebuild.9): the group section in the low 7 bits, bit 7 a flag. -->
+  <Record sig="IDLE" object="IdleAnimation">
+    <Sub sig="ANAM" optional="true">
+      <U8 name="section" field="AnimationGroupSection" encoding="drop:7" />
+      <Bit of="section" index="7" field="NoFileRequired" />
+    </Sub>
+  </Record>
+
+  <!-- REFR (Records/Major Records/PlacedObject.cs): XSED is the SpeedTree seed, a byte or four (FillBinarySpeedTreeSeedCustom;
+       573 of Oblivion.esm's are 4 bytes; one of 2 or 3, which no file has, gives its first byte); an ONAM, whatever it holds, makes
        OpenByDefault true (FillBinaryOpenByDefaultCustom; the overlay keeps only where it is). -->
   <Record sig="REFR" object="PlacedObject">
     <Sub sig="XSED" optional="true">
-      <U8 field="SpeedTreeSeed" />
-      <IfMore><Bytes field="Unknown" /></IfMore>
+      <Switch on="#length">
+        <Case value="1"><U8 field="SpeedTreeSeed" /></Case>
+        <Default><U32 field="SpeedTreeSeed" /></Default>
+      </Switch>
     </Sub>
     <Sub sig="ONAM" optional="true"><Const field="OpenByDefault" value="True" /></Sub>
   </Record>
@@ -248,7 +281,7 @@
       <I32 field="Unknown" />
       <U32 field="RefCount" />
       <I32 field="CompiledSize" />
-      <U32 field="VariableCount" />
+      <U32 field="LastVariableIndex" />
       <U32 field="Type" />
     </Sub>
   </Record>

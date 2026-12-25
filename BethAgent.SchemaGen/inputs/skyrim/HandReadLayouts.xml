@@ -366,22 +366,22 @@
     <IfMore><Color field="Specular" /><F32 field="Scale" /></IfMore>
   </Define>
   <!-- FSTS (Records/Major Records/FootstepSet.cs, FillBinaryCountCustom and GetListCounts): XCNT holds five counts (it
-       must be 20 bytes), DATA the five lists' FormIDs one list after the other, in the lists' order; a DATA longer
-       than the counts say is passed over to its end. -->
+       must be 20 bytes), DATA the five lists' FormIDs from the back: the last list first, and each list's last footstep
+       first (0.55.0-rebuild.9); a DATA longer than the counts say is passed over to its end. -->
   <Record sig="FSTS" object="FootstepSet">
     <Sub sig="XCNT">
       <U32 name="walk" />
       <U32 name="run" />
-      <U32 name="walkAlt" />
-      <U32 name="runAlt" />
-      <U32 name="walkAlt2" />
+      <U32 name="sprint" />
+      <U32 name="sneak" />
+      <U32 name="swim" />
     </Sub>
     <Sub sig="DATA" at="cursor">
-      <Repeat count="$walk" field="WalkForwardFootsteps"><FormID field="FormKey" /></Repeat>
-      <Repeat count="$run" field="RunForwardFootsteps"><FormID field="FormKey" /></Repeat>
-      <Repeat count="$walkAlt" field="WalkForwardAlternateFootsteps"><FormID field="FormKey" /></Repeat>
-      <Repeat count="$runAlt" field="RunForwardAlternateFootsteps"><FormID field="FormKey" /></Repeat>
-      <Repeat count="$walkAlt2" field="WalkForwardAlternateFootsteps2"><FormID field="FormKey" /></Repeat>
+      <Repeat count="$swim" field="SwimFootsteps" reversed="true"><FormID field="FormKey" /></Repeat>
+      <Repeat count="$sneak" field="SneakFootsteps" reversed="true"><FormID field="FormKey" /></Repeat>
+      <Repeat count="$sprint" field="SprintFootsteps" reversed="true"><FormID field="FormKey" /></Repeat>
+      <Repeat count="$run" field="RunForwardFootsteps" reversed="true"><FormID field="FormKey" /></Repeat>
+      <Repeat count="$walk" field="WalkForwardFootsteps" reversed="true"><FormID field="FormKey" /></Repeat>
       <IfMore><Bytes why="past the counted FormIDs: Mutagen moves to the subrecord's end" /></IfMore>
     </Sub>
   </Record>
@@ -554,7 +554,7 @@
         <Sub sig="CNAM" optional="true">
           <Switch on="dataType">
             <Case value="Bool"><U8 field="Data" /></Case>
-            <Case value="Int"><U32 field="Data" /></Case>
+            <Case value="Int"><I32 field="Data" /></Case>
             <Case value="Float,ObjectList"><F32 field="Data" /></Case>
           </Switch>
         </Sub>
@@ -567,8 +567,8 @@
         <Default />
       </Switch>
     </Segments>
-    <Segments start="UNAM" field="Data" key="I8" reader="generated" at="cursor">
-      <Sub sig="UNAM"><I8 name="key" /></Sub>
+    <Segments start="UNAM" field="Data" key="U8" reader="generated" at="cursor">
+      <Sub sig="UNAM"><U8 name="key" /></Sub>
       <Sub sig="BNAM" optional="true" at="cursor"><ZString field="Name" /></Sub>
       <Sub sig="PNAM" optional="true" at="cursor"><I32 field="Flags" /></Sub>
     </Segments>
@@ -579,8 +579,8 @@
       <Sub sig="PFO2" optional="true" at="cursor" field="FlagsOverrideUnused"><Use name="PackageFlagsOverride" /></Sub>
       <Generated sigs="PFOR" />
     </Segments>
-    <Segments start="UNAM" field="Data" key="I8" reader="generated" at="cursor">
-      <Sub sig="UNAM"><I8 name="key" /></Sub>
+    <Segments start="UNAM" field="Data" key="U8" reader="generated" at="cursor">
+      <Sub sig="UNAM"><U8 name="key" /></Sub>
       <Sub sig="BNAM" optional="true" at="cursor"><ZString field="Name" /></Sub>
       <Sub sig="PNAM" optional="true" at="cursor"><I32 field="Flags" /></Sub>
     </Segments>
@@ -717,8 +717,8 @@
       <U32 name="coverTriangles" />
       <Bytes length="$coverTriangles*2" why="each cover triangle's int16 index: Mutagen sets that triangle's IsCover" />
       <U32 field="NavmeshGridDivisor" />
-      <F32 field="MaxDistanceX" />
-      <F32 field="MaxDistanceY" />
+      <F32 field="GridCellSizeX" />
+      <F32 field="GridCellSizeY" />
       <P3F32 field="Min" />
       <P3F32 field="Max" />
       <Bytes field="NavmeshGrid" />
@@ -733,7 +733,7 @@
   </Record>
   <!-- NAVI NVMI, one map info (MapInfos, NavigationMapInfo; BethAgent's own, from the decompiled 0.55.0-rebuild.2
        NavigationMapInfoBinaryCreateTranslation, GAPS S252): the navigation mesh, Unknown, the point and
-       PreferredMergesFlag; three lists, each a uint32 count and its items (MergedTo and PreferredMerges, FormIDs;
+       PreferredPercent; three lists, each a uint32 count and its items (StandardLinks and PreferredLinks, FormIDs;
        LinkedDoors, an int32 and the door); then, when bytes are left: the island (FillBinaryIslandCustom: a byte, and when
        it isn't 0 the island's min and max, a uint32 count and its triangles, a uint32 count and its vertices), Unknown2,
        and the parent (GetParent): a FormID, null making a NavigationMapInfoCellParent (that null as the int32 Unused,
@@ -743,11 +743,11 @@
       <FormID field="NavigationMesh" />
       <I32 field="Unknown" />
       <P3F32 field="Point" />
-      <U32 field="PreferredMergesFlag" />
-      <U32 name="mergedTo" />
-      <Repeat count="$mergedTo" field="MergedTo"><FormID field="." /></Repeat>
-      <U32 name="preferredMerges" />
-      <Repeat count="$preferredMerges" field="PreferredMerges"><FormID field="." /></Repeat>
+      <F32 field="PreferredPercent" />
+      <U32 name="standardLinks" />
+      <Repeat count="$standardLinks" field="StandardLinks"><FormID field="." /></Repeat>
+      <U32 name="preferredLinks" />
+      <Repeat count="$preferredLinks" field="PreferredLinks"><FormID field="." /></Repeat>
       <U32 name="linkedDoors" />
       <Repeat count="$linkedDoors" field="LinkedDoors">
         <I32 field="Unknown" />
@@ -790,7 +790,7 @@
        set, the placed object and the spawn projectile; Force, Damage, Radius, ISRadius (40 bytes); VerticalOffsetMult
        (44); the flags (48); the sound level (52). Two older forms (ExplosionStoredData.FormOf): up to form version 28 in
        40 or 44 bytes, Fallout 3's order (Force, Damage, Radius, the light, Sound1, the flags, ISRadius, the impact data
-       set, Sound2, then Unknown); up to form version 30 in 48 bytes, today's order without VerticalOffsetMult. The flags
+       set, Sound2, the sound level, then Unknown, 4 bytes or none); up to form version 30 in 48 bytes, today's order without VerticalOffsetMult. The flags
        and the sound level are passed over here (Mutagen's Flags reader). -->
   <Record sig="EXPL" object="Explosion">
     <Sub sig="DATA" optional="true">
@@ -807,6 +807,7 @@
               <F32 field="ISRadius" />
               <FormID field="ImpactDataSet" />
               <FormID field="Sound2" />
+              <Bytes length="4" why="the sound level, as Mutagen's reader takes it" />
               <Bytes field="Unknown" />
             </Case>
             <Default>

@@ -117,7 +117,8 @@ public sealed partial class Comparer
         var versions = Index.Versions(formKey) ?? throw new CompareException($"no plugin in Data holds {formKey}", "check the FormKey: six digits, a colon, the plugin that owns the record");
         HeaderIndex.TryParseFormKey(formKey, out var owner, out _);
         var holders = versions.Holders.Select(h => (Ref: h, Plugin: Index.Plugins[h.Plugin])).ToList();
-        var sides = holders.Select(h => Session.Side(h.Plugin.Name)).ToArray();
+        // (one that can't be read, a Starfield plugin whose master isn't there, isn't opened: its row says so, and the others are compared; GAPS S309)
+        var sides = holders.Where(h => !(h.Plugin.Problems.MissingMasters.Count > 0 && PluginHeader.SeparatedMasters)).Select(h => Session.Side(h.Plugin.Name)).ToArray();
 
         var result = Run(sides, () =>
         {

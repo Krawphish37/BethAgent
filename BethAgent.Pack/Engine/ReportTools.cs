@@ -74,10 +74,13 @@ namespace BethAgent.Engine
                     };
                 if (EngineAnswer.JsonMode)
                 {
+                    int most = Math.Max(maxChars, 200_000);
+                    result.JsonStart = start; result.JsonRoom = most; result.JsonDetail = a.Flag("detail");
                     var o = result.ToJson();
+                    if (result.JsonPage is { } part && (part.Next >= 0 || start > 0))
+                        answer.More = new MoreInfo { From = start + 1, Shown = part.Shown, Total = part.Total, Unit = part.Noun, Cursor = part.Next >= 0 ? Cursors.Make(part.Next, question) : null };
                     o.Remove("notes"); o.Remove("source"); o.Remove("cost");
                     string json = o.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
-                    int most = Math.Max(maxChars, 200_000);
                     if (json.Length > most)
                     { answer.Fail($"the structured form of this report is {json.Length:N0} characters, more than the {most:N0} allowed", "ask for the text form, which comes in pages; or narrow the question; or raise max_chars", 2); return; }
                     answer.Line(json);
@@ -100,7 +103,7 @@ namespace BethAgent.Engine
             catch (ReportException e) { answer.Fail(e.Message.Replace("\r", "").Replace("\n", "; "), e.Fix ?? "check the names: find shows what a FormID or EditorID is, loadorder lists the plugins"); }
             catch (CompareException e) { answer.Fail(e.Message.Replace("\r", "").Replace("\n", "; "), e.Fix ?? "check the names: find shows what a FormID or EditorID is, loadorder lists the plugins"); }
             catch (RecordException e) { answer.Fail(e.Message.Split('\n')[0], "ask again; loadorder problems lists what is wrong with a plugin"); }
-            catch (FileNotFoundException e) { answer.Fail(e.Message.Split('\n')[0], "check the name or the path; set the Data folder with SetData, or the BETHAGENT_DATA environment variable"); }
+            catch (FileNotFoundException e) { answer.NoData(e); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
             {
                 answer.Fail($"the report couldn't be made ({e.Message.Split('\n')[0].TrimEnd('.')})", "ask again; if it stays, loadorder problems shows which plugin is at fault");
@@ -156,7 +159,7 @@ namespace BethAgent.Engine
 
         // ---------------------------------------------------------------- check
         public const string CheckHelp = """
-            check <plugin> [--what records|itm|assets|materials|roundtrip|all] [--world] [--beside] [--like-xedit] [--detail]
+            check <plugin> [--what records|itm|rules|assets|materials|roundtrip|all] [--world] [--beside] [--like-xedit] [--detail]
                    [--max-chars N] [--cursor C] [--all] [--allow-heavy] [--json]
               Is this plugin built right? Read live from the plugin file. No database is read or built.
 
@@ -168,6 +171,9 @@ namespace BethAgent.Engine
                                    in the plugin outside plain ASCII (it reads one way as code page 1252, and another as UTF-8)
                         itm        only the overrides that change nothing, every one; a row names the record header's numbers
                                    that differ from the master's (form version, version control): xEdit may not call it an ITM
+                        rules      only the game's own rules (Fallout 4, Starfield, New Vegas, Fallout 3): what a record says
+                                   and the game doesn't do, and what the player loses. It takes a set too: check @loaded
+                                   --what rules looks at every plugin of the load order in one call. records has them for one
                         assets     every file path on the plugin's records, held against the loose files and the archives in Data
                         materials  the plugin's meshes, their materials and those materials' textures: what is missing
                                    (Starfield; in the other games the answer says why there is nothing to check)
@@ -192,7 +198,7 @@ namespace BethAgent.Engine
 
         static readonly string[] CheckKnown = { "plugin", "what", "world", "beside", "allow_heavy", "all", "like_xedit", "detail", "max_chars", "cursor", "language" };
         static readonly VerbSpec CheckSpec = Spec("check", new[] { "plugin" }, new[] { "what" }, new[] { "world", "beside", "allow_heavy", "all", "like_xedit" });
-        static readonly string[] CheckParts = { "records", "itm", "assets", "materials", "roundtrip" };
+        static readonly string[] CheckParts = { "records", "itm", "rules", "assets", "materials", "roundtrip" };
 
         public static void CheckTool(IReadOnlyDictionary<string, JsonElement> args)
         {
@@ -219,6 +225,13 @@ namespace BethAgent.Engine
                 parts.Add(part);
             }
             parts = parts.Distinct().ToList();
+            // The games' rules alone, over one plugin or a set
+            if (parts.Contains("rules"))
+            {
+                if (parts.Count > 1) { answer.Fail("check: rules was asked for with other parts", "ask for it alone: it takes a set of plugins (check @loaded --what rules); records has the same rules for one plugin", 2); return; }
+                Report(answer, a, "check", CheckKnown, s => new GameRules(s).Over(plugin));
+                return;
+            }
             // A game with no materials says so when they are asked for by themselves; among other parts they are left out, said (GAPS S279)
             if (parts.Count > 1 && MaterialsReport.NotInThisGame is { } noMaterials && parts.Remove("materials")) answer.Note($"The part materials was left out: {noMaterials}.");
             bool allow = a.Flag("allow_heavy"), world = a.Flag("world"), beside = a.Flag("beside"), detail = a.Flag("detail"), xedit = a.Flag("like_xedit");
@@ -373,6 +386,7 @@ namespace BethAgent.Engine
             Directory.CreateDirectory(folder);
             if (File.Exists(written)) File.Delete(written);
             var clock = Stopwatch.StartNew();
+            var files = BethAgent.Records.StringFiles.FileSystemOf(eng.DataFolder);
             var lines = new List<string>();
             string mutagen = (typeof(GameMod).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false).FirstOrDefault()
                 as System.Reflection.AssemblyInformationalVersionAttribute)?.InformationalVersion.Split('+')[0] ?? "?";
@@ -383,18 +397,21 @@ namespace BethAgent.Engine
                 // Only Starfield needs a load order to read a plugin (no masters of other kinds whose FormIDs are laid out differently).
                 IGameModGetter mod = GameMod.Create(GameInfo.ModRelease).FromPath(side.ReadPath).Construct();
                 using var closer = mod as IDisposable;
-                // Written as read: every master the header lists (one no record points at too), and the header's own counts
-                mod.BeginWrite.ToPath(written).WithLoadOrderFromHeaderMasters().WithDataFolder(eng.DataFolder)
+                // Written as read: every master the header lists (one no record points at too), the header's own counts, and its lists of
+                // overridden and transient records, which a save would complete (Mutagen from 0.55.0-rebuild.9 on)
+                mod.BeginWrite.ToPath(written).WithLoadOrderFromHeaderMasters().WithDataFolder(eng.DataFolder).WithFileSystem(files)
                     .WithExtraIncludedMasters(mod.ModHeader.MasterReferences.Select(m => m.Master))
                     .WithRecordCount(Mutagen.Bethesda.Plugins.Binary.Parameters.RecordCountOption.NoCheck)
+                    .WithOverriddenFormsOption(Mutagen.Bethesda.Plugins.Binary.Parameters.OverriddenFormsOption.NoCheck).WithTransientTypesOption(Mutagen.Bethesda.Plugins.Binary.Parameters.TransientTypesOption.NoCheck)
                     .NoNextFormIDProcessing()
                     .WriteAsync().GetAwaiter().GetResult();
 #else
-                using var mod = GameMod.Create(GameInfo.ModRelease).FromPath(side.ReadPath).WithLoadOrderFromHeaderMasters().WithDataFolder(eng.DataFolder).Construct();
+                using var mod = GameMod.Create(GameInfo.ModRelease).FromPath(side.ReadPath).WithLoadOrderFromHeaderMasters().WithDataFolder(eng.DataFolder).WithFileSystem(files).Construct();
                 // Written as read: the header's counts (records, interior cells) and next FormID are the file's own, not
                 // recounted, so a plugin whose header count is stale still compares equal when Mutagen holds all of it
-                mod.BeginWrite.ToPath(written).WithLoadOrderFromHeaderMasters().WithDataFolder(eng.DataFolder)
+                mod.BeginWrite.ToPath(written).WithLoadOrderFromHeaderMasters().WithDataFolder(eng.DataFolder).WithFileSystem(files)
                     .WithRecordCount(Mutagen.Bethesda.Plugins.Binary.Parameters.RecordCountOption.NoCheck)
+                    .WithOverriddenFormsOption(Mutagen.Bethesda.Plugins.Binary.Parameters.OverriddenFormsOption.NoCheck).WithTransientTypesOption(Mutagen.Bethesda.Plugins.Binary.Parameters.TransientTypesOption.NoCheck)
                     .NoNextFormIDProcessing()
                     .WriteAsync().GetAwaiter().GetResult();
 #endif
@@ -411,18 +428,23 @@ namespace BethAgent.Engine
             // The plugin was in memory whole: give that back before anything else is read
             if (mb > 16) EngineLibs.GiveBackMemory();
             long bytes = new FileInfo(side.ReadPath).Length, writtenBytes = new FileInfo(written).Length;
-            long at = FirstDifference(side.ReadPath, written);
+            // The next free number of a text (TES4 INTV): Mutagen raises one that is too low when it saves, and gives every text a number of
+            // its own. It would hide the first difference that tells something
+            var (own, copied) = (NextText(side.ReadPath), NextText(written));
+            bool raised = own is { } o && copied is { } c && o.At == c.At && c.Value > o.Value;
+            long at = FirstDifference(side.ReadPath, written, raised ? own!.Value.At : -1);
+            string next = raised ? $" The header's number for the next text (INTV) isn't counted: {own!.Value.Value:N0} in the file, {copied!.Value.Value:N0} in the copy, as Mutagen raises it above every number it gave a text." : "";
             long peak;
             using (var me = Process.GetCurrentProcess()) peak = me.PeakWorkingSet64 / 1048576;
             answer.Read($"{side.Name} whole, then its copy as Mutagen {mutagen} wrote it ({clock.Elapsed.TotalSeconds:0.0} s; this program's peak {peak:N0} MB)");
             if (at < 0)
             {
-                lines.Add($"Round trip of {side.Name}: IDENTICAL. Read and written through Mutagen {mutagen}, the copy equals the file byte for byte: {bytes:N0} bytes, {p.Segment?.Count ?? 0:N0} records.");
+                lines.Add($"Round trip of {side.Name}: IDENTICAL. Read and written through Mutagen {mutagen}, the copy equals the file byte for byte: {bytes:N0} bytes, {p.Segment?.Count ?? 0:N0} records.{next}");
                 // Nothing is kept after an identical result: the copy, and the string files Mutagen writes beside a localized plugin
                 Remove(folder);
                 return (lines, true);
             }
-            lines.Add($"Round trip of {side.Name}: DIFFERENT. Read and written through Mutagen {mutagen}, the copy differs from the file: the first different byte is at {at:N0} (0x{at:X}). The file has {bytes:N0} bytes, the copy {writtenBytes:N0}.");
+            lines.Add($"Round trip of {side.Name}: DIFFERENT. Read and written through Mutagen {mutagen}, the copy differs from the file: the first different byte is at {at:N0} (0x{at:X}). The file has {bytes:N0} bytes, the copy {writtenBytes:N0}.{next}");
             if (!GameInfo.ExactCopies)
                 lines.Add($"This is expected for {GameInfo.Name}: its Mutagen writes the same records with some of their parts in another order or an older form brought up to date, so a copy is hardly ever the same byte for byte. It is no sign of a fault in the plugin.");
             else
@@ -467,8 +489,29 @@ namespace BethAgent.Engine
             }
         }
 
+        /// <summary>The header's INTV: where its four bytes stand, and the number. Null: it has none.</summary>
+        static (long At, uint Value)? NextText(string file)
+        {
+            using var f = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            Span<byte> size = stackalloc byte[8];
+            if (f.ReadAtLeast(size, 8, false) < 8) return null;
+            byte[] head = new byte[Math.Min(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(size[4..]), 64u << 20)];
+            f.Position = RawRecord.HeaderLength;
+            int n = f.ReadAtLeast(head, head.Length, false); long big = -1;
+            for (int i = 0; i + 6 <= n;)
+            {
+                var sig = head.AsSpan(i, 4); long len = big >= 0 ? big : System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(head.AsSpan(i + 4)); big = -1;
+                if (sig.SequenceEqual("INTV"u8) && len == 4 && i + 10 <= n) return (RawRecord.HeaderLength + i + 6, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(head.AsSpan(i + 6)));
+                if (sig.SequenceEqual("XXXX"u8) && len == 4 && i + 10 <= n) big = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(head.AsSpan(i + 6));
+                if (len > n) return null;
+                i += 6 + (int)len;
+            }
+            return null;
+        }
+
         /// <summary>The first byte position where two files differ (their common length when one is the start of the other), or -1.</summary>
-        static long FirstDifference(string a, string b)
+        /// <param name="but">Four bytes from here on aren't compared (-1: all are).</param>
+        static long FirstDifference(string a, string b, long but = -1)
         {
             using var fa = new FileStream(a, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan);
             using var fb = new FileStream(b, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20, FileOptions.SequentialScan);
@@ -478,6 +521,7 @@ namespace BethAgent.Engine
             {
                 int na = fa.ReadAtLeast(ba, ba.Length, false), nb = fb.ReadAtLeast(bb, bb.Length, false);
                 int n = Math.Min(na, nb);
+                for (long k = Math.Max(but, pos); but >= 0 && k < Math.Min(but + 4, pos + n); k++) bb[k - pos] = ba[k - pos];
                 int at = ba.AsSpan(0, n).CommonPrefixLength(bb.AsSpan(0, n));
                 if (at < n) return pos + at;
                 if (na != nb) return pos + n;
@@ -823,9 +867,10 @@ namespace BethAgent.Engine
             profile --subrecords UNAM,BNAM,PNAM|* --order [--type PACK] [--in <plugins>] ...
             profile --subrecords * [--type CELL] [--in <plugins>] ...
             profile --subrecords BFCB --values [--bytes 226-227 [--every 28]] [--type <type>] [--in <plugins>] ...
-            profile --subrecords X,Y|* --lengths [--type <type>] [--in <plugins>] ...
+            profile --subrecords X,Y|* --lengths [--length 72] [--type <type>] [--in <plugins>] ...
             profile --subrecords NVMI --fits [--type NAVI] [--in <plugins>] ...
             profile --formids [--type <type>] [--in <plugins>] ...
+            profile --versions [--type <type>] [--in <plugins>] ...
               What a field holds across many plugins, in one call: for each field, the records and values each plugin has;
               the distinct values, the most common ones and the share of zeros; for 4-byte values (and each 4 bytes of a run
               of bytes) how many read as a float (1e-4 to 1e6), as the FormID of a record in Data (read with the plugin's own
@@ -843,8 +888,8 @@ namespace BethAgent.Engine
               --in      the plugins: names parted by commas, a name with *, the full path of one plugin file outside Data
                         (read with its masters from Data), @official (the game's own plugins and Bethesda's
                         Creations), @loaded, @winners (each record only in the version the game uses: the default for
-                        fields, --unknown and --conditions), @all (every plugin in Data: the default for --subrecords and
-                        --formids). A plugin's name or an @set among the fields is taken as --in.
+                        fields, --unknown and --conditions), @all (every plugin in Data: the default for --subrecords,
+                        --formids and --versions). A plugin's name or an @set among the fields is taken as --in.
                         An answer over fewer plugins than Data holds says how many it didn't look at: "no record holds
                         it" is true of the plugins named only. Ask with --in @all before you rule a field out.
               --samples samples shown per field (default 3; the JSON has up to 12)
@@ -879,7 +924,8 @@ namespace BethAgent.Engine
                         kinds exist: --subrecords BFCB --values; which values a subrecord no field covers takes): per
                         subrecord and where it stands (the record, or the component, BFCB ... BFCE, by its BFCB text),
                         each value as text ("...") when it is one, else hex, with uses, records, record types, plugins,
-                        a sample record. --detail lists every value (the text comes in pages); the JSON has the 200 most used.
+                        a sample record. --detail lists every value, in pages; the JSON without it has the 200 most used of
+                        each place.
               --bytes   with --values: only these bytes of each subrecord, from 0, both ends counted (226-227, or 226);
                         a subrecord that ends before them is counted by its length.
               --every   with --bytes: the same bytes again every N bytes, to the subrecord's end: one place of each entry
@@ -890,6 +936,8 @@ namespace BethAgent.Engine
                         plugins, where they stand (the record or a component) and records with an empty one and with data.
                         --detail adds each length of a kind that has several, with its count, the form versions of the
                         records that hold it and a sample record.
+              --length  the records instead: every one with such a subrecord of 72 bytes (--length 72), of 8 to 16 (8-16), or
+                        shorter or longer than one ("<92", ">=100", in quotes; 0-91 needs none), each with its form version.
               --fits    whether each subrecord named fits its layout to the last byte: stepped from the files'
                         bytes on all cores through Mutagen's hand-read layout in the schema (NVMI, NVNM, a surface tree's
                         FNAM ...), at the record's form version: fits, ends early, bytes left after the layout (how many,
@@ -914,8 +962,8 @@ namespace BethAgent.Engine
         const double ProfileWorldLaterSeconds = 0.5;
         const string ProfileWorldLater = "the census of a world type's link field then comes from the index, the records' postings, in about half a second";
 
-        static readonly string[] ProfileKnown = { "fields", "in", "type", "unknown", "groups", "group", "list", "samples", "allow_heavy", "conditions", "function", "subrecords", "order", "values", "lengths", "formids", "bytes", "every", "fits" };
-        static readonly VerbSpec ProfileSpec = Spec("profile", new[] { "fields" }, new[] { "in", "type", "group", "samples", "function", "subrecords", "bytes", "every" }, new[] { "unknown", "groups", "list", "allow_heavy", "conditions", "order", "values", "lengths", "formids", "fits" }, new() { ["plugins"] = "in", ["plugin"] = "in" });
+        static readonly string[] ProfileKnown = { "fields", "in", "type", "unknown", "groups", "group", "list", "samples", "allow_heavy", "conditions", "function", "subrecords", "order", "values", "lengths", "formids", "bytes", "every", "fits", "length", "versions" };
+        static readonly VerbSpec ProfileSpec = Spec("profile", new[] { "fields" }, new[] { "in", "type", "group", "samples", "function", "subrecords", "bytes", "every", "length" }, new[] { "unknown", "groups", "list", "allow_heavy", "conditions", "order", "values", "lengths", "formids", "fits", "versions" }, new() { ["plugins"] = "in", ["plugin"] = "in" });
 
         public static void ProfileVerb(List<string> args) => RunVerb(args, ProfileHelp, ProfileSpec, Profile);
 
@@ -937,9 +985,9 @@ namespace BethAgent.Engine
             if (groups && (words.Count > 0 || unknown)) { answer.Fail("--groups shows the GRUP headers, and fields were named too", "ask for the groups alone, or for fields alone", 2); return; }
             if (!groups && a.Text("group") != null) { answer.Fail("--group names a group of the GRUP-header view", "add --groups", 2); return; }
             string? subrecords = a.Text("subrecords");
-            bool formids = a.Flag("formids");
-            if ((groups ? 1 : 0) + (conditions ? 1 : 0) + (subrecords != null ? 1 : 0) + (formids ? 1 : 0) > 1) { answer.Fail("more than one of --groups, --conditions, --subrecords and --formids was given", "ask for one of them", 2); return; }
-            if ((subrecords != null || formids) && (words.Count > 0 || unknown)) { answer.Fail($"{(formids ? "--formids" : "--subrecords")} was given with fields", $"ask for {(formids ? "the FormIDs" : "the subrecords")} alone, or for fields alone", 2); return; }
+            bool formids = a.Flag("formids"), versions = a.Flag("versions");
+            if ((groups ? 1 : 0) + (conditions ? 1 : 0) + (subrecords != null ? 1 : 0) + (formids ? 1 : 0) + (versions ? 1 : 0) > 1) { answer.Fail("more than one of --groups, --conditions, --subrecords, --formids and --versions was given", "ask for one of them", 2); return; }
+            if ((subrecords != null || formids || versions) && (words.Count > 0 || unknown)) { answer.Fail($"{(versions ? "--versions" : formids ? "--formids" : "--subrecords")} was given with fields", $"ask for {(versions ? "the form versions" : formids ? "the FormIDs" : "the subrecords")} alone, or for fields alone", 2); return; }
             bool order = a.Flag("order"), values = a.Flag("values"), lengths = a.Flag("lengths"), fitsAsked = a.Flag("fits");
             if (fitsAsked && (subrecords == null || order || values || lengths)) { answer.Fail(subrecords == null ? "--fits checks subrecords against their layout, and no --subrecords was given" : "--fits was given with --order, --values or --lengths", "ask for it alone: profile --subrecords NVMI --fits --type NAVI", 2); return; }
             if (order && subrecords == null) { answer.Fail("--order gives the order of subrecords, and no --subrecords was given", "name them: --subrecords UNAM,BNAM,PNAM --order --type PACK (or --subrecords * for every subrecord)", 2); return; }
@@ -948,12 +996,28 @@ namespace BethAgent.Engine
             if (lengths && subrecords == null) { answer.Fail("--lengths gives the lengths of subrecords, and no --subrecords was given", "name them, or every one: --subrecords * --lengths", 2); return; }
             if (a.Text("bytes") != null && !values) { answer.Fail("--bytes picks the bytes of each subrecord whose values are counted, and --values wasn't given", "add --values: profile --subrecords DNAM --values --bytes 226-227 --type IMAD", 2); return; }
             if (a.Text("every") != null && (a.Text("bytes") == null || a.Int("every") is not > 0)) { answer.Fail(a.Text("bytes") == null ? "--every repeats the bytes --bytes names, and --bytes wasn't given" : $"--every takes the length of one entry in bytes, not \"{a.Text("every")}\"", "ask for one place of each entry: profile --subrecords XRGD --values --bytes 0 --every 28", 2); return; }
+            LengthRange? length = null;
+            if (a.Text("length") is { } lengthText)
+            {
+                if (order || values || fitsAsked || subrecords == null) { answer.Fail($"--length lists the records whose subrecord has a length, and {(subrecords == null ? "no --subrecords was given" : "--order, --values or --fits was given too")}", "ask for it with --lengths: profile --subrecords DATA --lengths --length 72 --type LGTM", 2); return; }
+                length = LengthRange.Parse(lengthText);
+                if (length == null) { answer.Fail($"--length takes a number of bytes, not \"{lengthText}\"", "write 72, or \"<92\", \">=100\" (in quotes: a shell takes < and > for itself), or 8-16", 2); return; }
+                lengths = true;
+            }
             if (lengths && (order || values)) { answer.Fail($"--lengths and {(order ? "--order" : "--values")} were both given", "ask for one of them", 2); return; }
-            if (!groups && !unknown && !conditions && !formids && subrecords == null && words.Count == 0) { answer.Fail("profile got no field", "give fields as Type.Path (Weapon.AttackDamage), --unknown with --type, or --groups (profile --help)", 2); return; }
+            if (!groups && !unknown && !conditions && !formids && !versions && subrecords == null && words.Count == 0) { answer.Fail("profile got no field", "give fields as Type.Path (Weapon.AttackDamage), --unknown with --type, or --groups (profile --help)", 2); return; }
             IndexOffer? worldOffer = null;
             Report(answer, a, "profile", ProfileKnown.Concat(Common), s =>
             {
                 if (groups) return new GroupsReport(s).Groups(new GroupsOptions { In = plugins, Type = a.Text("type"), Group = a.Text("group"), List = a.Flag("list") });
+                if (versions)
+                {
+                    var vr = new FormVersionsReport(s);
+                    var vo = new SubrecordsOptions { Signatures = "", In = plugins, Type = a.Text("type") };
+                    var (vsec, vmem, vwhat) = vr.Estimate(vo);
+                    if (!EngineLibs.Heavy(answer, a.Flag("allow_heavy"), vsec, vmem, vwhat, noIndex: ProfileNoIndex)) return null;
+                    return vr.Versions(vo);
+                }
                 if (formids)
                 {
                     var fr = new FormIdsReport(s);
@@ -965,7 +1029,7 @@ namespace BethAgent.Engine
                 if (subrecords != null)
                 {
                     var sr = new SubrecordsReport(s);
-                    var so = new SubrecordsOptions { Signatures = subrecords, In = plugins, Type = a.Text("type"), Bytes = a.Text("bytes"), Every = a.Int("every") };
+                    var so = new SubrecordsOptions { Signatures = subrecords, In = plugins, Type = a.Text("type"), Bytes = a.Text("bytes"), Every = a.Int("every"), Length = length };
                     if (fitsAsked)
                     {
                         var fr2 = new SubrecordFitsReport(s);

@@ -40,6 +40,27 @@ static class Made
         return path;
     }
 
+    /// <summary>A plugin with the faults the header index sees, whatever mods are installed: Eon (a weapon) overridden by a keyword, a
+    /// record under Starfield.esm's IDs that it doesn't hold, a list of <paramref name="links"/> links to records that aren't there;
+    /// and, with <paramref name="twice"/>, two keywords of one FormKey (which Mutagen doesn't write: the second's number is set in the file).</summary>
+    public static string Faulty(Ctx ctx, string name, int links, bool twice)
+    {
+        var mod = New(name);
+        mod.Keywords.Add(new Keyword(Key("0476C4:Starfield.esm"), StarfieldRelease.Starfield) { EditorID = "m12_not_a_weapon" });
+        mod.Keywords.Add(new Keyword(Key("FFFF00:Starfield.esm"), StarfieldRelease.Starfield) { EditorID = "m12_over_nothing" });
+        var first = mod.Keywords.AddNew("m12_first"); mod.Keywords.AddNew("m12_second");
+        var list = mod.FormLists.AddNew("m12_list");
+        for (int i = 0; i < links; i++) list.Items.Add(new FormLink<IStarfieldMajorRecordGetter>(Key($"{0xFFF000 + i:X6}:Starfield.esm")));
+        string path = Write(ctx, mod, "made-faulty");
+        if (!twice) return path;
+        var bytes = File.ReadAllBytes(path);
+        int Header(string editorId) => bytes.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(editorId + "\0")) - 6 - 24;   // (EDID is the record's first subrecord)
+        bytes.AsSpan(Header("m12_first") + 12, 4).CopyTo(bytes.AsSpan(Header("m12_second") + 12, 4));
+        ctx.MustBeInWork(path);
+        File.WriteAllBytes(path, bytes);
+        return path;
+    }
+
     /// <summary>The flags of a plugin file's header (TES4), at byte 8.</summary>
     public static uint HeaderFlags(string path)
     {

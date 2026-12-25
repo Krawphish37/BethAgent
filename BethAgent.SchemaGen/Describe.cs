@@ -686,6 +686,7 @@ public static class Describe
             if (hits.Count == 0 || anyPart) { hits = fields.Where(Loose).ToList(); how = "is part of the name of"; }
             if (hits.Count == 0 && m.Ck.Present && !anyPart && CkDescribe(name) is int ck) return ck;
             if (hits.Count == 0 && CkByName(name, anyPart)) return 0;
+            if (hits.Count == 0 && RenamedNames.Anywhere(m, name).ToList() is { Count: > 0 } old) return Fail($"Nothing in the schema is called \"{name}\" now: {string.Join("; ", old.Select(r => $"on {string.Join(", ", r.On)} {r.Say}"))}. Did you mean: {string.Join("; ", old.Select(r => r.New).Distinct())}?");
             if (hits.Count == 0) return Fail($"Nothing in the schema is called \"{name}\": no record type, signature, object, field, or xEdit name{(m.Ck.Present ? ", nor a class, field or CK name of the engine's reflection" : "")}.{Nearest(name)}");
 
             var used = hits.Where(uses.ContainsKey).ToList();

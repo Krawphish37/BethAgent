@@ -30,9 +30,23 @@ namespace BethAgent
                     _own.Add(Path.GetFileNameWithoutExtension(file));
             }
 
+            // Mutagen's libraries for the games. At its start Mutagen asks for each of them by name and registers every record
+            // type of those it gets. All lie in the shared folder, so a command for one game registered five games' types,
+            // which was more than half of the time a short command took (GAPS S311): a pack gets the one it is built on.
+            static readonly System.Collections.Generic.HashSet<string> GameLibraries = new(StringComparer.OrdinalIgnoreCase)
+            {
+                "Mutagen.Bethesda.Oblivion", "Mutagen.Bethesda.Fallout3", "Mutagen.Bethesda.FalloutNV", "Mutagen.Bethesda.Skyrim",
+                "Mutagen.Bethesda.Fallout4", "Mutagen.Bethesda.Starfield",
+            };
+            Assembly? _entry;
+            bool Wanted(string library) => _entry == null || Array.Exists(_entry.GetReferencedAssemblies(), r => library.Equals(r.Name, StringComparison.OrdinalIgnoreCase));
+            /// <summary>The pack's program, whose references say which game's library it is built on.</summary>
+            public Assembly Program(string dll) => _entry = LoadFromAssemblyPath(dll);
+
             protected override Assembly? Load(AssemblyName name)
             {
                 if (name.Name is null or "BethAgent" or "BethAgent.Host") return null;
+                if (GameLibraries.Contains(name.Name) && !Wanted(name.Name)) return null;
                 string own = Path.Combine(_pack, name.Name + ".dll");
                 if (File.Exists(own)) return LoadFromAssemblyPath(own);
                 if (_own.Contains(name.Name)) return null; // .NET's own, or a library the engine already runs: shared
@@ -66,7 +80,7 @@ namespace BethAgent
             PackStart.Folder = folder;
             PackStart.Prefix = new[] { "--pack", folder };
             var context = new PackContext(folder, AppContext.BaseDirectory);
-            var entry = context.LoadFromAssemblyPath(dll).EntryPoint;
+            var entry = context.Program(dll).EntryPoint;
             if (entry == null) { Console.WriteLine($"Error: {dll} has no start. Fix: put BethAgent's folder back as it was unpacked."); return 2; }
             try
             {

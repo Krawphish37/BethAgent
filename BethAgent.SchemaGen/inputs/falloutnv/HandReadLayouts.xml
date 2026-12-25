@@ -96,7 +96,7 @@
       <U32 field="Unknown" />
       <U32 field="RefCount" />
       <I32 field="CompiledSize" />
-      <U32 field="VariableCount" />
+      <U32 field="LastVariableIndex" />
       <U16 field="Type" />
       <U16 field="Enabled" />
     </Sub>
@@ -372,7 +372,7 @@
     <U32 field="Unknown" />
     <U32 field="RefCount" />
     <I32 field="CompiledSize" />
-    <U32 field="VariableCount" />
+    <U32 field="LastVariableIndex" />
     <U16 field="Type" />
     <U16 field="Enabled" />
   </Define>
@@ -562,8 +562,8 @@
   <Record sig="NAVM" object="NavigationMesh">
     <Sub sig="NVGD" optional="true" field="NavmeshGrid">
       <U32 field="Divisor" />
-      <F32 field="MaxDistanceX" />
-      <F32 field="MaxDistanceY" />
+      <F32 field="CellSizeX" />
+      <F32 field="CellSizeY" />
       <P3F32 field="Min" />
       <P3F32 field="Max" />
       <Repeat count="end" field="Cells">

@@ -74,6 +74,9 @@ namespace BethAgent
                         if (rest.Count < 1) { Console.WriteLine($"Usage: beth --game {GameInfo.Pack} SetData <path to {GameInfo.Name}'s Data folder>"); return; }
                         Home.SetDataFolder(rest[0]);
                         break;
+                    case "setmo2":
+                        Mo2Use.Command(rest);
+                        break;
                     default:
                         // The engine's verbs, then a retired name, then the tests' hook commands (Extensions.cs; none in a user's home)
                         if (Engine.EngineCommands.TryRun(command, rest))
@@ -115,7 +118,7 @@ namespace BethAgent
         /// </summary>
         static bool RunOnChosenCollector(string[] args, string command)
         {
-            if (command.ToLowerInvariant() is "service" or "version" or "--version" or "-v" or "help" or "--help" or "-h" or "setdata") return false;
+            if (command.ToLowerInvariant() is "service" or "version" or "--version" or "-v" or "help" or "--help" or "-h" or "setdata" or "setmo2") return false;
             bool want = Service.ServiceConfig.Load(Home.EngineDir, makeFile: false).ServerGcPlain;
             if (System.Runtime.GCSettings.IsServerGC == want) return false;
             string value = want ? "1" : "0";
@@ -184,7 +187,7 @@ namespace BethAgent
         {
             if (Engine.EngineAnswer.ToolMode) { Console.WriteLine($"Unknown command '{name.ToLowerInvariant()}'. Run 'beth --help' for usage."); return; }
             var verbs = Engine.EngineCommands.Verbs.Select(v => v.Verb).ToList();
-            var others = new[] { "Service", "SetData", "Version" };
+            var others = new[] { "Service", "SetData", "SetMO2", "Version" };
             var near = BethAgent.SchemaGen.NearNames.Pick(name, verbs.Concat(others).Concat(Extensions.CommandNames()).Distinct(StringComparer.OrdinalIgnoreCase),
                 v => new[] { v }, 4, always: false);
             near = near.OrderBy(v => verbs.Contains(v) ? 0 : 1).ToList();
@@ -207,6 +210,7 @@ The verbs. Each takes its options by name; <verb> --help shows them:");
 Other:
   SetData <path>     Remember where the game's Data folder is (needed only when it isn't found by itself;
                      the BETHAGENT_DATA_<GAME> environment variable, when set, wins over it)
+  SetMO2 <folder>    Read the game as Mod Organizer 2 shows it: the instance's folder [--profile <name>]; SetMO2 off
   Version");
             foreach (var line in Extensions.HelpLines()) Console.WriteLine(line);
         }

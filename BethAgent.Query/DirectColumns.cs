@@ -77,7 +77,7 @@ sealed class DirectColumn
     {
         "FormLink", "FormKey", "Bool", "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float", "Double", "Percent", "Half",
         "Enum", "Flags", FlagsRaw.Kind, "String", "ByteArray", "Color", "Guid", "AssetLink", "RecordType", "TimeOnly",
-        "P2Float", "P3Float", "P2Int16", "P3Int16", "P2Int32", "P3Int32", "P2UInt8", "P3UInt8", "P3UInt16",
+        "P2Float", "P3Float", "P2Int16", "P3Int16", "P2Int32", "P3Int32", "P2UInt8", "P3UInt8", "P3Int8", "P3UInt16",
     };
 
     /// <summary>The direct reader of a column, or null when the column is read from the JSON. A translated text needs
@@ -236,7 +236,7 @@ sealed class DirectColumn
     /// The field's value as the serializer writes it or leaves it out: the generated writer leaves a field out when its
     /// value equals the default it compares with, and the serializer says which default that is (its registry's
     /// FieldDefaults, 1.38.6-fixes.5, C59 S124: default(T), or the class's own {Name}Default such as
-    /// BookTeachesNothing.RawContent's uint.MaxValue or ObjectTemplate&lt;T&gt;.AddonIndex's -1). A field it doesn't list
+    /// BookTeachesNothing.RawContent's uint.MaxValue or ObjectTemplate&lt;T&gt;.ParentTemplateIndex's -1). A field it doesn't list
     /// is always written. Left out, the view gives its default (coalesce) or NULL, so a value equal to the default reads as
     /// null here.
     /// </summary>

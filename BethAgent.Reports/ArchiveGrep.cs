@@ -25,6 +25,7 @@
 // outside ASCII, an 8-bit file is read as text: UTF-8, a byte that isn't UTF-8 as Windows-1252, so a letter outside
 // ASCII matches in either case and either encoding; offsets stay bytes of the file (J55).
 // Nothing is kept between calls: no index, no copy.
+using BethAgent.Index;
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Diagnostics;
@@ -107,6 +108,8 @@ public sealed class GrepPlan : IDisposable
         /// <summary>Index into <see cref="Sources"/>, or -1 for a loose file.</summary>
         public int Source { get; init; }
         public required string Path { get; init; }
+        /// <summary>Where a loose file lies (in Data, or in an MO2 mod's folder).</summary>
+        public string? Place { get; init; }
         public IArchiveFile? File { get; init; }
         public long Size { get; init; }
         /// <summary>The bytes the work reads of it, for the estimate: grep its size, the encodings its first 64 KB of a binary kind.</summary>
@@ -977,7 +980,7 @@ public static partial class ArchiveGrep
 
     /// <summary>A file's bytes: a loose file from disk, an archived one through Mutagen's reader (inflated).</summary>
     static Stream Open(GrepPlan plan, GrepPlan.Item it) => it.Source < 0
-        ? new FileStream(System.IO.Path.Combine(plan.DataFolder, it.Path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan)
+        ? new FileStream(it.Place!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan)
         : it.File!.AsStream();
 
     /// <summary>UTF-16 code units, one character each (a broken one stays as it is): the offsets stay two bytes a character.</summary>
@@ -1476,7 +1479,7 @@ public sealed partial class ArchiveReport
                     // a loose file as an asset (an asset's path starts with its folder). Said, and counted (J47)
                     try
                     {
-                        foreach (var f in Directory.EnumerateFiles(store.DataFolder))
+                        foreach (var f in DataView.Of(store.DataFolder).TopFiles())
                         {
                             string name = System.IO.Path.GetFileName(f), ext = ArchiveGrep.Ext(name);
                             if (ext is ".esm" or ".esp" or ".esl" or ".ba2" or ".bsa" || !ArchiveGrep.InScope(plan, name, out _)) continue;
@@ -1493,11 +1496,11 @@ public sealed partial class ArchiveReport
             }
             foreach (var p in loose)
             {
-                long size = 0;
-                try { size = new FileInfo(System.IO.Path.Combine(store.DataFolder, p)).Length; }
+                long size = 0; string place = store.PathOf(p);
+                try { size = new FileInfo(place).Length; }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
-                plan.Items.Add(new GrepPlan.Item { Source = -1, Path = p, Size = size, Reads = encoding ? ArchiveGrep.EncodingReads(p, size) : size });
+                plan.Items.Add(new GrepPlan.Item { Source = -1, Path = p, Place = place, Size = size, Reads = encoding ? ArchiveGrep.EncodingReads(p, size) : size });
             }
             plan.LooseFiles = loose.Count;
             plan.Items.AddRange(archived);

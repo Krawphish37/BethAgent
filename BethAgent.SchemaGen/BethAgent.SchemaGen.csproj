@@ -34,6 +34,11 @@
     <SchemaCkNames>$(MSBuildProjectDirectory)\inputs\ck-names-1.16.244.0.tsv</SchemaCkNames>
   </PropertyGroup>
 
+  <!-- Names earlier versions had (RenamedNames.cs) -->
+  <ItemGroup>
+    <EmbeddedResource Include="renamed-names.tsv" LogicalName="renamed-names.tsv" />
+  </ItemGroup>
+
   <!-- A game other than Starfield takes its inputs from inputs\<game>\ (the trial: empty tables, and the record header's layout). -->
   <PropertyGroup Condition="'$(Game)' != 'Starfield'">
     <SchemaGameInputs>$(MSBuildProjectDirectory)\inputs\$(Game.ToLowerInvariant())</SchemaGameInputs>

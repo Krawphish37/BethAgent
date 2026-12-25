@@ -408,7 +408,7 @@ static class EvidenceItems
         Item(e, lc024, "Aliases[2].Collection[0].ReferenceAlias.Name", "ALID", 0, 13, 2, (b, _) => Text8(b, collection.Collection[0].ReferenceAlias.Name));
         // A quest's unused conditions: NEXT, then the conditions
         var patrol = e.Load("Starfield.esm", "0013A8");
-        Item(e, patrol, "UnusedConditions[1].Data.RunOnType", "CTDA", 20, 4, 1, (b, _) => Int(U32(b), (long)((IQuestGetter)patrol.Record).UnusedConditions![1].Data.RunOnType));
+        Item(e, patrol, "EventConditions[1].Data.RunOnType", "CTDA", 20, 4, 1, (b, _) => Int(U32(b), (long)((IQuestGetter)patrol.Record).EventConditions![1].Data.RunOnType));
         // An instance naming rule's rule sets: the subrecords after UNAM, read by the generated reader of the class UNAM picks
         var innr = e.Load("Starfield.esm", "184BC1");
         var names = ((IArmorInstanceNamingRulesGetter)((IInstanceNamingRulesGetter)innr.Record).Rules!).Rules[0].Names;
@@ -434,10 +434,10 @@ static class EvidenceItems
         var heatleech = e.Load("Starfield.esm", "1AC0C5");
         var target = (IPackageDataTargetGetter)((IPackageGetter)heatleech.Record).Data.Values.First();
         // Since fixes.24 (C83, GAPS S173 fixed): a package target's fields are at their places in PTDA (Reference at 4), and
-        // an input's stored key (UNAM) is a Key position, the entry's key read as an sbyte
+        // an input's stored key (UNAM) is a Key position, the entry's key, a byte (signed before 0.55.0-rebuild.9)
         var heatPack = (IPackageGetter)heatleech.Record;
         Item(e, heatleech, "Data[0].Value.Target.Reference", "PTDA", 4, 4, 0, (b, reads) => Link(reads, ((IPackageTargetSpecificReferenceGetter)target.Target!).Reference.FormKey));
-        Item(e, heatleech, "Data[0].Key", "UNAM", 0, 1, 0, (b, _) => { sbyte k = heatPack.Data.Keys.First(); return ((sbyte)b[0] == k, k.ToString(CultureInfo.InvariantCulture)); }, "the entry's stored key");
+        Item(e, heatleech, "Data[0].Key", "UNAM", 0, 1, 0, (b, _) => { byte k = heatPack.Data.Keys.First(); return (b[0] == k, k.ToString(CultureInfo.InvariantCulture)); }, "the entry's stored key");
         Item(e, heatleech, "OnEnd.Topics[0].Reference", "PDTO", 4, 4, 1, (b, reads) =>
         {
             // A null link: the four bytes are zero, as Mutagen's link is null
@@ -603,7 +603,8 @@ static class EvidenceItems
         var grid = ((INavigationMeshInfoMapGetter)navi.Record).MapInfos[0].PathingCell.Grid;
         Item(e, navi, "MapInfos[0].PathingCell.Grid", "NVMI", 53, 4, 0, (b, _) => (BinaryPrimitives.ReadInt16LittleEndian(b) == grid.Y && BinaryPrimitives.ReadInt16LittleEndian(b.AsSpan(2)) == grid.X, grid.ToString())); // (stored X then Y on the rebuild, which reads it as plain numbers: 1.0.7's Grid had the XML swap them)
 
-        // A made plugin: a package whose OnBegin has no topics and whose OnEnd has one (a subtype); a topic data input
+        // A made plugin: a package whose OnBegin has no topics (Mutagen writes the PDTO of none from 0.55.0-rebuild.8 on, as every package
+        // of the game has one) and whose OnEnd has one (a subtype); a topic data input
         // (Mutagen writes its PDTO before its TPIC); a target Mutagen doesn't know (type 9), which keeps its number
         var made = new StarfieldMod(ModKey.FromFileName("beth_j66_layouts.esm"), StarfieldRelease.Starfield);
         var pack = made.Packages.AddNew("beth_j66_Package");
@@ -625,11 +626,11 @@ static class EvidenceItems
         me.Sessions.Use(made.ModKey.FileName);
         var mp = me.Load(made.ModKey.FileName, pack.FormKey.ID.ToString("X6", CultureInfo.InvariantCulture));
         var rp = (IPackageGetter)mp.Record;
-        Check(rp.OnBegin!.Topics.Count == 0 && rp.OnEnd!.Topics.Count == 1, $"{mp.Label}: Mutagen reads {rp.OnBegin?.Topics.Count} OnBegin and {rp.OnEnd?.Topics.Count} OnEnd topics");
+        Check(rp.OnBegin!.Topics.Count == 1 && rp.OnEnd!.Topics.Count == 1, $"{mp.Label}: Mutagen reads {rp.OnBegin?.Topics.Count} OnBegin and {rp.OnEnd?.Topics.Count} OnEnd topics");
         var raw = me.Raw(mp.Ref);
         string order = string.Join(" ", raw.Subrecords.Select(x => x.Signature));
-        Check(order.Contains("ANAM PDTO TPIC", StringComparison.Ordinal) && order.Contains("POBA INAM POEA INAM PDTO", StringComparison.Ordinal), $"{mp.Label}: Mutagen wrote {order}");
-        Item(me, mp, "OnEnd.Topics[0].Subtype", "PDTO", 4, 4, 1, (b, _) => (System.Text.Encoding.ASCII.GetString(b) == "WXYZ", ((ITopicReferenceSubtypeGetter)rp.OnEnd!.Topics[0]).Subtype.Type));
+        Check(order.Contains("ANAM PDTO TPIC", StringComparison.Ordinal) && order.Contains("POBA INAM PDTO POEA INAM PDTO", StringComparison.Ordinal), $"{mp.Label}: Mutagen wrote {order}");
+        Item(me, mp, "OnEnd.Topics[0].Subtype", "PDTO", 4, 4, 2, (b, _) => (System.Text.Encoding.ASCII.GetString(b) == "WXYZ", ((ITopicReferenceSubtypeGetter)rp.OnEnd!.Topics[0]).Subtype.Type));
         var rTopic = (IPackageDataTopicGetter)rp.Data[0];
         Item(me, mp, "Data[0].Value.TPIC", "TPIC", 0, 4, 0, (b, _) => (rTopic.TPIC is { } tpic && b.AsSpan().SequenceEqual(tpic.Span) && U32(b) == 0x9A1, Convert.ToHexString(b)));
         Item(me, mp, "Data[0].Value.Topics[0].Subtype", "PDTO", 4, 4, 0, (b, _) => (System.Text.Encoding.ASCII.GetString(b) == "EFGH", ((ITopicReferenceSubtypeGetter)rTopic.Topics[0]).Subtype.Type));
@@ -681,7 +682,7 @@ static class EvidenceItems
         Item("Starfield.esm", "00118F", "Aliases[1].Name", "ALID", 0, 18, 1, "Record QUST");
         Item("Starfield.esm", "2733E2", "NextAliasID", "ANAM", 0, 4, 0, "Record QUST");
         Item("Starfield.esm", "2733E2", "Aliases[2].Collection[0].ID", "ALCS", 0, 4, 0, "Record QUST");
-        Item("Starfield.esm", "0013A8", "UnusedConditions[1].Data.RunOnType", "CTDA", 20, 4, 1, "Record QUST");
+        Item("Starfield.esm", "0013A8", "EventConditions[1].Data.RunOnType", "CTDA", 20, 4, 1, "Record QUST");
         Item("Starfield.esm", "184BC1", "Rules.Rules[0].Names[2].Text", "WNAM", 0, 4, 2, "Record INNR");
         Item("SFBGS00D.esm", "07ADE1", "LnamEntries[1].Unknown", "LNAM", 12, 4, 0, "Record LGDI");
         Item("SFBGS00D.esm", "07ADE1", "LnamEntries[1].Conditions[1].ComparisonValue", "CTDA", 4, 4, 3, "Record LGDI");

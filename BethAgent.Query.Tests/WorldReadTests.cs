@@ -55,10 +55,10 @@ static class WorldReadTests
         // and effects, a scene's actions, a race's biped objects, VMAD's scripts …), their list views from the bytes
         Step("DirectAgainstJson(c, Starfield.esm, HandTypes, bytesOnly: tr", DirectAgainstJson(c, "Starfield.esm", HandTypes, bytesOnly: true));
         // GAPS S151: a weapon's object templates (ObjectTemplate<Weapon.Property>, read through Mutagen's generic overlay,
-        // AddonIndex's default -1) every column, straight from the records and from the bytes, against the JSON
+        // ParentTemplateIndex's default -1) every column, straight from the records and from the bytes, against the JSON
         Step("DirectAgainstJson(c, Starfield.esm, new[] { Weapon }, bytesO", DirectAgainstJson(c, "Starfield.esm", new[] { "Weapon" }, bytesOnly: false));
         Step("DirectAgainstJson(c, darkstar.esm, new[] { Weapon }, bytesOn", DirectAgainstJson(c, "darkstar.esm", new[] { "Weapon" }, bytesOnly: false));
-        Step("AddonIndex(c)", AddonIndex(c));
+        Step("ParentTemplateIndex(c)", ParentTemplateIndex(c));
         // GAPS S125: the placed objects with a patrol and no grouped pack-in (XPRD, an empty XPPA, INAM, PDTO): every one
         // of kgcdoom.esm's placed objects from the bytes against its JSON, and the four records C65 named, by name
         Step("DirectAgainstJson(c, kgcdoom.esm, new[] { PlacedObject }, by", DirectAgainstJson(c, "kgcdoom.esm", new[] { "PlacedObject" }, bytesOnly: true));
@@ -281,9 +281,9 @@ static class WorldReadTests
         return $"{plugin}: {records:N0} records, {values:N0} values and {rows:N0} list rows straight from the records, {rawRows:N0} list rows from the bytes, equal to their JSON ({string.Join(", ", said)}) in {clock.Elapsed.TotalSeconds:F0} s";
     }
 
-    /// <summary>GAPS S151: Razorback (000FD6:Starfield.esm)'s fifth object template stores AddonIndex 0, which Mutagen gives
+    /// <summary>GAPS S151: Razorback (000FD6:Starfield.esm)'s fifth object template stores ParentTemplateIndex 0, which Mutagen gives
     /// as 0 (its default is -1): straight from the record, from the bytes and through a query.</summary>
-    static string AddonIndex(Ctx c)
+    static string ParentTemplateIndex(Ctx c)
     {
         var p = c.Index.Plugin("Starfield.esm")!;
         var session = c.Records.Sessions.Get("Starfield.esm");
@@ -291,22 +291,22 @@ static class WorldReadTests
         var rec = c.Records.Load(new RecordRef(p.Id, entry)).Record;
         var v = c.Engine.Views.Catalog("Weapon").Lists["Weapon_ObjectTemplates"];
         var templates = ((System.Collections.IEnumerable)rec.GetType().GetProperty("ObjectTemplates")!.GetValue(rec)!).Cast<object>().ToList();
-        var mutagen = templates.Select(t => (long)(short)t.GetType().GetProperty("AddonIndex")!.GetValue(t)!).ToList();
-        Check(mutagen.Count > 4 && mutagen[4] == 0, $"Razorback's fifth template: Mutagen's AddonIndex {(mutagen.Count > 4 ? mutagen[4] : null)}");
-        var direct = DirectList.For(v, new[] { "AddonIndex" }, Language)!.Read(rec).Select(r => r[1]).ToList();
-        Check(direct.SequenceEqual(mutagen.Cast<object?>()), $"Razorback's AddonIndex straight from the record {string.Join(",", direct)}, Mutagen {string.Join(",", mutagen)}");
-        var sql = c.Ok("SELECT Idx, AddonIndex FROM Weapon_ObjectTemplates WHERE FormKey = '000FD6:Starfield.esm' ORDER BY Idx", "Starfield.esm");
-        Check(sql.Rows.Select(r => r[1]).SequenceEqual(mutagen.Cast<object?>()), $"Razorback's AddonIndex by a query {string.Join(",", sql.Rows.Select(r => r[1]))}, Mutagen {string.Join(",", mutagen)}");
-        if (RawList.For(v, new[] { "AddonIndex" }, c.Schema, c.Engine.Views.Catalog("Weapon").Typed) is { } raw)
+        var mutagen = templates.Select(t => (long)(short)t.GetType().GetProperty("ParentTemplateIndex")!.GetValue(t)!).ToList();
+        Check(mutagen.Count > 4 && mutagen[4] == 0, $"Razorback's fifth template: Mutagen's ParentTemplateIndex {(mutagen.Count > 4 ? mutagen[4] : null)}");
+        var direct = DirectList.For(v, new[] { "ParentTemplateIndex" }, Language)!.Read(rec).Select(r => r[1]).ToList();
+        Check(direct.SequenceEqual(mutagen.Cast<object?>()), $"Razorback's ParentTemplateIndex straight from the record {string.Join(",", direct)}, Mutagen {string.Join(",", mutagen)}");
+        var sql = c.Ok("SELECT Idx, ParentTemplateIndex FROM Weapon_ObjectTemplates WHERE FormKey = '000FD6:Starfield.esm' ORDER BY Idx", "Starfield.esm");
+        Check(sql.Rows.Select(r => r[1]).SequenceEqual(mutagen.Cast<object?>()), $"Razorback's ParentTemplateIndex by a query {string.Join(",", sql.Rows.Select(r => r[1]))}, Mutagen {string.Join(",", mutagen)}");
+        if (RawList.For(v, new[] { "ParentTemplateIndex" }, c.Schema, c.Engine.Views.Catalog("Weapon").Typed) is { } raw)
         {
             var rows = new List<object?[]>();
             foreach (var _ in RecordPipeline.Read<string>(new[] { new ReadSet { Plugin = p, Entries = new[] { entry } } }, (in PipelineRecord r, List<string> o) =>
             {
                 if (raw.Read(r.Head, r.Data, new RawPlugin(p, session, Language), rows)) o.Add("");
             }, new PipelineOptions { Data = PipelineData.Plain })) { }
-            Check(rows.Select(r => r[1]).SequenceEqual(mutagen.Cast<object?>()), $"Razorback's AddonIndex from the bytes {string.Join(",", rows.Select(r => r[1]))}, Mutagen {string.Join(",", mutagen)}");
+            Check(rows.Select(r => r[1]).SequenceEqual(mutagen.Cast<object?>()), $"Razorback's ParentTemplateIndex from the bytes {string.Join(",", rows.Select(r => r[1]))}, Mutagen {string.Join(",", mutagen)}");
         }
-        return $"S151: Razorback's {mutagen.Count} templates' AddonIndex ({string.Join(",", mutagen)}) equal to Mutagen's straight from the record, by a query and from the bytes";
+        return $"S151: Razorback's {mutagen.Count} templates' ParentTemplateIndex ({string.Join(",", mutagen)}) equal to Mutagen's straight from the record, by a query and from the bytes";
     }
 
     /// <summary>

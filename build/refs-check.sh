@@ -15,6 +15,7 @@ for G in "$@"; do
   sample "$G" || continue
   OUT="$ROOT/tests/BethAgent.RefsCheck/bin/$G"
   build_check refs-check "$G" tests/BethAgent.RefsCheck "$OUT" || continue
+  [ -z "${BA_BUILD_ONLY:-}" ] || continue
   for P in ${SAMPLE//,/ }; do
     one_run refs-check "$G" "$P" "$OUT/bethrefs-check.exe" --data "$(cygpath -w "$DATA")" --scratch "$(cygpath -w "$WORKDIR/refs")" gate "$P" 100000000
   done

@@ -15,6 +15,7 @@ SEED="${MADE_SEED:-1}"; COUNT="${MADE_COUNT:-1000}"
 python -I "$(cygpath -w "$ROOT/build/made-answers-said.py")" --folders "$(cygpath -w "$WORKDIR/made")" "$@" || bad_line "the made folders weren't written"
 built=()
 for G in "$@"; do build_check made-statements "$G" BethAgent.Query.Columns "$ROOT/BethAgent.Query.Columns/bin/$G" && built+=("$G"); done
+[ -z "${BA_BUILD_ONLY:-}" ] || finish
 one() {
   local folder; folder="$(cygpath -m "$WORKDIR/made/$1")"
   ${BA_GATE:-} "$ROOT/BethAgent.Query.Columns/bin/$1/bethcolumns.exe" --narrowing "$folder/game/Data" "$folder/plugins.txt" "$SEED" "$COUNT" > "$LOGS/made-statements-$1.log" 2>&1

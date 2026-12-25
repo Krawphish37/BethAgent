@@ -66,6 +66,7 @@ namespace BethAgent.Engine
             if (command == "__index") { IndexJob(args); return true; }
             if (command == "__links") { LinksJob.Run(args); return true; }
             if (command == "__materialpaths") { Console.WriteLine(ReportTools.WarmMaterialPaths()); return true; }
+            if (command == "__datafiles") { Mo2Use.WriteDataFiles(args); return true; }
             command = VerbName(command);
             var verb = Verbs.FirstOrDefault(v => v.Verb == command);
             if (verb == null) return false;

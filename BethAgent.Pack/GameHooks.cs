@@ -25,6 +25,8 @@ namespace BethAgent
                 : Mutagen.Bethesda.Installs.GameLocations.TryGetDataFolder(Mutagen.Bethesda.GameRelease.SkyrimSEGog, out var gog) ? gog.Path
 #endif
                 : null;
+            Home.Mo2DataFolder = Mo2Use.DataFolder;
+            Home.InData = (data, name) => BethAgent.Index.DataView.Of(data).Find(name) != null;
             Service.ServiceHost.AddOnSummary = Extensions.Summary;
         }
     }

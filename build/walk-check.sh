@@ -23,6 +23,7 @@ for G in "$@"; do
   sample "$G" || continue
   OUT="$ROOT/BethAgent.Records.LinkPositions/bin/$G"; D="$(cygpath -w "$DATA")"
   build_check walk-check "$G" BethAgent.Records.LinkPositions "$OUT" || continue
+  [ -z "${BA_BUILD_ONLY:-}" ] || continue
   one_run walk-check "$G" "$SAMPLE" "$OUT/bethlinkpos.exe" "$D" "$SAMPLE" "${WALK_CAP:-150}"
   one_run walk-check "$G" "$MAIN" "$OUT/bethlinkpos.exe" "$D" "$MAIN" 150
   if [ -f "$WORKDIR/made/$G/made.esm" ]; then one_run walk-check "$G" made.esm "$OUT/bethlinkpos.exe" "$(cygpath -w "$WORKDIR/made/$G")" made.esm

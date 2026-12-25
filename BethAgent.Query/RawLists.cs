@@ -60,6 +60,8 @@ sealed partial class RawList
     int[] _repeatValue = Array.Empty<int>();
     /// <summary>Grid: its width and height, and how a cell is written.</summary>
     int _width, _height;
+    /// <summary>The cells stand column by column (Mutagen's columnsFirst: a cell's height map).</summary>
+    bool _columnsFirst;
     string _cellKind = "";
     /// <summary>Grid of objects (_cellKind "Object"): the cell's class, and its plain fields with their place in a cell.</summary>
     Type? _cellClass;
@@ -181,6 +183,9 @@ sealed partial class RawList
             foreach (object rt in all)
                 if (rt.GetType().GetProperty("Type")?.GetValue(rt) is string t && t.Length == 4 && !known.Contains(t) && !found.Contains(t)) found.Add(t);
         }
+        // The subrecord an older form of the record has the list's values in (OlderForms.cs)
+        foreach (var f in BethAgent.SchemaGen.OlderForms.Here)
+            if (f.Has != null && f.Of(v.Types[0], v.Lists[0].Path) && !found.Contains(f.Has)) found.Add(f.Has);
         return found;
     });
 
@@ -195,12 +200,12 @@ sealed partial class RawList
         string type = v.Types[0];
         var level = v.Lists[0];
         var model = schema.Model;
-        // A record's flags as a list: the typed column's reader, each flag's name (a field whose XML default isn't zero
-        // is left out by the serializer at that default, which a list of names can't give back)
+        // A record's flags as a list: the typed column's reader, each flag's name (the flags a new record starts with, which the
+        // serializer leaves out, are the column's default)
         if (level.Kind == "Flags")
         {
             var col = typed.Columns.FirstOrDefault(c => c.Kind == "Flags" && c.RelPath == level.Path);
-            if (col == null || col.Row is not { } fr || fr.Def.Default != null || columns.Any(c => !c.Equals("Value", StringComparison.OrdinalIgnoreCase))) return null;
+            if (col == null || col.Row is not { } fr || fr.Def.Default != null && col.DefaultSql == null || columns.Any(c => !c.Equals("Value", StringComparison.OrdinalIgnoreCase))) return null;
             if (RawColumn.For(typed, col, schema) is not { } rc) return null;
             return new RawList(Shape.Flags) { _flags = new RawRecordColumns(new[] { rc }), _value = columns.Count == 1 };
         }
@@ -236,7 +241,7 @@ sealed partial class RawList
             int start = l.Offset ?? (ld.Subrecord == sub ? 0 : -1);
             if (start < 0 || !Owns(schema, rows, l, sub, start, allowBefore: true, allowCustom: false)) return null;
             if (columns.Count > 1 || columns.Count == 1 && !(v.ByName.TryGetValue(columns[0], out var vc) && vc.Kind == "Array2DRow")) return null;
-            made = new RawList(Shape.Grid) { _sub = Sig(sub), _start = start, _width = w, _height = h, _entrySize = cell, _cellKind = entry.Def.Kind, _value = columns.Count == 1 };
+            made = new RawList(Shape.Grid) { _sub = Sig(sub), _start = start, _width = w, _height = h, _columnsFirst = ld.Note.Contains("column by column", StringComparison.Ordinal), _entrySize = cell, _cellKind = entry.Def.Kind, _value = columns.Count == 1 };
             return made;
         }
         if (ld.Custom)
@@ -402,7 +407,7 @@ sealed partial class RawList
         }
         if (fields.Count == 0 || at != cell) return null;
         if (columns.Count > 1 || columns.Count == 1 && !(v.ByName.TryGetValue(columns[0], out var vc) && vc.Kind == "Array2DRow")) return null;
-        return new RawList(Shape.Grid) { _sub = Sig(sub), _start = 0, _width = w, _height = h, _entrySize = cell, _cellKind = "Object", _cellClass = cls, _cellFields = fields.ToArray(), _value = columns.Count == 1 };
+        return new RawList(Shape.Grid) { _sub = Sig(sub), _start = 0, _width = w, _height = h, _columnsFirst = ld.Note.Contains("column by column", StringComparison.Ordinal), _entrySize = cell, _cellKind = "Object", _cellClass = cls, _cellFields = fields.ToArray(), _value = columns.Count == 1 };
     }
 
     /// <summary>
@@ -894,7 +899,7 @@ sealed partial class RawList
                         jw.WriteStartArray();
                         for (int x = 0; x < _width; x++)
                         {
-                            var b = c.Slice(_start + (y * _width + x) * _entrySize, _entrySize);
+                            var b = c.Slice(_start + (_columnsFirst ? x * _height + y : y * _width + x) * _entrySize, _entrySize);
                             switch (_cellKind)
                             {
                                 case "Object":

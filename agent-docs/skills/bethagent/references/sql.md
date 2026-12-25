@@ -26,7 +26,7 @@ Every answer below is real, cut with "…" where long. The examples are written 
 | `Records` | Every record **read so far** in this scope | `FormKey`, `Type`, `Sig`, `EditorID`, `Name`, `Plugin`, `IsOverride`, `Json` |
 | `Links` | The links of the record types **read so far** | `FromKey`, `FromType`, `Field`, `Idx`, `ToKey`, `Path`, `Plugin` |
 | `Conditions` | Every condition (CTDA) of the record types **read so far**, one row each | `FormKey`, `Type`, `EditorID`, `Plugin`, `Field`, `Idx`, `Path`, `Function` (the index, 961), `FunctionName`, `RunOn`, `Reference`, `Comparison`, `Value`, `Global`, `Flags`, `FlagsRaw`, `Param1`, `Param2`, `Param3`, `Json` |
-| `Plugins` | Every plugin in Data, one row each, read from each file's header alone (whatever the scope) | `Plugin`, `LoadOrder`, `Slot`, `Size` (Full, Medium, Light), `Flags`, `FlagNames`, `FormVersion`, `Version`, `NumRecords`, `NextFormID` (HEDR), `MasterCount`, `Masters` (a JSON list), `Author`, `Description`, `OverriddenCount`, `InteriorCellCount`, `Subrecords`, `HeaderSize`, `FileSize`, `Records` and `Groups` (counted from the file itself: `NumRecords` is one writer's `Records + Groups`, another's `Records + 1`) |
+| `Plugins` | Every plugin in Data, one row each, read from each file's header alone (whatever the scope) | `Plugin`, `LoadOrder`, `Slot`, `Size` (Full, Medium, Light), `Flags`, `FlagNames`, `FormVersion`, `Version`, `NumRecords`, `NextFormID` (HEDR), `MasterCount`, `Masters` (a JSON list), `Author`, `Description`, `OverriddenCount`, `InteriorCellCount`, `Subrecords`, `HeaderSize`, `FileSize`, `Records` and `Groups` (counted from the file itself: `NumRecords` is one writer's `Records + Groups`, another's `Records + 1`), `OverriddenForms` and `TransientForms` (JSON lists of the records the header names in ONAM and TNAM; a row each: `FROM Plugins p, json_each(p.OverriddenForms) j`, then `j.value`; of TransientForms `j.value ->> 'Form'` and `'FormType'`) |
 | `schema.Fields`, `schema.RecordTypes`, `schema.Enums`, … | The schema `beth_describe` reads | See "The schema tables" |
 
 - **Column names are Mutagen's field names.** A field inside an object joins the names with `_`: `ObjectBounds_First`, `Model_File`, `Transforms_InventoryIcon`. `beth_describe WEAP` lists a type's fields; never guess.
@@ -64,7 +64,7 @@ Every answer below is real, cut with "…" where long. The examples are written 
 | `winners` | For each record, the version the game uses: the last loaded plugin that holds it | The default when no plugin is named |
 | `versions` | Every copy in every loaded plugin. Every typed view also has `LoadOrder` and `IsWinner` | On request |
 
-**Partial forms** (Starfield and Fallout 4: cells, quests, topics, locations, worldspaces; Skyrim: cells). A record with the header flag 0x4000 holds only what its plugin changes; every other field is that of the version before it. In the winners scope such a winner is shown laid over the version before it in the load order, as xEdit does it, and a note says which plugin's partial form lies over which plugin's version. The `plugins` and `versions` scopes show it as written. `Forms` is the record headers, so its flag stays: `SELECT FormKey, EditorID, Plugin FROM Forms WHERE Flags & 0x4000 AND Type = 'Quest'` lists them. One that can't be laid over anything (nothing under it, a deleted version, one of another type) is shown as written, and the note says why. The game itself may use less of a partial form than that: by a reading of Fallout 4's and Starfield's code, nothing of a partial cell, topic or quest itself (no running game was looked at). `--scope versions` shows the version under it.
+**Partial forms** (Starfield and Fallout 4: cells, quests, topics, locations, worldspaces; Skyrim: cells). A record with the header flag 0x4000 holds only what its plugin changes; every other field is that of the version before it. In the winners scope such a winner is shown laid over the version before it in the load order, and a note says which plugin's partial form lies over which plugin's version. In Fallout 4 and Starfield that goes by the game's own rule (read in its code; no running game was looked at): a partial cell, topic or quest changes nothing of the record itself, only the records inside it count, so every field is that of the version under it; a partial worldspace only widens the bounds; of a partial location every field it holds counts, and its special references and unique people are added to those there. In Skyrim every field the partial form holds is shown over the version before it, as xEdit does it; how much of it the game takes isn't known. The `plugins` and `versions` scopes show it as written. `Forms` is the record headers, so its flag stays: `SELECT FormKey, EditorID, Plugin FROM Forms WHERE Flags & 0x4000 AND Type = 'Quest'` lists them. One that can't be laid over anything (nothing under it, a deleted version, one of another type) is shown as written, and the note says why. `--scope versions` shows the version under it.
 
 `plugins` takes names in Data separated by commas, names with `*` (`sfta*.esm`), a set: `@official` (the game's own plugins and Bethesda's Creations, 33 here), `@loaded` (every plugin the load order enables), `@all` (every plugin in Data), `@winners` (the winners scope); or the full path of one plugin file elsewhere. A set's plugin that can't be read is left out, with a note, and `[source]` starts with how the set was named: `@official (33 plugins)`. `find --in`, `refs --in`, `saved run --plugins` (and `plugin=`), `scripts`, `indexes --in` and `profile --in` take the same forms. A file outside Data is read with its masters from Data, and `[source]` shows its path.
 ```text
@@ -78,7 +78,6 @@ Every answer below is real, cut with "…" where long. The examples are written 
 | N |
 |---|
 | 1579 |
-[notes] MissionsGalore.esm is left out: Mutagen refuses it: DuplicateFormKeyException: MissionsGalore.esm refused: 2 pairs of its records share a FormKey (the plugin was probably written for another master list); …
 [source] Starfield.esm 1.36 GB, key d1c0e07a, strings 4b75842f; Constellation.esm 38 KB, key a7ae4650, strings 446208fc; … and 218 more plugins (811.8 MB); load order of 2026-11-10 06:48 (224 loaded plugins)
 [cost] 2.51 s; read Weapon (1,753) from 72 plugins in 2.43 s
 
@@ -129,6 +128,7 @@ Every answer below is real, cut with "…" where long. The examples are written 
 | `formid(fk)`, `formkey(number, plugin)` | A FormKey's own number as a whole number (`formid('07A120:Starfield.esm')` is 500000), and the FormKey of a number in a plugin (`formkey(500000, 'Starfield.esm')`): for holding a field of whole numbers against a plugin's records, or counting the records of a range |
 | `text(value, 'de')` | A translated value in another language |
 | `display(text)` | A text without the Creation Kit's tag |
+| `part(value, n)` | The n-th number of a point, a rotation or a color, to count with: `part(TeleportDestination_Position, 3)` is the Z, 126 in `"6, 0, 126"`. A list with rows and columns (`Landscape_VertexNormals`) gives each row as a JSON list, so `json_each(Value)` gives its points: `SELECT Idx, p.key, part(p.value, 1) FROM Landscape_VertexNormals, json_each(Value) p` |
 | `wwise(guid)` | A sound's event GUID in the form Wwise and xEdit show (`{59A5EC16-836F-4D41-A2D7-FC1B91F934D7}`); a GUID column itself gives the text Mutagen reads |
 | `wwise_name(guid)`, `wwise_path(guid)` | The event's name (`Play_WPN_Pistol_Eon_Equip_Up`) and its path in the Wwise project (`\Events\Starfield_WPN\WPN_Hand\Pistol\Eon\…`), from the sound banks' descriptions in Data (the game's, and each mod's that ships one). NULL when none names the GUID. `beth_record`'s card shows both beside the GUID |
 
@@ -157,6 +157,15 @@ Every list of a record type is a view with one row per entry. Don't unpack `Json
 | N |
 |---|
 | 2 |
+```
+A list inside a list has the place of the outer entry in `Idx` and its own in `Idx2`, so it joins its outer list by `FormKey`, `Plugin` and `Idx`. The links between navmeshes that the navmesh info map doesn't have (Skyrim; the map's lists are `StandardLinks` and `PreferredLinks`):
+```sql
+WITH mesh AS (SELECT DISTINCT FormKey, Mesh FROM NavigationMesh_Data_EdgeLinks WHERE Mesh <> FormKey),
+     map AS (SELECT i.NavigationMesh AS FormKey, m.Value AS Mesh FROM NavigationMeshInfoMap_MapInfos i
+               JOIN NavigationMeshInfoMap_MapInfos_StandardLinks m ON m.FormKey = i.FormKey AND m.Plugin = i.Plugin AND m.Idx = i.Idx
+             UNION SELECT i.NavigationMesh, m.Value FROM NavigationMeshInfoMap_MapInfos i
+               JOIN NavigationMeshInfoMap_MapInfos_PreferredLinks m ON m.FormKey = i.FormKey AND m.Plugin = i.Plugin AND m.Idx = i.Idx)
+SELECT * FROM mesh EXCEPT SELECT * FROM map ORDER BY 1, 2;
 ```
 For a query that joins a list view many times, put it in a temporary table first (a view has no index). Several statements go through `beth_query` as they are; on the command line use `--file` or `--stdin`:
 ```sql
@@ -274,6 +283,7 @@ Error: Weapon has no column "BaseDamage". Fix: the nearest real names: AttackDam
 > query kgcdoom.esm "SELECT EditorID FROM Weapons;"
 Error: there is no table or record type "Weapons". Fix: the nearest real names: Weapon. The record types are in SELECT Sig, Type FROM schema.RecordTypes; a type's lists are views named Type_List (Weapon_Keywords).
 ```
+   A name an earlier BethAgent had is answered with its name now (`FootstepExplosion is called NAM3 since BethAgent 1.1`), and a text that looks for the old name of a choice (`Flags LIKE '%StopOnQuestEnd%'`) gets a note, as it would find nothing.
 2. **An EditorID where a FormKey is needed.** Links are stored as FormKeys, so an EditorID is never inside `Json` or a link column:
 ```text
 > query kgcdoom.esm "SELECT EditorID FROM Weapon WHERE Json LIKE '%kgcDoom_Tag_WeaponTypeDoom%';"

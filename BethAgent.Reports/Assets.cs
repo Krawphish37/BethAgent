@@ -319,7 +319,7 @@ public sealed class AssetsReport
     public static void Prepare(BethAgent.Records.RecordSchema schema, string dataFolder, string plugin)
     {
         _ = PlacesOf(schema, new PathWalker(schema, ByValueExtensions));
-        string path = Path.Combine(dataFolder, plugin);
+        string path = BethAgent.Index.DataView.Of(dataFolder).Place(plugin);
         if (Path.GetFileName(plugin) != plugin || !File.Exists(path)) return;
         List<string> masters, signatures;
         try { (masters, signatures) = PluginShape(path); }

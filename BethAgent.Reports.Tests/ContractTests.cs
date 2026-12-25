@@ -43,11 +43,12 @@ static class ContractTests
         var s = ctx.Session;
         var check = new CheckReport(s); var leveled = new LeveledReport(s); var dialogue = new DialogueReport(s); var sources = new SourcesReport(s);
         int answers = 0;
-        // ---- each report, compact and in detail
+        // ---- each report, compact and in detail (the checks of made plugins: no installed mod is needed for them)
+        string faults = Made.Faulty(ctx, "m12_faults.esm", 384, twice: false), twice = Made.Faulty(ctx, "m12_twice.esm", 3, twice: true);
         var made = new (string Name, ReportAnswer Answer)[]
         {
-            ("check newcombinedflorafauna.esm", check.Check("newcombinedflorafauna.esm")),
-            ("check darkstarpatch_crimsonx.esm", check.Check("darkstarpatch_crimsonx.esm")),
+            ("check m12_twice.esm", check.Check(twice)),
+            ("check m12_faults.esm", check.Check(faults)),
             ("leveled 0032EE:Starfield.esm", leveled.Leveled("0032EE:Starfield.esm")),
             ("dialogue CF03", dialogue.Dialogue("CF03")),
             ("sources kgcdoom.esm", sources.Sources("kgcdoom.esm")),
@@ -153,7 +154,7 @@ static class ContractTests
         }
         ctx.WriteReport("output-contract-errors.txt", string.Join('\n', errorLines) + "\n");
         return $"{answers} answers (5 reports, compact and in detail) each end with [source] and [cost], keep [notes] in one block before them, name every record with its plugin in brackets, and have a structured form. " +
-            $"Compact: the 384 broken links of darkstarpatch_crimsonx.esm print as 25 and \"… 359 more\". Cut at 6,000 characters of rows a page, the detailed answer is {pages} pages, each with the heading and the next cursor; together they are the uncut answer's {N(rows)} lines, none lost and none twice. " +
+            $"Compact: the 384 broken links of a made plugin print as 25 and \"… 359 more\". Cut at 6,000 characters of rows a page, the detailed answer is {pages} pages, each with the heading and the next cursor; together they are the uncut answer's {N(rows)} lines, none lost and none twice. " +
             $"{empties.Count} empty results each say why ({string.Join("; ", empties)}). {wrong.Length} wrong calls each stop with one line \"Error: …. Fix: ….\"";
     }
 
@@ -178,7 +179,7 @@ static class ContractTests
             return line;
         }
         Time("check atom74.esm (317 records)", () => check.Check("atom74.esm"));
-        Time("check darkstarpatch_crimsonx.esm (122 records)", () => check.Check("darkstarpatch_crimsonx.esm"));
+        { string made = Made.Faulty(ctx, "m12_time.esm", 384, twice: false); Time("check a made plugin (384 broken links)", () => check.Check(made)); }
         Time("check kgcdoom.esm, world data left out", () => check.Check("kgcdoom.esm"));
         Time("check kgcdoom.esm with world data", () => check.Check("kgcdoom.esm", new CheckOptions { World = true }));
         Time("check darkstar.esm (47,021 records), world data left out", () => check.Check("darkstar.esm"));

@@ -119,6 +119,7 @@ try
     else mod.BeginWrite.ToPath(outPath).WithLoadOrderFromHeaderMasters().WithDataFolder(data)
         .WithExtraIncludedMasters(mod.ModHeader.MasterReferences.Select(m => m.Master))
         .WithRecordCount(RecordCountOption.NoCheck)
+        .WithOverriddenFormsOption(OverriddenFormsOption.NoCheck).WithTransientTypesOption(TransientTypesOption.NoCheck)
         .NoNextFormIDProcessing()
 #if GAME_FALLOUT3 || GAME_OBLIVION
         // These games' main plugins hold records under 0x800 and have no master: Mutagen's own check refuses such a plugin
@@ -136,6 +137,7 @@ try
     if (defaults) mod.BeginWrite.ToPath(outPath).WithLoadOrderFromHeaderMasters().WithDataFolder(data).WriteAsync().GetAwaiter().GetResult();
     else mod.BeginWrite.ToPath(outPath).WithLoadOrderFromHeaderMasters().WithDataFolder(data)
         .WithRecordCount(RecordCountOption.NoCheck)
+        .WithOverriddenFormsOption(OverriddenFormsOption.NoCheck).WithTransientTypesOption(TransientTypesOption.NoCheck)
         .NoNextFormIDProcessing()
         .WriteAsync().GetAwaiter().GetResult();
 #endif

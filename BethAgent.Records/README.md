@@ -74,6 +74,8 @@ foreach (var note in use.Notes) { /* "darkstar.esm changed on disk since it was 
 | `RecordNames.cs` | In-game names read from each record's own bytes, with Mutagen's encoding for stored text (find's names) |
 | `RecordTexts.cs` | Every text field of a plugin's records read from the bytes (the schema's String fields, told apart inside components and object templates; a subrecord that other values fill too is told by a game setting's EditorID or, for a perk's entry point data and the like, by reading only the records whose bytes could hold a match through Mutagen's reader, `Reader`, `Confirm`; a script's properties, VMAD, by its strings written after a 2-byte length, `ScriptStrings`; an object modification's by its string properties' place, `ModPropertyStrings`), every string of its strings files, a search of both by pattern (`find --text`; plain text fields such as EditorIDs and scripts' strings with `--plain`), and how a stored text reads as code page 1252 and as UTF-8 (`check`'s stored-text rule). Tests: `text-places`, `text-search`, `text-plain` |
 | `RecordEngine.cs` | All of it behind one object |
+| `GameHas.cs` | Fallout 4 and Starfield: what the game has where it takes more or something else than the winning record (GAPS S292): the notes, and the view "game" |
+| `TopicSubtypes.cs` | What the four letters of a topic mean: the subtype and category the game goes by |
 | `MutagenStart.cs` | Mutagen's one-time start-up (`Warmup.Init`, about 0.9 s on fixes.13), run once at a program's start by the service's workers, the CLI's record-reading verbs and bethquery, so it doesn't land on the first query |
 
 ## The runner and the tests

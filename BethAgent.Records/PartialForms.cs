@@ -1,5 +1,9 @@
-// Partial forms laid over the version under them (GAPS S286). "The record the game has" below means this one; the games' own code
-// uses less of it (S291: nothing of a partial cell, topic or quest itself), so no answer says that the game has it so.
+// Partial forms laid over the version under them (GAPS S286). "The record the game has" below means this one.
+//
+// What the game takes of a partial form, read in the code of Fallout 4 and Starfield (GAPS S291; not watched in a running game):
+// nothing of a cell, topic or quest itself; of a worldspace only bounds wider than the ones there; of a location every field, its
+// special references and unique people added to those there. Mutagen's MergeOnto does so from 0.55.0-rebuild.9 on. For Skyrim it
+// lays every field the partial form holds over the version under it, as xEdit shows it: how much of that the game takes isn't known.
 //
 // Partial forms. A record with the header flag 0x4000 of a type that can be one holds only
 // what its plugin changes; the game keeps the version before it for the rest. Where BethAgent speaks of the record the game has
@@ -87,22 +91,59 @@ public static class PartialForms
         return $"{Name(chain.Top)}'s partial form{between} over {Name(chain.Under[^1])}'s version{passed}";
     }
 
-    /// <summary>The EditorID of the record the game has: the winning version's own, or, where that is a partial form that leaves it out,
-    /// that of the version under it.</summary>
-    public static string? EditorIdOf(HeaderIndex index, RecordSchema schema, RecordRef r) =>
-        index.Plugins[r.Plugin].Segment!.EditorId(r.Entry) ?? (Winner(index, schema, r) is { Why: null } chain ? EditorIdUnder(index, chain) : null);
+    /// <summary>Whether a partial form of this signature gives the record's own fields (its EditorID, its name): in Fallout 4 and
+    /// Starfield only a location's does.</summary>
+    public static bool GivesFields(string signature)
+    {
+#if GAME_FALLOUT4 || GAME_STARFIELD
+        return signature is not ("CELL" or "DIAL" or "QUST" or "WRLD");
+#else
+        _ = signature; return true;
+#endif
+    }
+
+    /// <summary>Why the game doesn't have a field that a partial form of this signature holds; null where it takes what one holds.</summary>
+    public static string? NotTaken(string signature) => GivesFields(signature) ? null
+        : signature == "WRLD" ? "the game takes only wider bounds of a partial worldspace" : $"the game takes nothing of a partial {(signature == "CELL" ? "cell" : signature == "DIAL" ? "topic" : "quest")} itself";
+
+    /// <summary>What the game takes of a partial form of this signature, as a sentence for the note on a record shown laid together.</summary>
+    public static string GameTakes(string signature)
+    {
+#if GAME_FALLOUT4 || GAME_STARFIELD
+        const string By = " (read in the game's code, not watched in a running game)";
+        string? kind = signature switch { "CELL" => "cell", "DIAL" => "topic", "QUST" => "quest", _ => null };
+        if (kind != null) return $"The game takes nothing of a partial {kind} itself, only the records inside it{By}: every field is that of the version under it.";
+        if (signature == "WRLD") return $"The game takes only wider bounds of a partial worldspace, and the records inside it{By}: every other field is that of the version under it.";
+        if (signature == "LCTN") return $"The game takes every field a partial location holds, and adds its special references and unique people to those that are there{By}.";
+#endif
+        return "The game may use less of a partial form than that.";
+    }
+
+    /// <summary>The EditorID of the record the game has: the winning version's own, or, where that is a partial form that leaves it out
+    /// (or that the game takes no field of), that of the version under it.</summary>
+    public static string? EditorIdOf(HeaderIndex index, RecordSchema schema, RecordRef r)
+    {
+        var seg = index.Plugins[r.Plugin].Segment!;
+        string? own = seg.EditorId(r.Entry);
+        if (own != null && ((seg[r.Entry].Flags & Flag) == 0 || GivesFields(seg.SignatureOf(seg[r.Entry])))) return own;
+        return (Winner(index, schema, r) is { Why: null } chain ? EditorIdUnder(index, chain) : null) ?? own;
+    }
 
     /// <summary>The EditorID of the nearest version under a partial form that has one.</summary>
     public static string? EditorIdUnder(HeaderIndex index, PartialChain chain) =>
-        chain.Under.Select(u => index.Plugins[u.Plugin].Segment!.EditorId(u.Entry)).FirstOrDefault(e => e != null);
+        (GivesFields(index.Plugins[chain.Top.Plugin].Segment!.SignatureOf(index.Plugins[chain.Top.Plugin].Segment![chain.Top.Entry])) ? chain.Under : chain.Under.Reverse()).Select(u => index.Plugins[u.Plugin].Segment!.EditorId(u.Entry)).FirstOrDefault(e => e != null);
 
     /// <summary>The in-game name of the record the game has: the winning version's own, or, where that is a partial form that leaves
     /// its name out, the name of the version under it.</summary>
     public static string? NameOf(HeaderIndex index, RecordSchema schema, RecordRef r, Mutagen.Bethesda.Strings.Language language = Mutagen.Bethesda.Strings.Language.English, string? dataFolder = null)
     {
-        if (RecordNames.Of(index.Plugins[r.Plugin], r.Entry, schema, language, dataFolder) is { } own) return own;
-        if (Winner(index, schema, r) is not { Why: null } chain) return null;
-        return chain.Under.Select(u => RecordNames.Of(index.Plugins[u.Plugin], u.Entry, schema, language, dataFolder)).FirstOrDefault(n => n != null);
+        var seg = index.Plugins[r.Plugin].Segment!;
+        string? own = RecordNames.Of(index.Plugins[r.Plugin], r.Entry, schema, language, dataFolder);
+        if (own != null && ((seg[r.Entry].Flags & Flag) == 0 || GivesFields(seg.SignatureOf(seg[r.Entry])))) return own;
+        if (Winner(index, schema, r) is not { Why: null } chain) return own;
+        // (where the game takes no field of a partial form: the name of the whole version alone, none when that has none)
+        return GivesFields(seg.SignatureOf(seg[r.Entry])) ? chain.Under.Select(u => RecordNames.Of(index.Plugins[u.Plugin], u.Entry, schema, language, dataFolder)).FirstOrDefault(n => n != null)
+            : RecordNames.Of(index.Plugins[chain.Under[^1].Plugin], chain.Under[^1].Entry, schema, language, dataFolder);
     }
 }
 
@@ -183,6 +224,19 @@ public sealed partial class RecordEngine
         var game = LoadAsGame(c.Top, c);
         if (game.NotLaid != null) { chain = game.NotLaid; return null; }
         return System.Text.Json.Nodes.JsonNode.DeepEquals(Json(game)[name], Json(LoadAlone(r))[name]);
+    }
+
+    /// <summary>Why the game doesn't have this field of the version that wins, though it wins: it is a partial form of a type the game takes
+    /// no field of (<see cref="PartialForms.NotTaken"/>), and the record under it has another. Null: it has it, or nothing is known.</summary>
+    public string? NotTakenInGame(RecordRef r, string field)
+    {
+        var seg = Index.Plugins[r.Plugin].Segment!;
+        if ((seg[r.Entry].Flags & PartialForms.Flag) == 0 || PartialForms.NotTaken(seg.SignatureOf(seg[r.Entry])) is not { } why || PartialWinner(r) is not { Why: null } c) return null;
+        OpenPartial(c); Sessions.Get(Index.Plugins[c.Top.Plugin].Name);
+        var game = LoadAsGame(c.Top, c);
+        if (game.NotLaid != null) return null;
+        string name = field[..(field.IndexOfAny(new[] { '.', '[', '{' }) is >= 0 and var cut ? cut : field.Length)];
+        return System.Text.Json.Nodes.JsonNode.DeepEquals(Json(game)[name], Json(LoadAlone(r))[name]) ? null : why;
     }
 
     /// <summary>Opens the plugins under a partial form, on the caller's thread.</summary>

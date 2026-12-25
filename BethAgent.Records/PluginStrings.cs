@@ -21,6 +21,7 @@ public sealed class PluginStrings : IStringsFolderLookup
     readonly StringsReadParameters _read;
     readonly GameRelease _release;
     readonly string _folder;
+    readonly System.IO.Abstractions.IFileSystem? _files;
     // A file another program holds is free again in a moment, and nothing of it has changed: it is asked again after this long
     const long AgainMs = 2000;
     long _heldAt;
@@ -31,8 +32,9 @@ public sealed class PluginStrings : IStringsFolderLookup
     public PluginStrings(string pluginPath, string pluginName, StringsReadParameters read)
     {
         _plugin = ModKey.FromFileName(pluginName); _read = read; _language = read.TargetLanguage ?? Language.English;
-        _folder = Path.GetDirectoryName(pluginPath)!; _release = StringFiles.ReleaseOf(_folder);
-        _lookup = StringsFolderLookupOverlay.TypicalFactory(_release, _plugin, _folder, read);
+        _folder = Path.GetDirectoryName(pluginPath)!; _release = StringFiles.ReleaseOf(read.BsaFolderOverride?.Path ?? _folder);
+        _files = StringFiles.FileSystemOf(read.BsaFolderOverride?.Path);
+        _lookup = StringsFolderLookupOverlay.TypicalFactory(_release, _plugin, _folder, read, _files);
     }
 
     /// <summary>The first file that couldn't be read, and why; null when none was met.</summary>
@@ -75,7 +77,7 @@ public sealed class PluginStrings : IStringsFolderLookup
             lock (_lock)
                 if (Held)
                 {
-                    _lookup = StringsFolderLookupOverlay.TypicalFactory(_release, _plugin, _folder, _read);
+                    _lookup = StringsFolderLookupOverlay.TypicalFactory(_release, _plugin, _folder, _read, _files);
                     _looseOnly = false; Fault = null; Held = false;
                 }
         var lookup = _lookup;
@@ -97,7 +99,7 @@ public sealed class PluginStrings : IStringsFolderLookup
                 {
                     TargetLanguage = _read.TargetLanguage, NonTranslatedEncodingOverride = _read.NonTranslatedEncodingOverride, NonLocalizedEncodingOverride = _read.NonLocalizedEncodingOverride,
                     EncodingProvider = _read.EncodingProvider, StringsFolderOverride = _read.StringsFolderOverride, BsaFolderOverride = _read.StringsFolderOverride,
-                });
+                }, _files);
                 _looseOnly = true;
             }
             if (ReferenceEquals(_lookup, lookup)) return none;

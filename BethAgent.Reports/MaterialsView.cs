@@ -26,6 +26,7 @@
 //    by name and ID, with a line that says how many and how to get them: --all-paths (AllPaths) gathers what Data
 //    names (MaterialPaths, S33a; with the plugins' records, S33g: 48,629 told). What a gather found is kept in the scratch folder, and once it is there
 //    (the service gathers it once in its indexer lane, after the header index) every call uses it.
+using BethAgent.Index;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -470,14 +471,15 @@ public sealed class MaterialsView
     {
         var store = _s.Archives;
         var archives = finder.Order.Select(o => o.Path).ToList();
-        var looseMats = store.Loose.Where(p => p.EndsWith(".mat", StringComparison.OrdinalIgnoreCase)).Select(p => System.IO.Path.Combine(store.DataFolder, p)).ToList();
+        var looseMats = store.Loose.Where(p => p.EndsWith(".mat", StringComparison.OrdinalIgnoreCase)).Select(store.PathOf).ToList();
         var plugins = _s.Index.Plugins;
         string key = MaterialPaths.KeyOf(archives, looseMats, plugins);
         // A plain call takes a gather made before a plugin changed too: its paths still hold (MaterialPaths.KeyOf)
         if (!AllPaths) return MaterialPaths.Kept(key, Scratch, out _evidenceFrom, olderPlugins: true);
         // Kept in the scratch folder only for Data's own archives: a plugin outside Data with --beside adds others
         string data = store.DataFolder.TrimEnd('\\') + "\\";
-        bool save = archives.All(a => System.IO.Path.GetFullPath(a).StartsWith(data, StringComparison.OrdinalIgnoreCase));
+        var view = DataView.Of(store.DataFolder);
+        bool save = archives.All(a => System.IO.Path.GetFullPath(a).StartsWith(data, StringComparison.OrdinalIgnoreCase) || view.IsTop(a));
         var e = MaterialPaths.Get(key, Scratch, save, store, archives, dbs.Select(d => d.Db).ToList(),
             () => dbs.Select(d => store.Contents(d.Db)).OfType<MaterialContents>().SelectMany(c => c.TextureNames()),
             () => dbs.Select(d => store.Contents(d.Db)).OfType<MaterialContents>().SelectMany(c => c.MatNames()),
@@ -558,7 +560,7 @@ public sealed class MaterialsView
             try { db = store.Database(archive, path); }
             catch (Exception e) when (ArchiveStore.ReadFault(e)) // (GAPS S282: Mutagen's archive exceptions too, here and below)
             {
-                db = MaterialDatabase.Failed(path, archive == null ? "loose" : System.IO.Path.GetFileName(archive), archive ?? System.IO.Path.Combine(store.DataFolder, path), e.Message);
+                db = MaterialDatabase.Failed(path, archive == null ? "loose" : System.IO.Path.GetFileName(archive), archive ?? store.PathOf(path), e.Message);
             }
             if (db.Error != null) answer.Notes.Add($"{db.Path} in {db.Where} couldn't be read as a compiled material database: {db.Error}.");
             list.Add((db, origin, counts));
@@ -1178,7 +1180,7 @@ public sealed class MaterialsView
         var list = new List<MatFile>();
         foreach (var loose in store.Loose.Where(p => p.EndsWith(".mat", StringComparison.OrdinalIgnoreCase)).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
         {
-            try { list.Add(ReadMat(MaterialsReport.Norm(loose), "loose", File.ReadAllBytes(System.IO.Path.Combine(store.DataFolder, loose)))); }
+            try { list.Add(ReadMat(MaterialsReport.Norm(loose), "loose", File.ReadAllBytes(store.PathOf(loose)))); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { unread?.Add($"{loose} (loose): {Why(e)}"); }
         }
         static string Why(Exception e) => e.Message.Split('\n')[0].Trim().TrimEnd('.');

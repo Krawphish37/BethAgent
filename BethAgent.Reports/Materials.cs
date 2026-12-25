@@ -623,7 +623,7 @@ public sealed class MaterialsReport
                         // A loose file at the same path is the one the game uses
                         bool loose = store.IsLoose(f.Path);
                         byte[] bytes;
-                        try { bytes = loose ? File.ReadAllBytes(Path.Combine(store.DataFolder, f.Path)) : f.Bytes(); }
+                        try { bytes = loose ? File.ReadAllBytes(store.PathOf(f.Path)) : f.Bytes(); }
                         catch (Exception e) when (ArchiveStore.ReadFault(e)) { answer.Notes.Add($"{f.Path} couldn't be read from {(loose ? "its loose file" : a.Name)}: {e.Message}."); continue; }
                         if (loose) answer.MeshesLooseOverOwn++;
                         FromMesh(bytes, loose ? $"{f.Path} (loose)" : f.Path, true);
@@ -695,7 +695,7 @@ public sealed class MaterialsReport
                 try { db = store.Database(archive, path); }
                 catch (Exception e) when (ArchiveStore.ReadFault(e))
                 {
-                    db = MaterialDatabase.Failed(path, archive == null ? "loose" : Path.GetFileName(archive), archive ?? Path.Combine(store.DataFolder, path), e.Message);
+                    db = MaterialDatabase.Failed(path, archive == null ? "loose" : Path.GetFileName(archive), archive ?? store.PathOf(path), e.Message);
                 }
                 answer.DatabasesRead.Add((db, origin));
                 return read[i] = db;

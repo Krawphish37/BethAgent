@@ -210,17 +210,42 @@ sealed class JsonbMaker : IDisposable
         finally { raw.sqlite3_reset(_jsonb); if (utf8.Length > ForgetBytes) Forget(); }
     }
 
-    /// <summary>The values of the given expressions (written over a column named Json) for one record's JSON.</summary>
-    public object?[] Project(ReadOnlySpan<byte> utf8, string sql, int columns)
+    // For the column check, which asks hundreds of statements about one record: each statement is prepared once (a list of
+    // hundreds of columns took longer to prepare than to run) and the record's JSON becomes JSONB once. A question has one
+    // statement for all its records and has no use for either.
+    Dictionary<string, sqlite3_stmt>? _kept;
+    byte[]? _held; bool _heldBig;
+    /// <summary>Statements asked from now on are kept, and <see cref="Hold"/>'s record is the one read when no JSON is given.</summary>
+    public void KeepStatements() => _kept ??= new(StringComparer.Ordinal);
+    /// <summary>The record that <see cref="Project"/> and <see cref="ProjectRows"/> read when they are given an empty JSON.</summary>
+    public void Hold(ReadOnlySpan<byte> utf8)
     {
+        // (for a big record one statement at a time: hundreds of them, each with a copy of it, were gigabytes, and five times as slow)
+        _heldBig = utf8.Length > ForgetBytes / 4;
+        _held = ToJsonb(utf8);
+    }
+
+    /// <summary>The statement, prepared when it isn't the one asked last (or, once kept, when it wasn't asked before).</summary>
+    sqlite3_stmt Statement(string sql)
+    {
+        if (_kept != null && !_heldBig)
+        {
+            if (!_kept.TryGetValue(sql, out var kept)) _kept[sql] = kept = Prepare(sql);
+            return kept;
+        }
         if (!ReferenceEquals(_projectSql, sql) && _projectSql != sql)
         {
             _project?.Dispose();
             _project = Prepare(sql);
             _projectSql = sql;
         }
-        var stmt = _project!;
-        // The JSON becomes JSONB once, as it would be stored, and the expressions read that
+        return _project!;
+    }
+
+    /// <summary>Gives the statement the record: the JSON becomes JSONB once, as it would be stored, and the expressions read that.</summary>
+    void Bind(sqlite3_stmt stmt, ReadOnlySpan<byte> utf8)
+    {
+        if (utf8.IsEmpty && _held != null) { raw.sqlite3_bind_blob(stmt, 1, _held); return; }
         raw.sqlite3_bind_blob(_jsonb, 1, utf8);
         try
         {
@@ -229,6 +254,13 @@ sealed class JsonbMaker : IDisposable
             raw.sqlite3_bind_blob(stmt, 1, raw.sqlite3_column_blob(_jsonb, 0));
         }
         finally { raw.sqlite3_reset(_jsonb); }
+    }
+
+    /// <summary>The values of the given expressions (written over a column named Json) for one record's JSON.</summary>
+    public object?[] Project(ReadOnlySpan<byte> utf8, string sql, int columns)
+    {
+        var stmt = Statement(sql);
+        Bind(stmt, utf8);
         try
         {
             var values = new object?[columns];
@@ -238,28 +270,15 @@ sealed class JsonbMaker : IDisposable
             else if (rc != raw.SQLITE_DONE) throw Error(rc);
             return values;
         }
-        finally { raw.sqlite3_reset(stmt); if (utf8.Length > ForgetBytes) Forget(); }
+        finally { Done(stmt, utf8.Length); }
     }
 
     /// <summary>Every row a statement (written over a value named Json) gives for one record's JSON: a list view's rows
     /// of the record (ViewBuilder.ListProjectSql, GAPS S58).</summary>
     public List<object?[]> ProjectRows(ReadOnlySpan<byte> utf8, string sql, int columns)
     {
-        if (!ReferenceEquals(_projectSql, sql) && _projectSql != sql)
-        {
-            _project?.Dispose();
-            _project = Prepare(sql);
-            _projectSql = sql;
-        }
-        var stmt = _project!;
-        raw.sqlite3_bind_blob(_jsonb, 1, utf8);
-        try
-        {
-            int rc = raw.sqlite3_step(_jsonb);
-            if (rc != raw.SQLITE_ROW) throw Error(rc);
-            raw.sqlite3_bind_blob(stmt, 1, raw.sqlite3_column_blob(_jsonb, 0));
-        }
-        finally { raw.sqlite3_reset(_jsonb); }
+        var stmt = Statement(sql);
+        Bind(stmt, utf8);
         var rows = new List<object?[]>();
         try
         {
@@ -274,7 +293,14 @@ sealed class JsonbMaker : IDisposable
             }
             return rows;
         }
-        finally { raw.sqlite3_reset(stmt); if (utf8.Length > ForgetBytes) Forget(); }
+        finally { Done(stmt, utf8.Length); }
+    }
+
+    void Done(sqlite3_stmt stmt, int read)
+    {
+        raw.sqlite3_reset(stmt);
+        if (_kept != null) raw.sqlite3_clear_bindings(stmt);   // (a kept statement's copy of the record)
+        if (read > ForgetBytes) Forget();
     }
 
     /// <summary>A record's JSON over this size isn't kept after it is read (see <see cref="Forget"/>).</summary>
@@ -291,6 +317,7 @@ sealed class JsonbMaker : IDisposable
         _jsonb = Prepare("SELECT jsonb(CAST($j AS TEXT))");
         _project?.Dispose();
         _project = null; _projectSql = null;
+        if (_kept != null) { foreach (var kept in _kept.Values) kept.Dispose(); _kept.Clear(); }
     }
 
     /// <summary>A column's value as Microsoft.Data.Sqlite's reader gives it: integer, real, text, bytes or nothing.</summary>
@@ -311,7 +338,9 @@ sealed class JsonbMaker : IDisposable
 
     public void Dispose()
     {
-        _jsonb.Dispose(); _project?.Dispose(); _con.Dispose();
+        _jsonb.Dispose(); _project?.Dispose();
+        if (_kept != null) foreach (var kept in _kept.Values) kept.Dispose();
+        _con.Dispose();
     }
 }
 

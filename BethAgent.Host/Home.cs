@@ -104,13 +104,20 @@ namespace BethAgent
         // ---------------------------------------------------------------- The Data folder
         static string? _data, _dataHome;
 
+        /// <summary>The Data folder of the Mod Organizer 2 instance the setting mo2 names for this game, whose mods are then laid over it; null when
+        /// none is named (GameHooks sets it: the engine reads no game).</summary>
+        public static Func<string?>? Mo2DataFolder { get; set; }
+        /// <summary>Whether a Data folder has a file of this name, with the mods laid over it (GameHooks sets it).</summary>
+        public static Func<string, string, bool>? InData { get; set; }
+
         /// <summary>
-        /// Where the game's Data folder is. In order: the BETHAGENT_DATA_&lt;GAME&gt; environment variable, the path remembered by SetData or
+        /// Where the game's Data folder is. In order: the Mod Organizer 2 instance the setting mo2 names, the BETHAGENT_DATA_&lt;GAME&gt; environment variable, the path remembered by SetData or
         /// an earlier run (state\DataPath.txt; Cache\DataPath.txt of an earlier version is read when state\ has none), then
         /// Mutagen's search for the game (registry, Steam, Xbox).
         /// </summary>
         public static string DataFolder()
         {
+            if (Mo2DataFolder?.Invoke() is { } managed) return managed;
             if (_data != null && _dataHome == Dir) return _data;
             string? remembered = ReadState("DataPath.txt")?.Trim();
             var (envName, fromEnv) = DataEnv();
@@ -166,6 +173,7 @@ namespace BethAgent
                     Data(p.Game, Packs.GameHome(Dir, p.Game), "BETHAGENT_DATA_" + p.Game.ToUpperInvariant());
                     string order = "BETHAGENT_PLUGINS_TXT_" + p.Game.ToUpperInvariant();
                     if (Environment.GetEnvironmentVariable(order) is { Length: > 0 } txt) rows.Add(($"{order} (the load order)", txt.Trim(), "set by " + order));
+                    if (BethAgent.Service.ServiceConfig.Mo2Env(p.Game) is { Value: { } mo2 } named) rows.Add(($"{named.Name} (Mod Organizer 2)", mo2.Replace("|", ", profile "), "set by " + named.Name));
                 }
             }
             string? agent = Environment.GetEnvironmentVariable("BETHAGENT_AGENT");
@@ -205,7 +213,7 @@ namespace BethAgent
                 for (int j = pieces.Length - 1; j > i; j--)
                 {
                     string joined = string.Join(",", pieces[i..(j + 1)]).Trim();
-                    if (File.Exists(UserPath(joined)) || File.Exists(Path.Combine(dataPath, joined))) { end = j; break; }
+                    if (File.Exists(UserPath(joined)) || (InData?.Invoke(dataPath, joined) ?? File.Exists(Path.Combine(dataPath, joined)))) { end = j; break; }
                 }
                 string entry = string.Join(",", pieces[i..(end + 1)]).Trim();
                 if (entry.Length > 0) result.Add(entry);

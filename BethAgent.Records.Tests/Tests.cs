@@ -125,9 +125,10 @@ static class Tests
         // The keyword count one less than the keywords the weapon holds: Mutagen writes the count of what it read
         var changed = VerifyChangedCopy(ctx, rec, "ksiz", (raw, write) => write(raw.Subrecords.First(s => s.Signature == "KSIZ").Start, BitConverter.GetBytes(BitConverter.ToUInt32(raw.Content(raw.Subrecords.First(s => s.Signature == "KSIZ"))) - 1)));
         Check(!changed.Equal && (changed.Cause ?? "").StartsWith("WEAP/K", StringComparison.Ordinal), $"a keyword count one short gave: {changed.ToText()}");
-        // The weapon's last subrecord renamed to a signature Mutagen doesn't know: its read leaves it out
+        // The weapon's last subrecord (WTRM) renamed to a signature Mutagen doesn't know: the rebuild keeps the unknown one and writes
+        // a WTRM with the values a new weapon has, which the file doesn't hold
         var dropped = VerifyChangedCopy(ctx, rec, "zzzz", (raw, write) => write(raw.Subrecords[^1].Start - 6, "ZZZZ"u8.ToArray()));
-        Check(!dropped.Equal && (dropped.Detail ?? "").Contains("the file has ZZZZ", StringComparison.Ordinal), $"an unknown last subrecord gave: {dropped.ToText()}");
+        Check(!dropped.Equal && dropped.Cause == "WEAP/WTRM: written, but not in the file", $"an unknown last subrecord gave: {dropped.ToText()}");
         return $"{rec.Label} is a {rec.Type}; AttackDamage 12.0; evidence WEAP/WDMG offset 0, 4 bytes (00 00 40 41), xEdit {ev.XEdit}; card of {card.Values().Count()} values; HasScope answered false as the default; verify equal over {verify.Bytes:N0} bytes. Controls (copies of the plugin with the weapon's bytes changed): a keyword count one short is caught: {changed.Cause} (file {changed.FileBytes}, written {changed.WrittenBytes}); an unknown last subrecord is caught: {dropped.Cause} (file {dropped.FileBytes}, written {dropped.WrittenBytes})";
     }
 
@@ -168,8 +169,8 @@ static class Tests
         var eon = e.Load("Starfield.esm", "0476C4:Starfield.esm");
         var card = e.Card(eon);
         var flags = card.Fields.FirstOrDefault(f => f.Name == "MajorFlags");
-        // Eon sets 0x40000000, which official Mutagen has no name for (1.0.7's package called it HighResFirstPersonOnly)
-        Check(flags != null && flags.InSchema && flags.Text == "[0x40000000]", $"Eon's MajorFlags on its card: {(flags == null ? "missing" : $"{flags.Text}, in the schema {flags.InSchema}")}");
+        // Eon sets 0x40000000: HighResFirstPersonOnly (its number was wrong in Mutagen before 0.55.0-rebuild.9)
+        Check(flags != null && flags.InSchema && flags.Text == "[HighResFirstPersonOnly]", $"Eon's MajorFlags on its card: {(flags == null ? "missing" : $"{flags.Text}, in the schema {flags.InSchema}")}");
         Check(card.Values().All(f => f.InSchema) && !card.ToText().Contains("[not in the schema]", StringComparison.Ordinal), "Eon's card still marks a value \"[not in the schema]\"");
         var region = e.Load("Starfield.esm", "045A50:Starfield.esm");
         var v = e.Fields(region, new[] { "Weather.DataType", "Weather.Priority", "IsCompressed", "IsDeleted" });
@@ -419,10 +420,12 @@ static class Tests
         string missing = "atom74.esm";
         if (source == null || HandsOff(source.Name) || !source.Header!.Masters.Contains(missing, StringComparer.OrdinalIgnoreCase))
         {
-            source = data.Plugins.FirstOrDefault(p => p.Segment != null && !HandsOff(p.Name) && p.Stamp.Length < 2_000_000 && p.Header!.Masters.Count >= 2 && p.MasterStyles.Skip(1).Any(s => s == MasterStyle.Small) && p.Problems.MissingMasters.Count == 0)
+            source = data.Plugins.FirstOrDefault(p => p.Segment != null && !HandsOff(p.Name) && p.Stamp.Length < 2_000_000 && p.Header!.Masters.Count >= 2 && p.MasterStyles.Select((s, i) => i > 0 && s == MasterStyle.Small && Overrides(p, i)).Any(x => x) && p.Problems.MissingMasters.Count == 0)
                 ?? throw new TestFailed("no small plugin with a Small master was found to copy");
-            missing = source.Header!.Masters.Where((_, i) => i > 0 && source.MasterStyles[i] == MasterStyle.Small).First();
+            missing = source.Header!.Masters.Where((_, i) => i > 0 && source.MasterStyles[i] == MasterStyle.Small && Overrides(source, i)).First();
         }
+        // (one that overrides a record of it: a plugin that only links to it has no FormID of its own that needs it)
+        static bool Overrides(IndexedPlugin p, int master) { foreach (var e in p.Segment!.Entries) if (e.Owner == master) return true; return false; }
         string copy = Path.Combine(ctx.Folder("missing-master"), source.Name);
         File.Copy(source.Path, copy, overwrite: true);
         var files = new List<string> { copy };

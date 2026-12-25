@@ -763,7 +763,7 @@ public sealed partial class QueryEngine
                     MakePluginRows();
                     // Masters stays JSON inside SQLite's JSON functions through the view (GAPS S80), as Conditions' Flags do
                     var json = new ViewBuilder.JsonJoins();
-                    ScratchFile.Exec(_con, $"CREATE TEMP VIEW Plugins AS SELECT {string.Join(", ", PluginColumns.Select(c => c == "Masters" ? json.Column("json(r.Masters)", c) : $"r.{c} AS {c}"))} FROM temp.beth_plugins r{json.From}");
+                    ScratchFile.Exec(_con, $"CREATE TEMP VIEW Plugins AS SELECT {string.Join(", ", PluginColumns.Select(c => c switch { "Masters" => json.Column("json(r.Masters)", c), "OverriddenForms" or "TransientForms" => $"beth_headerforms(r.Plugin, {(c == "TransientForms" ? 1 : 0)}) AS {c}", _ => $"r.{c} AS {c}" }))} FROM temp.beth_plugins r{json.From}");
                     _ownViews.Add(special);
                     continue;
                 }

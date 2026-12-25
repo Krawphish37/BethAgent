@@ -167,6 +167,8 @@ public sealed class Card
     /// Mutagen adds beyond its XML that the serializer doesn't write (GAPS Part 2 row 8: RegionData.DataType is
     /// read-only). Null when the record object isn't at hand, or the path leads nowhere.</summary>
     public Func<string, object?>? FromRecord { get; init; }
+    /// <summary>Why the record holds nothing for a field of today: it is of an older form that has no place for it (OlderForms.Lacks). Null: it isn't.</summary>
+    public Func<string, string?>? NotHeld { get; init; }
 
     /// <summary>Every value of the card, in order.</summary>
     /// <param name="decoded">Also the values decoded from reflection blobs (<see cref="ReflectionView"/>), which the

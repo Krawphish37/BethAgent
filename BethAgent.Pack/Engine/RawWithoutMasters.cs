@@ -35,6 +35,7 @@ namespace BethAgent.Engine
             string masters = string.Join(", ", p.Problems.MissingMasters);
             string them = p.Problems.MissingMasters.Count == 1 ? "it" : "them";
             bool byId = idText.Length is > 0 and <= 8 && uint.TryParse(idText, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out _);
+            long? place = RecordPick.PlaceOf(idText);
             uint id = byId ? uint.Parse(idText, NumberStyles.HexNumber, CultureInfo.InvariantCulture) : 0;
             var hits = new List<(long Offset, string Sig, uint Stored, string? Edid)>();
             // (no other verb lists the records of such a plugin, so the first ones are named when none fits)
@@ -48,7 +49,7 @@ namespace BethAgent.Engine
                 uint stored = BinaryPrimitives.ReadUInt32LittleEndian(four);
                 string? edid = entry.HasEditorId ? seg.EditorId(e) : null;
                 // (8 digits: the FormID as stored; fewer: the record's own part of it, by the form it has)
-                bool same = byId && (idText.Length > 6 ? stored == id : id == ((stored >> 24) switch { 0xFE => stored & 0xFFF, 0xFD => stored & 0xFFFF, _ => stored & 0xFFFFFF }))
+                bool same = place is { } at ? entry.Offset == at : byId && (idText.Length > 6 ? stored == id : id == ((stored >> 24) switch { 0xFE => stored & 0xFFF, 0xFD => stored & 0xFFFF, _ => stored & 0xFFFFFF }))
                     || edid != null && edid.Equals(idText, StringComparison.OrdinalIgnoreCase);
                 if (same) hits.Add((entry.Offset, seg.SignatureOf(entry), stored, edid));
                 else if (first.Count < 10) first.Add((entry.Offset, seg.SignatureOf(entry), stored, edid));
@@ -66,7 +67,7 @@ namespace BethAgent.Engine
             int head;
             if (hits.Count > 1)
             {
-                lines.Add($"{hits.Count} records of {p.Name} fit {idText}. None was picked: name one by its FormID as stored (8 digits).");
+                lines.Add($"{hits.Count} records of {p.Name} fit {idText}. None was picked: name one by its FormID as stored (8 digits), or by its place (0x{hits[0].Offset:X}).");
                 foreach (var h in hits.Take(40)) lines.Add($"  {Name(h)}, at 0x{h.Offset:X}");
                 if (hits.Count > 40) lines.Add($"  … {hits.Count - 40} more");
                 head = 1;

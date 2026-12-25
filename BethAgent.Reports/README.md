@@ -253,6 +253,9 @@ One PASS, WARN or ERROR line per check, then the records each check found.
 | `PathWalker.cs` | Every file path of a record from its JSON and the schema |
 | `Conditions.cs` | Conditions as function, parameters, what they run on (with the alias's number or the linked reference's keyword), operator and value |
 | `Check.cs`, `Leveled.cs`, `Dialogue.cs`, `Sources.cs` | One report each: its answer object and its method |
+| `CheckStrings.cs`, `CheckCells.cs` | Two parts of check: the strings files of a localized plugin (GAPS S294), a master's tables of cell places (S295) |
+| `GameRules.cs` | The games' own rules (check's line "The game does what its records say", and check <set> --what rules): one table of rules by game, one pass over the records' bytes, then the lookups a few of them need |
+| `ProfileVersions.cs` | profile --versions (GAPS S295): the form versions of all record types, from the record headers alone |
 | `BackLinks.cs` | `IBackLinks`; the byte search that answers it by default (`ByteBackLinks`, `ByteHolders`) and the scan of every record (`ScanBackLinks`) |
 | `Vendors.cs` | The vendors of a set of plugins: each vendor faction's chest, its container, the lists it holds, the NPCs in the faction. Used by sources |
 | `ActorPlaces.cs` | Where an actor stands: its placed copies, or those of the lists that name it and of the actors that take its items, death item or factions from it. Used by sources |

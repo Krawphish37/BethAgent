@@ -25,7 +25,6 @@
 // same 28,798 paths from the 129,599 meshes, about 0.5 s more for the mesh part (warm), in the background lane.
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.IO.Compression;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 using Mutagen.Bethesda;
@@ -265,7 +264,7 @@ public static class MaterialPaths
         foreach (var loose in store.Loose.Where(f => f.EndsWith(".blob", StringComparison.OrdinalIgnoreCase)))
         {
             byte[] b;
-            try { b = File.ReadAllBytes(System.IO.Path.Combine(store.DataFolder, loose)); }
+            try { b = File.ReadAllBytes(store.PathOf(loose)); }
             catch (Exception x) when (x is IOException or UnauthorizedAccessException) { continue; }
             Blob(b, e, c, blobsSeen);
         }
@@ -388,12 +387,8 @@ public static class MaterialPaths
                                 uint size = BitConverter.ToUInt32(raw, 0);
                                 if (size > 256u << 20) { bad++; continue; }
                                 if (plain.Length < size) { System.Buffers.ArrayPool<byte>.Shared.Return(plain); plain = System.Buffers.ArrayPool<byte>.Shared.Rent((int)size); }
-                                try
-                                {
-                                    using var z = new ZLibStream(new MemoryStream(raw, 4, (int)e.Size - 4, false), CompressionMode.Decompress);
-                                    z.ReadExactly(plain, 0, (int)size);
-                                }
-                                catch (Exception x) when (x is InvalidDataException or EndOfStreamException) { bad++; continue; }
+                                // (a stream whose check value is wrong still holds the record, GAPS S293)
+                                if (!Inflating.TryExact(raw.AsSpan(4, (int)e.Size - 4), plain.AsSpan(0, (int)size))) { bad++; continue; }
                                 data = plain.AsSpan(0, (int)size);
                             }
                             else data = raw.AsSpan(0, (int)e.Size);

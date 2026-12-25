@@ -43,6 +43,8 @@ public static class NearNames
     {
         var candidates = new List<(string Text, string[] Names)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        // (a name an earlier BethAgent had: what it is called now, alone)
+        if (RenamedNames.Field(db.Model, objects, asked) is { } renamed) return new() { $"{renamed.New} ({renamed.Say})" };
         foreach (string obj in objects)
             foreach (var r in db.Model.Expand(obj))
             {

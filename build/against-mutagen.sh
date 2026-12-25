@@ -38,7 +38,9 @@ sample() {
 }
 
 # build_check <check> <Game> <project> <output folder>
+# (BA_BUILT=1: the caller has built them all, one after the other, and runs the games side by side)
 build_check() {
+  if [ -n "${BA_BUILT:-}" ]; then [ -f "$4/schema.db" ] && return 0; bad_line "$2: the check isn't built ($4)"; return 1; fi
   ( cd "$ROOT" && ${BA_GATE:-} dotnet build "$3" -c Release -p:Game=$2 -o "$(cygpath -w "$4")" -v q -nologo -nodeReuse:false \
       "-p:RestoreSources=$(cygpath -w "$ROOT/packages")%3B${SOURCES//;/%3B}" ) > "$LOGS/$1-build-$2.log" 2>&1 \
     || { bad_line "$2: the check didn't build ($LOGS/$1-build-$2.log)"; return 1; }
@@ -57,6 +59,7 @@ one_run() {
   echo "PASS  $G $P: ${counts#COUNTS }${less:+ ($less)}"
 }
 
+# BA_BUILD_ONLY=1: a check builds itself for the games named, and runs nothing
 finish() {
   [ $fail -eq 0 ] && echo "RESULT: PASS$([ $skipped -gt 0 ] && echo " ($skipped skipped: not proven)")" || echo "RESULT: FAIL ($fail)"
   exit $fail

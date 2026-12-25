@@ -37,6 +37,12 @@ namespace BethAgent.Engine
     public static class RecordPick
     {
         static readonly Regex Hex = new("^[0-9A-Fa-f]{1,8}$", RegexOptions.Compiled);
+        static readonly Regex Place = new("^0[xX][0-9A-Fa-f]{1,16}$", RegexOptions.Compiled);
+
+        /// <summary>A record named by where it stands in its plugin's file (0x33A, as the answers write it): the one name two
+        /// records of one FormKey and one EditorID don't share (GAPS S297). Null for any other text.</summary>
+        public static long? PlaceOf(string text) =>
+            Place.IsMatch(text) && long.TryParse(text.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var at) ? at : null;
 
         /// <summary>The plugin a caller named: a name in Data, or the path of a plugin file. Null with a failed answer when it can't be used.</summary>
         public static (HeaderIndex Ix, IndexedPlugin Plugin, bool ByPath)? Plugin(EngineIndex eng, string text, EngineAnswer answer)
@@ -45,7 +51,7 @@ namespace BethAgent.Engine
             string item = text.Trim().Trim('"');
             bool pathLike = item.Contains('\\') || item.Contains('/') || Path.IsPathRooted(item);
             string full = pathLike ? Home.UserPath(item) : "";
-            if (pathLike && Path.GetDirectoryName(full) is { } dir && string.Equals(Path.TrimEndingDirectorySeparator(dir), Path.TrimEndingDirectorySeparator(eng.DataFolder), StringComparison.OrdinalIgnoreCase))
+            if (pathLike && Path.GetDirectoryName(full) is { } dir && (string.Equals(Path.TrimEndingDirectorySeparator(dir), Path.TrimEndingDirectorySeparator(eng.DataFolder), StringComparison.OrdinalIgnoreCase) || DataView.Of(eng.DataFolder).IsTop(full)))
             { item = Path.GetFileName(full); pathLike = false; }
             if (!pathLike)
             {
@@ -67,7 +73,9 @@ namespace BethAgent.Engine
         /// The record. Null when the answer already holds why not: an error, or the list of the records that fit.
         /// </summary>
         /// <param name="tool">The tool's verb, for the fix lines ("record", "refs").</param>
-        public static Picked? Resolve(EngineIndex eng, string record, string? plugin, EngineAnswer answer, string tool)
+        /// <param name="oneOfTwo">A plugin that holds the FormKey twice: the two are listed and none is picked, with no plugin named
+        /// too. False where the FormKey is what counts, not the record (every version of it, what points at it).</param>
+        public static Picked? Resolve(EngineIndex eng, string record, string? plugin, EngineAnswer answer, string tool, bool oneOfTwo = false)
         {
             var main = eng.Index;
             string text = record.Trim().Trim('"', '\'');
@@ -80,6 +88,11 @@ namespace BethAgent.Engine
                 if (named == null) return null;
                 // A plugin that was named and can't be read is an error: nothing is mapped by guess (trap 14)
                 if (ProblemNotes.Blocking(named.Value.Plugin) is { } block) { answer.Fail(block.What, block.Fix); return null; }
+            }
+            else if (PlaceOf(text) != null)
+            {
+                answer.Fail($"{text} is a place in a plugin's file, and no plugin was named", $"name the plugin too: {tool} {text} with plugin", 2);
+                return null;
             }
             // An ID above a light plugin's size that the plugin doesn't hold is read as the game reads it: said, not silent (S219)
             else if (HeaderIndex.TryParseFormKey(text, out var cutOwner, out var cutId) && main.CutNote(cutOwner, cutId) is { } cutNote) answer.Note(cutNote);
@@ -100,6 +113,11 @@ namespace BethAgent.Engine
                             v == null ? "check the FormKey: find shows what an ID or EditorID is" : "name one of those plugins, or leave plugin out to read the version the game uses");
                         return null;
                     }
+                }
+                else if (PlaceOf(text) is { } place)
+                {
+                    for (int i = 0; i < seg.FirstUnresolved && hits.Count == 0; i++) if (seg[i].Offset == place) hits.Add(i);
+                    if (hits.Count == 0) { answer.Fail($"{np.Plugin.Name} has no record that starts at {text} ({seg.Count:N0} records looked at)", "take the place from an answer about this file: the raw view gives each record's (\"at 0x...\"). It moves when the plugin is saved again"); return null; }
                 }
                 else if (Hex.IsMatch(text) && text.Length <= 6)
                 {
@@ -129,13 +147,7 @@ namespace BethAgent.Engine
                         return null;
                     }
                 }
-                if (hits.Count > 1)
-                {
-                    answer.Line($"\"{text}\" fits {hits.Count} records of {np.Plugin.Name}. None was picked: name one by its FormKey (FormID:plugin){(hits.Select(h => np.Ix.Describe(new RecordRef(np.Plugin.Id, h)).FormKey).Distinct(StringComparer.OrdinalIgnoreCase).Count() < hits.Count ? ", or by its EditorID where two records share a FormKey" : "")}.");
-                    Table(answer, np.Ix, hits.Select(h => new RecordRef(np.Plugin.Id, h)), main);
-                    answer.Source(EngineIndex.Source(np.Plugin, np.ByPath ? np.Plugin.Path : null));
-                    return null;
-                }
+                if (hits.Count > 1) { ListOfOne(answer, np.Ix, np.Plugin, np.ByPath, text, hits, main); return null; }
                 var r = new RecordRef(np.Plugin.Id, hits[0]);
                 var info = np.Ix.Describe(r);
                 HeaderIndex.TryParseFormKey(info.FormKey, out var ownerName, out var localId);
@@ -222,6 +234,7 @@ namespace BethAgent.Engine
                 answer.Line(what == "ID"
                     ? $"{keys.Count} records have the ID {text.ToUpperInvariant().PadLeft(6, '0')}. They are different records, and none was picked: name the plugin (FormID:plugin, or plugin)."
                     : $"{keys.Count} records have the EditorID \"{text}\". None was picked: name one by its FormKey (FormID:plugin).");
+                if (what == "EditorID" && BethAgent.Records.GameHas.ByName(main, text) is { } counts) foreach (var n in BethAgent.Records.GameHas.Notes(main, counts, winner: true)) answer.Note(n.Replace("this one", $"{main.Describe(counts).FormKey} in {main.Plugins[counts.Plugin].Name}"));
                 var rows = keys.Select(k => main.Versions(k.Owner, k.Id)).Where(v => v != null).Select(v => v!.Winner >= 0 ? v.Holders[v.Winner] : v.Holders[0]).ToList();
                 Table(answer, main, rows, main);
                 answer.Source(eng.AllSource());
@@ -246,6 +259,14 @@ namespace BethAgent.Engine
             }
             var pp = main.Plugins[pick.Plugin];
             if (ProblemNotes.Blocking(pp) is { } blocked) { answer.Fail(blocked.What, blocked.Fix); return null; }
+            if (oneOfTwo && pp.Problems.Duplicates > 0)
+            {
+                var copies = new List<int>();
+                int first = pick.Entry;
+                while (first > 0 && pp.Segment![first - 1].Key == pp.Segment[first].Key) first--;
+                Copies(pp.Segment!, first, copies);
+                if (copies.Count > 1) { ListOfOne(answer, main, pp, false, text, copies, main); return null; }
+            }
             return new Picked
             {
                 Ix = main, Plugin = pp, Ref = pick, Info = main.Describe(pick), Owner = keys[0].Owner, LocalId = keys[0].Id, Versions = versionsOf,
@@ -297,14 +318,25 @@ namespace BethAgent.Engine
             for (int i = at; i < seg.FirstUnresolved && seg[i].Key == first.Key; i++) hits.Add(i);
         }
 
+        /// <summary>The records of one plugin that fit, each with the place it stands at in the file; none is picked. Two that share
+        /// a FormKey can only be told apart by their EditorIDs, or by that place when they share the EditorID too.</summary>
+        static void ListOfOne(EngineAnswer answer, HeaderIndex ix, IndexedPlugin plugin, bool byPath, string text, List<int> hits, HeaderIndex main)
+        {
+            var infos = hits.Select(h => ix.Describe(new RecordRef(plugin.Id, h))).ToList();
+            bool twice = infos.Select(i => i.FormKey).Distinct(StringComparer.OrdinalIgnoreCase).Count() < hits.Count;
+            answer.Line($"\"{text}\" fits {hits.Count} records of {plugin.Name}. None was picked: name one {(twice ? $"by its EditorID, or by its place (record 0x{infos[0].Offset:X} with plugin {(byPath ? plugin.Path : plugin.Name)}): two records share a FormKey" : "by its FormKey (FormID:plugin)")}.");
+            Table(answer, ix, hits.Select(h => new RecordRef(plugin.Id, h)), main, places: true);
+            answer.Source(EngineIndex.Source(plugin, byPath ? plugin.Path : null));
+        }
+
         static string LabelOf(HeaderIndex main, RecordVersions v) => ProblemNotes.Label(main.Describe(v.Winner >= 0 ? v.Holders[v.Winner] : v.Holders[0]));
 
         /// <summary>The records that fit, as find lists them: the record, its type, who holds it.</summary>
-        static void Table(EngineAnswer answer, HeaderIndex ix, IEnumerable<RecordRef> rows, HeaderIndex main)
+        static void Table(EngineAnswer answer, HeaderIndex ix, IEnumerable<RecordRef> rows, HeaderIndex main, bool places = false)
         {
             var schema = SchemaTypes.Default;
-            answer.Line("| Record | Type | Held by (winner first) |");
-            answer.Line("| :--- | :--- | :--- |");
+            answer.Line($"| Record | Type | {(places ? "At | " : "")}Held by (winner first) |");
+            answer.Line($"| :--- | :--- | {(places ? ":--- | " : "")}:--- |");
             foreach (var r in rows.Take(200))
             {
                 var info = ix.Describe(r);
@@ -316,7 +348,7 @@ namespace BethAgent.Engine
                     for (int i = v.Holders.Count - 1; i >= 0; i--) if (i != v.Winner) order.Add(i);
                     held = string.Join(" > ", order.Take(8).Select(i => main.Plugins[v.Holders[i].Plugin].Name + (main.Plugins[v.Holders[i].Plugin].Order.Enabled ? "" : " (not loaded)"))) + (order.Count > 8 ? $" > +{order.Count - 8} more" : "");
                 }
-                answer.Line($"| {ProblemNotes.Label(info)} | {schema.Label(info.Signature)} | {held} |");
+                answer.Line($"| {ProblemNotes.Label(info)} | {schema.Label(info.Signature)} | {(places ? $"0x{info.Offset:X} | " : "")}{held} |");
             }
         }
     }

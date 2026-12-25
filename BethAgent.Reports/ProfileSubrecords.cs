@@ -6,7 +6,6 @@
 // how many times, in how many plugins, and a sample record.
 using System.Buffers.Binary;
 using System.Globalization;
-using System.IO.Compression;
 using System.IO.MemoryMappedFiles;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -28,6 +27,33 @@ public sealed class SubrecordsOptions
     /// <summary>--values with <see cref="Bytes"/>: the same bytes again every this many bytes, to the subrecord's end: one
     /// place of each entry of a packed list (byte 0 of each 28-byte bone of a ragdoll's XRGD; GAPS S274).</summary>
     public int? Every { get; init; }
+    /// <summary>--lengths: list every record that holds one of the subrecords in one of these lengths (GAPS S299).</summary>
+    public LengthRange? Length { get; init; }
+}
+
+/// <summary>The lengths a list is asked for: 72, &lt;92, &gt;=100, 8-16 (both ends counted).</summary>
+public sealed record LengthRange(long From, long To, string Text)
+{
+    public bool Has(long length) => length >= From && length <= To;
+    /// <summary>Null when the text isn't one.</summary>
+    public static LengthRange? Parse(string text)
+    {
+        string t = text.Replace(" ", "");
+        var m = System.Text.RegularExpressions.Regex.Match(t, @"^(<=|>=|<|>|=)?(\d{1,9})(?:-(\d{1,9}))?$");
+        if (!m.Success) return null;
+        long a = long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture); string op = m.Groups[1].Value;
+        if (m.Groups[3].Success)
+        {
+            long b = long.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
+            return op.Length > 0 || b < a ? null : new(a, b, $"of {a} to {b} bytes");
+        }
+        return op switch
+        {
+            "<" => a == 0 ? null : new(0, a - 1, $"shorter than {a} bytes"), "<=" => new(0, a, $"of at most {a} bytes"),
+            ">" => new(a + 1, long.MaxValue, $"longer than {a} bytes"), ">=" => new(a, long.MaxValue, $"of at least {a} bytes"),
+            _ => new(a, a, a == 1 ? "of 1 byte" : $"of {a} bytes"),
+        };
+    }
 }
 
 /// <summary>One record type that holds a subrecord asked for.</summary>
@@ -129,14 +155,11 @@ public sealed class SubrecordsReport(ReportSession session)
                 byte[] body = data;
                 if (entry.IsCompressed)
                 {
-                    try
-                    {
-                        body = new byte[BinaryPrimitives.ReadUInt32LittleEndian(data)];
-                        using var z = new ZLibStream(new MemoryStream(data, 4, data.Length - 4), CompressionMode.Decompress);
-                        z.ReadExactly(body);
-                        answer.Inflated++;
-                    }
-                    catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or ArgumentException) { answer.Unreadable++; answer.CouldNotRead(index, new RecordRef(p.Id, e)); continue; }
+                    // (as every other reading of a record: a stream whose check value is wrong still holds it, GAPS S293)
+                    uint plain = data.Length > 4 ? BinaryPrimitives.ReadUInt32LittleEndian(data) : uint.MaxValue;
+                    if (plain <= 1u << 30) body = new byte[plain];
+                    if (plain > 1u << 30 || !Inflating.TryExact(data.AsSpan(4), body)) { answer.Unreadable++; answer.CouldNotRead(index, new RecordRef(p.Id, e)); continue; }
+                    answer.Inflated++;
                 }
                 Array.Clear(counts);
                 Step(body, want, counts);

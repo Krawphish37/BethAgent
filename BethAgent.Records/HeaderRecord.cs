@@ -100,12 +100,14 @@ public sealed partial class RecordEngine
             positionsOf: _ => h.Session.HeaderPositions());
 
     /// <summary>The header as the file holds it: its 24-byte header, then every subrecord with its bytes.</summary>
-    public string HeaderRawText(LoadedHeader h, int maxBytes = 64, IReadOnlyCollection<string>? open = null)
+    public string HeaderRawText(LoadedHeader h, int maxBytes = 64, IReadOnlyCollection<string>? open = null) => HeaderRawText(h.Plugin.Name, h.Raw, maxBytes, open);
+
+    /// <summary>The same from the bytes alone, for a plugin Mutagen can't read because a master of it isn't there (GAPS S297).</summary>
+    public static string HeaderRawText(string plugin, RawRecord raw, int maxBytes = 64, IReadOnlyCollection<string>? open = null)
     {
-        var raw = h.Raw;
         var sb = new System.Text.StringBuilder();
-        sb.Append(h.Label).Append('\n');
-        sb.Append($"TES4 in {h.Plugin.Name} at 0x0: a {RawRecord.HeaderLength}-byte header and {raw.StoredSize:N0} bytes\n");
+        sb.Append(LoadedHeader.LabelOf(plugin)).Append('\n');
+        sb.Append($"TES4 in {plugin} at 0x0: a {RawRecord.HeaderLength}-byte header and {raw.StoredSize:N0} bytes\n");
         sb.Append($"header  {RawRecord.Hex(raw.Header)}\n");
         sb.Append($"        flags {raw.Flags:X8}, FormID {raw.FormId:X8}, version {raw.VersionControl:X8}, form version {raw.FormVersion}, second version number {raw.Version2}\n");
         raw.AppendSubrecords(sb, maxBytes, open);

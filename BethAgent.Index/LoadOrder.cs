@@ -106,6 +106,10 @@ public static class LoadOrder
         Path.Combine(Environment.GetEnvironmentVariable("LocalAppData") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             EditionOf(dataFolder).AppFolder ?? AppFolder, "Plugins.txt");
 
+    /// <summary>The plugins.txt in use for a Data folder: the game's own, or the MO2 profile's where the setting mo2 names an instance.</summary>
+    public static string PluginsTxtOf(string? dataFolder) =>
+        dataFolder == null ? DefaultPluginsTxt(null) : DataView.Of(dataFolder).InsteadOf(DefaultPluginsTxt(dataFolder));
+
     /// <summary>The game's .ccc file sits in the game folder, beside Data.</summary>
     public static string DefaultCcc(string dataFolder) => Path.Combine(GameFolder(dataFolder), CccName);
 
@@ -215,7 +219,7 @@ public static class LoadOrder
     {
 #if GAME_FALLOUTNV
         if (dataFolder != null && Directory.Exists(dataFolder))
-            return Directory.EnumerateFiles(dataFolder, "*.nam").Select(f => Path.GetFileNameWithoutExtension(f)).SelectMany(n => new[] { n + ".esm", n + ".esp" });
+            return DataView.Of(dataFolder).TopFiles("*.nam").Select(f => Path.GetFileNameWithoutExtension(f)).SelectMany(n => new[] { n + ".esm", n + ".esp" });
 #endif
         return Array.Empty<string>();
     }

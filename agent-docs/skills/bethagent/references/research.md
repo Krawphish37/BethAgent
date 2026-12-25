@@ -76,7 +76,7 @@ No record has the ID 00039E in Starfield.esm (3,829,246 records looked at), and 
 ## beth_record: one record
 Arguments: `record`, `plugin`, `view`, `fields`. The record is read live from the plugin file.
 - `record` is a FormKey, an EditorID, or a FormID with `plugin`. A name that fits several records lists them and picks none. When one record of that EditorID is in a loaded plugin and the others are only in plugins that aren't loaded, the loaded one is read and a note names the others.
-- `plugin` says whose version to read: a name in Data or a file path. Left out, it is the version the game uses. **The third line of every answer says which version was read, and why.** Where the version the game uses is a partial form (a record that holds only what its plugin changes: `sql.md`, Partial forms), the card, `json` and `fields` views show it laid over the version before it, and the third line says over which (the game may use less of it than that). With a plugin named, and in the `raw`, `evidence` and `verify` views, it is as that plugin wrote it.
+- `plugin` says whose version to read: a name in Data or a file path. Left out, it is the version the game uses. **The third line of every answer says which version was read, and why.** Where the version the game uses is a partial form (a record that holds only what its plugin changes: `sql.md`, Partial forms), the card, `json` and `fields` views show it laid over the version before it, and the third line says over which; a note says what the game takes of it. With a plugin named, and in the `raw`, `evidence` and `verify` views, it is as that plugin wrote it.
 - **A record of over 16 MB** (Starfield.esm's navmesh info map) is read in parts without `allow_heavy`: the card and json views give it a part at a time (each item of a big list is a part; the cursor goes on), verify checks it part by part, fields and evidence read only the fields named. `allow_heavy` reads it whole.
 - **A plugin's name** (`darkstar.esm`), or a plugin file's path, **is its header** (TES4): its flags, HEDR (version, number of records, next object ID), masters, author, description and overridden forms. The card, fields, json, raw and evidence views take it; evidence names e.g. `Flags`, `Stats.NumRecords`, `MasterReferences[0].Master`. Every plugin's header at once is `beth_query`'s `Plugins` view (`sql.md`).
 
@@ -88,6 +88,7 @@ Arguments: `record`, `plugin`, `view`, `fields`. The record is read live from th
 | `json` | The record as Mutagen's JSON: every value, under the names SQL uses |
 | `raw` | The record as the file has it: the header and every subrecord's bytes (one of over 64 bytes is cut; `fields` with subrecord signatures, `DATA` or `DATA,DNAM`, shows those whole). The header's FormID line says how it is stored and what it means ("FE001863: the Small (light) form, Small number 001, own record 0x863"); `check` counts the forms over the whole plugin |
 | `versions` | Every plugin that holds the record, in load order, the winner marked |
+| `game` | Fallout 4 and Starfield: what the game has where it doesn't take the last plugin's version whole. A location: its special references and unique NPCs added up over every plugin that holds it, each with its plugin. The navmesh map (NAVI): how many entries each plugin gives it. A game setting or a default object: every record of that name, since the game finds them by name and not by FormID; the last one loaded counts. Starfield, a topic: its lines in the order the game asks them. The card of such a record says so in `[notes]`; a type without such a rule gets an error that says so |
 | `evidence` | For the fields named: the file's bytes beside the Mutagen field and the xEdit path |
 | `verify` | The JSON turned back into a record, written by Mutagen and compared with the file's bytes. "equal" proves the JSON holds everything |
 
@@ -164,6 +165,8 @@ dn_CommonGun (2377CF:Starfield.esm) is held by 2 plugins. The game uses the vers
 Error: Weapon has no field "BaseDamage". Fix: the nearest real names: AttackDamage (Float, WDMG, xEdit name "Base Damage"); MeleeBashDamage (Float, WMEL, xEdit name "Bash Damage"); BaseValue (UInt32, WGEN). The card view shows every field that is set, with its Mutagen name.
 ```
 `versions` says who holds a record. What each version changes is `beth_compare` with `kind: "versions"`.
+
+**A plugin that holds one FormKey twice** (a fault of the plugin: the game keeps one). Its two records are listed, each with its type and its place in the file, and none is picked. Name one by its EditorID, or by its place: `{"record": "0x33A", "plugin": "MissionsGalore.esm"}`. The card and the raw view give a record's place ("at 0x33A"); it moves when the plugin is saved again.
 
 A plugin's header, and evidence in a list Mutagen reads with hand-written code (the item's own subrecord):
 ```text
@@ -242,7 +245,7 @@ Fields named so come first, then fields whose readable or xEdit name holds it, t
 | MeleeBashDamage | WMEL | Float, 4 B @1 | Bash Damage |  |
 | PowerDamageMultiplier | QNAM | Float, 4 B @28 | Power Damage Multiplier |  |
 …
-[source] schema 4787c395776dfd90, made from Mutagen 0.55.0-rebuild.7's record definitions (no plugin read)
+[source] schema 4787c395776dfd90, made from Mutagen 0.55.0-rebuild.9's record definitions (no plugin read)
 [cost] 14 ms
 
 > beth_describe {"what": "Weapon.AttackDamage"}
@@ -343,7 +346,7 @@ Arguments: `kind`, `a`, `b`, `record`, `record_b`, `expect`, `match`, `as`, `fil
 | `versions` | Who holds this record, who wins, what does each change against the one before? | `record` |
 | `records` | How do two records differ? | `a` and `b` as two FormKeys; or `a` and `b` as two plugins with `record` (and `record_b` for another record in `b`). `expect`: the fields allowed to differ |
 | `plugin_vs_masters` | What does a plugin change in its masters? Which overrides change nothing (ITMs), which override nothing? | `a`. `filter`: a text of the EditorID, one FormKey, or one type (`WEAP`) |
-| `plugins` | What changed between two versions of a mod? Or: what does a patch change in the plugin it masters? | `a`, `b`. `match: "editorid"` pairs a plugin's own records by type and EditorID. `as` reads `a` under another plugin name |
+| `plugins` | What changed between two versions of a mod? Or: what does a patch change in the plugin it masters? | `a`, `b`. `match: "editorid"` pairs a plugin's own records by type and EditorID. `as` reads `a` under another plugin name. `bytes: true` compares the files' bytes instead, record by record: each header number and subrecord that differs, in hex, also where the value is the same (how a FormID is stored, how data is packed). It needs no master |
 | `patch_vs_reference` | Two patches for the same masters: what does each change, where do they agree? | `a` (the patch), `b` (the reference). `match` |
 
 - **Without `detail`** an answer names the fields that differ. **With `detail`** every difference is a line with both values, and the record header's own numbers.
@@ -482,12 +485,14 @@ Arguments: `plugin`, `what`, `world`, `beside`, `like_xedit`, `detail`. Several 
 |---|---|
 | `records` (default) | Up to 19 checks (each game has the ones that fit it), each PASS, WARN or ERROR, then the records each found (below) |
 | `itm` | Only the overrides that change nothing, every one |
+| `rules` | Only the game's own rules: what a record says and the game doesn't do, with what the player loses (Fallout 4, Starfield, New Vegas, Fallout 3). `plugin` may be a set: `@loaded` looks at every loaded plugin in one call |
 | `assets` | Every file path on the plugin's records, held against the loose files and the archives in Data: found, missing, or only in an archive the game doesn't load. Sounds, music, interface files and videos are looked for under their folders; a sound named `.wav` counts as there when its `.xwm`, `.ogg` or `.mp3` is |
 | `materials` | Starfield only (the other games' materials aren't read: an error says so). The plugin's meshes, the materials they use, and those materials' textures: what is missing |
 | `roundtrip` | Reads the plugin and writes it through Mutagen into the scratch folder, then compares the two files byte for byte |
 | `all` | `records`, `assets`, `materials` and `roundtrip`, one after another |
 
 - **The checks** (19 in Starfield, 16 in Skyrim and Fallout 4, 15 in the older games): masters present; masters load before the plugin; the header has one size; FormIDs fit the plugin's size; FormIDs name the plugin or one of its masters; own FormIDs are stored one way (a Small or Medium plugin names its own records by its full index, 03000866 as the Creation Kit writes it, or by its size's form, FE001866 or FD010866 as xEdit and Mutagen write it; the game reads both alike, and a file that mixes them is a WARN: darkstarpatch_bublumi.esm); own FormIDs use a form the plugin's size has (FE only in a Small plugin, FD only in a Medium one); links point at records that exist; links point at the right kind of record; links stay inside the plugin and its masters; overrides keep their base record's type; overrides have a record to override; no FormKey is used twice; no deleted records; EditorIDs are unique in the plugin; new EditorIDs don't repeat a master's; no identical-to-master overrides (ITMs); every record can be read; stored text reads one way (text stored in the plugin outside plain ASCII, which a code page 1252 reader and a UTF-8 reader read differently (BethAgent: UTF-8 when all of its bytes are that, else code page 1252): economy.esm's Samson’s Art).
+- **Two more for a localized plugin** (its texts are in strings files): the numbers in its strings files rise (the game finds a text of a `.dlstrings` or `.ilstrings` file by halving the list of numbers at its start, so one out of order can show as "LOOKUP FAILED!", though BethAgent and Mutagen read it); its texts are in its strings files (a number in a record that no strings file has, in any language). **One line for the game's own rules**: rules a record alone doesn't show, each read in the game's code and none watched in a running game (a keyword count without its list costs the next part of the record, a perk effect with the wrong number of condition tabs never applies, a weapon with an armor's enchantment has none, a master's change of a placed object its header doesn't list has no effect …). PASS when none is broken; SEE when one is, and then a line for each broken rule with the records. **One more for a master with worldspaces**: its tables of cell places (OFST) name the places where the cells really stand in the file.
 - **World data** (cells, placed references, navmeshes, terrain) is left out of the checks that read records unless `world: true`. Every record header is judged all the same.
 - **`beside`**: for a plugin file outside Data, read the archives that sit beside it, not the ones in Data.
 - **`detail`** lists every finding, not the first of each.
@@ -541,7 +546,7 @@ A material that is no `.mat` file is looked up in the compiled material database
 ```text
 
 > beth_check {"plugin": "atom74.esm", "what": "roundtrip"}
-Round trip of atom74.esm: DIFFERENT. Read and written through Mutagen 0.55.0-rebuild.7, the copy differs from the file: the first different byte is at 136 (0x88). The file has 84,868 bytes, the copy 84,868.
+Round trip of atom74.esm: DIFFERENT. Read and written through Mutagen 0.55.0-rebuild.9, the copy differs from the file: the first different byte is at 136 (0x88). The file has 84,868 bytes, the copy 84,868.
   The first difference is in ma_ccAtom74Dusty (00099A:atom74.esm), a KYWD, 15 bytes into the record. record with view raw shows its bytes, view verify checks that one record.
 ```
 On a difference the round trip names the record the first different byte is in. A difference isn't a fault in the plugin by itself: this one is a record's own FormID, stored in the short form of a Small plugin and written with the full index, the same record (`view: "verify"` says equal). In Skyrim and the older games Mutagen writes parts of many records in another order, so a copy is hardly ever the same byte for byte.
@@ -579,6 +584,8 @@ shipped.weapon-ammo (plugins kgcdoom.esm; plugin=kgcdoom.esm): The weapons of a 
 | `profile --subrecords BFCB --values [--bytes 226-227 [--every 28]]` | The values one subrecord holds, or only the bytes named: each distinct value with its count, records and a sample; `--detail` lists them all, in pages. `--every 28`: the same bytes again in each 28-byte entry of a packed list (`--bytes 0 --every 28`; after a 4-byte count `--bytes 4 --every 28`) | `--in`, `--type` |
 | `profile --subrecords NVMI --fits` | Whether each such subrecord fits its hand-read layout to the last byte: fits, ends early, bytes left over (how many, all zero or not), per record type, with sample records | `--in`, `--type` |
 | `profile --subrecords X --lengths` | How long the subrecord is, by form version and record type | `--in`, `--type` |
+| `profile --subrecords X --lengths --length 72` | Every record whose subrecord has that length, with its form version: `72`, a range `8-16`, or `"<92"`, `">=100"` (in quotes: a shell takes `<` and `>` for itself) | `--in`, `--type` |
+| `profile --versions` | The form versions of all record types at once: records of each version, the oldest with its first record; `--detail`: a row for each version with its plugins | `--in` (default `@all`), `--type` |
 | `profile --formids` | How the plugins store their own FormIDs and their masters' (full index, FE, FD) | `--in`, `--type` |
 | `profile --subrecords *` (no `--order`) | What a type's records hold, from the files' bytes on all cores: records, bytes in the file and as read; every subrecord (records that hold it, times, bytes, largest); every link field whose place the bytes give (links, distinct targets, records), and the other link fields with the `profile` call that counts them | `--type CELL`, `--in` (default `@all`) |
 | `indexes [show]` | What BethAgent keeps on disk (`indexes\` in its home): each index's size, the plugins it covers, its age, what it speeds up, the parts kept for plugins no longer in Data | `build [header\|links\|world\|all] [--in <plugins>]`, `drop header\|links\|world\|all [--in <plugins>]`, `--allow-heavy` |
@@ -708,7 +715,7 @@ Kept files: C:\Modding\BethAgent\BethAgent\kept, 3.2 MB in 362 file(s) (decompil
 ```
 
 ## When a plugin can't be read
-A plugin whose master isn't in Data can't have its FormIDs read, so every tool that would read its records stops with the same line. Nothing is mapped by guess. (The file here is a copy of a patch whose header was changed to name a master that doesn't exist.)
+A plugin whose master isn't in Data can't have its FormIDs read, so in Starfield every tool that would read its records stops with the same line. Nothing is mapped by guess. What needs no master is still there: `beth_record` with the plugin's name gives its header (flags, counts, author, masters), with `view: "raw"` its bytes; a record of it (`record` with `plugin`) its bytes; `beth_compare` with `kind: "plugins"` and `bytes: true` holds two such files against each other. (The file here is a copy of a patch whose header was changed to name a master that doesn't exist.)
 ```text
 > beth_query {"plugins": "C:/Modding/copies/zz_missingmaster.esm", "sql": "SELECT count(*) AS N FROM Forms"}
 Error: C:\Modding\copies\zz_missingmaster.esm lists a master that isn't in Data: atom7Z.esm. 74 of its 74 records have FormIDs that can't be read without it, and nothing is mapped by guess. Fix: put atom7Z.esm in the Data folder (or name the right master in the plugin's header), then ask again.
@@ -717,7 +724,7 @@ Error: C:\Modding\copies\zz_missingmaster.esm lists a master that isn't in Data:
 
 ## What happens behind a call
 - **The service** starts with the first MCP call and serves many agents at once: several worker programs, one command each at a time. A heavy command (2 GB or more) runs alone, and only when Windows has the memory; if not, it fails at once with one line.
-- **With Mod Organizer 2** the service must be started from MO2, or it sees only what really lies in `Data`: no mod of MO2's, and not the profile's load order. `beth_status` says `Started by Mod Organizer 2` when it was. If it doesn't, and the user has their mods in MO2, tell them: in MO2, run `bin\BethAgent.exe` with the arguments `Service restart` (README, "With Mod Organizer 2"), and again after each change of mods, order or profile there. Don't start or restart the service yourself then: yours would be outside MO2.
+- **With Mod Organizer 2** the user's mods lie outside `Data`. With the setting `mo2` BethAgent merges them itself, by MO2's own files, at every question: `loadorder` then says `Read through Mod Organizer 2: <instance>, profile …`, and `[source]` names the mod a plugin comes from. Without it BethAgent sees only what really lies in `Data`, and `loadorder` offers an instance it finds. Setting it is the user's choice: ask, then `beth.cmd --game <Game> SetMO2 "<folder with ModOrganizer.ini>" [--profile <name>]` (`SetMO2 off` ends it). It can't know files that a plugin of MO2 adds itself (Root Builder): for those the user starts the service from MO2 (README, "With Mod Organizer 2"); `beth_status` then says `Started by Mod Organizer 2`, and you don't restart it yourself.
 - **Its limits come from the PC:** how many commands run at once and how much one command may hold (2.7 GB on a 16 GB PC, 6 GB on a 64 GB PC); `beth_status` shows them. If the PC runs short of memory while commands run, the biggest is stopped with `Error: the PC was short of memory (N GB free), so this command was stopped. Fix: ask again; …` (exit code 8): ask again, or ask for less at once.
 - **At its start** the service empties its scratch folder and brings its two indexes up to date: the header index (every record's FormKey, type, EditorID and place in its file) and the link index (what points at what, and in-game names). They are kept between starts in `indexes\` of the BethAgent home, so a start reuses every plugin's part and makes only those of new or changed plugins (a first start: about 2 s and 15 s for 370 plugins; later ones about 2.5 s), then checks every plugin by a full hash. Tools answer before the link index is ready, and say what is missing. The world link index is there only when the user asked for it.
 - **Before every answer** the plugins it reads are checked against their files (about 20 ms). A plugin that changed on disk is read again, and a note says so.

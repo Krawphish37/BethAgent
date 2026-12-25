@@ -73,7 +73,42 @@ public abstract class ReportAnswer
     protected abstract void Render(ReportBody body, ReportTextOptions options);
     protected abstract void Fill(JsonObject json);
 
-    /// <summary>The answer as a structured object: the same parts as fields. Nothing is cut.</summary>
+    /// <summary>For the structured form of a report whose list can be longer than one answer (GAPS S300): the item its page
+    /// starts at, the most characters of it, and whether every item was asked for (detail).</summary>
+    public int JsonStart { get; set; }
+    public int JsonRoom { get; set; } = int.MaxValue;
+    public bool JsonDetail { get; set; }
+    /// <summary>What <see cref="JsonPart{T}"/> put into the page: how many of how many items, what one is called, and the item the next
+    /// page starts at (-1: this one ends the list). Null for a report whose structured form is always whole.</summary>
+    public (int Shown, int Total, string Noun, int Next)? JsonPage { get; private set; }
+    static readonly System.Text.Json.JsonSerializerOptions JsonLength = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    /// <summary>The items of a long list that fit this page, beside what <paramref name="json"/> already holds: at least one. The items'
+    /// own order is the list's, and a cursor counts them.</summary>
+    protected void JsonPart<T>(JsonObject json, IReadOnlyList<T> items, string noun, Func<T, JsonNode> make, Action<T, JsonNode> add)
+    {
+        int start = Math.Clamp(JsonStart, 0, items.Count), at = start;
+        // (what the answer holds besides: this object as it is now, and the notes and brackets after it)
+        long used = json.ToJsonString(JsonLength).Length + 1000L;
+        while (at < items.Count)
+        {
+            var node = make(items[at]);
+            used += node.ToJsonString(JsonLength).Length + 1;
+            if (at > start && used > JsonRoom) break;
+            add(items[at], node); at++;
+        }
+        JsonPage = (at - start, items.Count, noun, at < items.Count ? at : -1);
+    }
+
+    /// <summary>The same into one array.</summary>
+    protected JsonArray JsonPart<T>(JsonObject json, IReadOnlyList<T> items, string noun, Func<T, JsonNode> make)
+    {
+        var a = new JsonArray();
+        JsonPart(json, items, noun, make, (_, node) => a.Add(node));
+        return a;
+    }
+
+    /// <summary>The answer as a structured object: the same parts as fields. Nothing is cut but a list of <see cref="JsonPage"/>.</summary>
     public JsonObject ToJson()
     {
         var o = new JsonObject { ["kind"] = Kind };

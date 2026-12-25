@@ -131,6 +131,7 @@ public sealed class SchemaTests(SchemaFixture fx) : IClassFixture<SchemaFixture>
         // Fewer paths than rows: each kind of a list's items has its own xEdit field for a field the kinds share (SCEN's
         // FX and Player Dialogue Sound since C218; a quest's reference and location aliases, J108)
         Assert.Equal(8346, p.DistinctPaths);
+        // 1,213 on 0.55.0-rebuild.9 (its scene flags and locks stand at the compared bits, so each has its own name again).
         // 1,221 since the names that sit at other bytes now go to the bytes that were compared (S278: 11 matched that way, 5
         // whose bit has no name taken off another bit's). 1,227 unmatched on rebuild.4 (2026-12-22: four flag names gone or moved: ARMO Shield, AVIF ValueLessThanOne, DOOR
         // HasDistantLOD, FURN InteractionPoint20), 1,223 on rebuild.3, 1,261 on rebuild.2 (B21, 2026-12-21). The pairs file was made on profiler.17; the clean rebuild keeps
@@ -139,7 +140,7 @@ public sealed class SchemaTests(SchemaFixture fx) : IClassFixture<SchemaFixture>
         // RaceOverrides, MovementData ...), enum members (142) or parts of a plain value (76), and a fresh pairing couldn't
         // match them either. 1.0.7 had 1,567 unmatched on plain.8. Until rebuild.2 it was 1: MGEF's 1st Assoc. Item on a hand-written
         // property, a property rebuild.2 doesn't have
-        Assert.Equal(1221, p.Reasons.Values.Sum());
+        Assert.Equal(1211, p.Reasons.Values.Sum());
         PairRow Pair(string sig, string xedit) => fx.Result.PairRows.Single(x => x.Sig == sig && x.XEditPath == xedit);
         // SCEN's sound pairs name profiler.17's Sound; rebuild.2 names it WED0 on each kind of action, so they don't match
         // (carrying them would give one field the FX and the Player Dialogue sound's names at once)
@@ -207,17 +208,18 @@ public sealed class SchemaTests(SchemaFixture fx) : IClassFixture<SchemaFixture>
         // (pair-renames.tsv). The other 5 name parts of the 20 bytes that are one field, Data, in both
         Assert.Equal(31, fx.Result.PairRows.Count(x => x.Sig == "NAVI" && x.MutagenPath.StartsWith("MapInfos[*].", StringComparison.Ordinal) && x.Match != null));
         Assert.Equal("MajorFlags.Restricted", Pair("KYWD", @"\Record Header\Record Flags\Restricted")!.MutagenPath);
-        // xEdit's name goes with the bytes that were compared, not with Mutagen's name for them, which sits elsewhere now
-        // (GAPS S278): the 139 weapons hold 0x40000000, and HighResFirstPersonOnly is 0x20000000 in this Mutagen
+        // The 139 weapons hold 0x40000000, which is HighResFirstPersonOnly from 0.55.0-rebuild.9 on (0x20000000 before it: GAPS S278)
         var highRes = Pair("WEAP", @"\Record Header\Record Flags\High-Res 1st Person Only")!;
-        Assert.Equal(("MajorFlags.0x40000000", null), (highRes.MutagenPath, highRes.Match));
+        Assert.Equal("MajorFlags.HighResFirstPersonOnly", highRes.MutagenPath); Assert.NotNull(highRes.Match);
         string? Member(string e, string member) => (string?)fx.Sql($"SELECT XEditName FROM Enums WHERE Enum = '{e}' AND Member = '{member}'")[0][0];
-        Assert.Equal(("Interruptable", "Player Dialogue", "Greeting", null, null), (Member("Scene.Flag", "RepeatConditionsWhileTrue"), Member("Scene.Flag", "Interruptable"),
-            Member("Scene.Flag", "NoFollowerIdleChatter"), Member("Scene.Flag", "PreventPlayerExitDialogue"), Member("LockData.Flag", "LeveledLock")));
+        // (a scene's flags and a lock's were off by a bit until 0.55.0-rebuild.9, and our own correction held xEdit's names to the bits;
+        // Mutagen's names are at the compared bits now, so each flag has its own name from xEdit)
+        Assert.Equal(("Interruptable", "Player Dialogue", "Greeting", "Prevent Player Exit Dialogue", "Leveled Lock"), (Member("Scene.Flag", "Interruptable"), Member("Scene.Flag", "PlayerDialogue"),
+            Member("Scene.Flag", "Greeting"), Member("Scene.Flag", "PreventPlayerExitDialogue"), Member("LockData.Flag", "LeveledLock")));
         string? ReadsAs(string sig, string path) => (string?)fx.Sql($"SELECT Readable FROM Fields WHERE Sig = '{sig}' AND Path = '{path}' LIMIT 1")[0][0];
         Assert.Equal(("Hit Cone", "Strike Angle"), (ReadsAs("RACE", "Attacks[*].AttackData.StrikeAngle"), ReadsAs("RACE", "Attacks[*].AttackData.Unknown")));
         Assert.Equal(("Bottom", "Left"), (ReadsAs("REFR", "LightBarndoorData.Bottom"), ReadsAs("REFR", "LightBarndoorData.Left")));
-        Assert.Equal(("Inner Cone Angle Degrees", "Outer Cone Angle Degrees"), (ReadsAs("MAAM", "OuterConeAngleDegrees"), ReadsAs("MAAM", "InnerConeAngleDegrees")));
+        Assert.Equal(("Inner Cone Angle Degrees", "Outer Cone Angle Degrees"), (ReadsAs("MAAM", "InnerConeAngleDegrees"), ReadsAs("MAAM", "OuterConeAngleDegrees")));
         // Two values in every kind of an object modification's property: the kinds with a Record call the second one Value
         Assert.Equal(("Value 1", "Value 2", "Value 1", "Value 2"), (ReadsAs("OMOD", "Properties[*]{ObjectModIntProperty}.Value"), ReadsAs("OMOD", "Properties[*]{ObjectModIntProperty}.Value2"),
             ReadsAs("OMOD", "Properties[*]{ObjectModFormLinkIntProperty}.Record"), ReadsAs("OMOD", "Properties[*]{ObjectModFormLinkIntProperty}.Value")));
@@ -317,7 +319,7 @@ public sealed class SchemaTests(SchemaFixture fx) : IClassFixture<SchemaFixture>
         // rebuild has as official's (B21)
         Assert.Equal(41, fx.Result.PairRows.Count(p => p.Match == null && p.Reason == "unknown field since named or split"));
         Assert.StartsWith("# xEdit pairs that match no field of Mutagen ", File.ReadLines(fx.Report).First());
-        Assert.EndsWith($": 1221 of {fx.Result.PairRows.Count}.", File.ReadLines(fx.Report).First());
+        Assert.EndsWith($": 1211 of {fx.Result.PairRows.Count}.", File.ReadLines(fx.Report).First());
     }
 
     [Fact]
@@ -545,7 +547,7 @@ public sealed class SchemaTests(SchemaFixture fx) : IClassFixture<SchemaFixture>
         var kinds = fx.Sql("SELECT o.Name, o.SelectorValue FROM Objects o JOIN ObjectAncestors a ON a.Object = o.Name AND a.Ancestor = 'AComponent' AND a.Level > 0 WHERE o.Abstract = 0")
             .ToDictionary(r => (string)r[0]!, r => (string?)r[1]);
         var members = Enum.GetNames<Mutagen.Bethesda.Starfield.AComponent.ComponentType>();
-        Assert.Equal(66, kinds.Count);
+        Assert.Equal(67, kinds.Count);   // (66 before 0.55.0-rebuild.8: ObjectAttachmentFormComponent)
         Assert.Equal(members.Length, kinds.Count);
         // The enum Mutagen parses the text as, member by member, with its values
         Assert.Equal(members.Select(m => new object?[] { m, (long)(int)Enum.Parse<Mutagen.Bethesda.Starfield.AComponent.ComponentType>(m) }),
@@ -1176,6 +1178,8 @@ public sealed class SchemaTests(SchemaFixture fx) : IClassFixture<SchemaFixture>
                 foreach (var f in o.Descendants().Where(e => e.Attribute("name") != null && (e.Attribute("binary")?.Value == "Custom" || (e.Name.LocalName == "CustomLogic" && e.Attribute("binary") == null))))
                 {
                     if (f.Ancestors().Any(a => a.Name.LocalName is "List" or "RefList" or "Array" or "Dict" or "Gendered")) continue; // an item, not a field
+                    // (only written by hand, or read by hand for an old form alone: the schema has it as a plain field, LoquiXml.cs)
+                    if (f.Attribute("binaryOverlay")?.Value == "Normal" && f.Name.LocalName is not ("List" or "RefList" or "Dict" or "Array") || OlderForms.PlainToday(o.Attribute("name")!.Value, f.Attribute("name")!.Value)) continue;
                     custom++;
                     if (model.Objects[o.Attribute("name")!.Value].HandRead?.Contains($"{o.Attribute("name")!.Value}'s hand-written reader of {f.Attribute("name")!.Value}") == true) found++;
                 }
@@ -1234,8 +1238,9 @@ public sealed class SchemaTests(SchemaFixture fx) : IClassFixture<SchemaFixture>
         // swaps (a model's, an armor model's), placement (a placed object's, a placed NPC's), spell and enchantment tails,
         // magic effect target type and sound type, and a package's data input names are not in it: the old count held
         // those additions, which the clean rebuild doesn't carry; a navigation map info's IslandAndPathingLogic is its TailParse
-        Assert.Equal(39, steps);
-        Assert.Equal((39, 28, 9, 2), (hf.Steps, hf.OwnSubrecords, hf.InSubrecord, hf.GroupHeader));
+        // (40 from 0.55.0-rebuild.9 on: a package's InputNames, the UNAM of its inputs)
+        Assert.Equal(40, steps);
+        Assert.Equal((40, 29, 9, 2), (hf.Steps, hf.OwnSubrecords, hf.InSubrecord, hf.GroupHeader));
         Assert.Equal(own, hf.OwnSubrecords);
         Assert.Equal(steps - hf.GroupHeader, fx.Scalar("SELECT count(*) FROM ObjectFields WHERE Kind = 'CustomLogic' AND CustomSubrecords IS NOT NULL"));
         // The steps whose reader fills no field of its object: Mutagen drops what they read (BFCB, TIFC, IDLC, XPPA,
@@ -1243,7 +1248,7 @@ public sealed class SchemaTests(SchemaFixture fx) : IClassFixture<SchemaFixture>
         // item by the archetype). Any other step fills fields
         Assert.Equal(new[] { "AComponent.BFCBString (BFCB)", "APackageTarget.DataParse (PTDA)", "APerkEffect.FunctionParameters (EPFT)", "DialogTopic.InfoListCount (TIFC)",
             "IdleMarker.AnimationCount (IDLC)", "MagicEffect.AssociatedItem (DATA)", "Patrol.PatrolScriptMarker (XPPA)", "Race.NAM3 (NAM3)" }, hf.FillNothing);
-        Assert.Equal(29, hf.StepsFilling); // the 39 steps less the 2 group headers and the 8 above
+        Assert.Equal(30, hf.StepsFilling); // the 40 steps less the 2 group headers and the 8 above
         Assert.Equal(steps - hf.GroupHeader - hf.FillNothing.Count, fx.Scalar("SELECT count(*) FROM ObjectFields WHERE Kind = 'CustomLogic' AND CustomFills IS NOT NULL"));
         // Every field Mutagen reads by hand outside a subrecord's bytes has a reader that fills it, or its subrecord, or a
         // layout attribute: Mutagen's files (and the compiled readers) leave none unsaid. C63's UnknownComponent says so
@@ -1266,15 +1271,16 @@ public sealed class SchemaTests(SchemaFixture fx) : IClassFixture<SchemaFixture>
         Assert.Equal(("NAME", "TrapForm"), (Row("PlacedArrow", "Projectile", "CustomSubrecords"), Row("PlacedArrow", "Projectile", "FilledBy"))); // a kind of the step's object
         Assert.Equal(("PKCU", "PackageTemplate"), (Row("Package", "DataInputVersion", "CustomSubrecords"), Row("Package", "DataInputVersion", "FilledBy"))); // a binary="Custom" field's reader
         // FSTS's Count step names XCNT and DATA from rebuild.3 on (607da619; on rebuild.2 XCNT alone, as official's does). The fixes builds'
-        // DataInputNames step of a package (UNAM, BNAM, PNAM, C38) and an NPC race override's FlagParse are not in the rebuild
+        // step for an NPC race override (FlagParse) is not in the rebuild
         Assert.Equal(("XCNT,DATA", "Count"), (Row("FootstepSet", "WalkFootsteps", "CustomSubrecords"), Row("FootstepSet", "WalkFootsteps", "FilledBy")));
         Assert.Equal("XCNT,DATA", Row("FootstepSet", "Count", "CustomSubrecords"));
         // Mutagen's layouts (C47; BethAgent's own copies until fixes.18, GAPS S67) add the subrecords its hand-written
         // readers go on to read. On the rebuild: a
-        // quest's UnusedConditions' CTDA (official's name; the profiler build called it StoryManagerConditions) and its
-        // aliases' ALED. The package data input blocks (ANAM, CNAM, TPIC, STSC, PTDA, CITC, PDTO) were the fixes builds'
-        // layout of their DataInputNames step, which the rebuild doesn't have
-        Assert.Equal(new[] { "Quest.UnusedConditions CTDA", "Quest.Aliases ALED" }, hf.FromLayouts);
+        // quest's EventConditions' CTDA (UnusedConditions until 0.55.0-rebuild.9; the profiler build called it StoryManagerConditions) and its
+        // aliases' ALED. A package's inputs: its InputNames step (0.55.0-rebuild.9; the fixes builds had one as DataInputNames) names
+        // UNAM alone, the layout the blocks before it (kind, value) and the name and the flag after it
+        Assert.Equal(new[] { "ANAM", "CNAM", "TPIC", "STSC", "PTDA", "CITC", "PDTO", "PNAM", "BNAM" }.Select(x => "Package.Data " + x)
+            .Concat(new[] { "Quest.EventConditions CTDA", "Quest.Aliases ALED" }), hf.FromLayouts);
         // A step's fills= may name a property Mutagen's hand-written code adds beyond its XML (C51): the one there was, the
         // package's DataInputNames filling ProcedureTreeDataOrder, is not in the rebuild
         Assert.Empty(hf.FillsBeyondXml);

@@ -186,6 +186,95 @@ namespace BethAgent.Service
             if (Environment.GetEnvironmentVariable(own) is { Length: > 0 } v) return (own, v);
             return Environment.GetEnvironmentVariable("BETHAGENT_PLUGINS_TXT") is { Length: > 0 } any ? ("BETHAGENT_PLUGINS_TXT", any) : (own, null);
         }
+        /// <summary>The Mod Organizer 2 instance whose mods are laid over the Data folder of the game this program reads: its folder, and
+        /// after a | the profile (none: the one chosen in MO2). The file holds one for each game: { "Skyrim": "C:\\MO2" }, or
+        /// { "Skyrim": { "folder": "C:\\MO2", "profile": "Testing" } }. In the engine, which reads no game: all of them, in words.</summary>
+        [System.Text.Json.Serialization.JsonConverter(typeof(Mo2Converter))]
+        public string? Mo2 { get; set; }
+
+        sealed class Mo2Converter : System.Text.Json.Serialization.JsonConverter<string?>
+        {
+            public override bool HandleNull => true;
+            public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            {
+                if (reader.TokenType != JsonTokenType.StartObject) { reader.Skip(); return null; }
+                using var doc = JsonDocument.ParseValue(ref reader);
+                var all = Mo2Of(doc.RootElement);
+                if (Game.Length > 0) return all.FirstOrDefault(x => x.Game.Equals(Game, StringComparison.OrdinalIgnoreCase)).Value;
+                return all.Count == 0 ? null : string.Join("; ", all.Select(x => $"{x.Game}: {x.Value.Replace("|", ", profile ")}"));
+            }
+            public override void Write(Utf8JsonWriter writer, string? value, JsonSerializerOptions options) => writer.WriteStringValue(value ?? "");
+        }
+
+        /// <summary>The games an "mo2" object names, each as folder, or folder|profile.</summary>
+        static List<(string Game, string Value)> Mo2Of(JsonElement e)
+        {
+            var all = new List<(string, string)>();
+            string Text(JsonElement o, string name) => o.EnumerateObject().FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.String) is { Name: not null } f ? f.Value.GetString()!.Trim() : "";
+            foreach (var p in e.EnumerateObject())
+            {
+                string v = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString()!.Trim()
+                    : p.Value.ValueKind == JsonValueKind.Object && Text(p.Value, "folder") is { Length: > 0 } folder ? folder + (Text(p.Value, "profile") is { Length: > 0 } profile ? "|" + profile : "") : "";
+                if (v.Length > 0) all.Add((p.Name, v));
+            }
+            return all;
+        }
+
+        /// <summary>The environment variable that names a game's MO2 instance (BETHAGENT_MO2_SKYRIM: its folder, or folder|profile), and its
+        /// value; "off" there means none, whatever bethagent.json says.</summary>
+        public static (string Name, string? Value) Mo2Env(string? game = null)
+        {
+            string own = "BETHAGENT_MO2_" + ((game ?? Game) is { Length: > 0 } g ? g.ToUpperInvariant() : "<GAME>");
+            return (own, Environment.GetEnvironmentVariable(own) is { } v && !string.IsNullOrWhiteSpace(v) ? v.Trim().Trim('"') : null);
+        }
+
+        /// <summary>Writes a game's MO2 instance into bethagent.json (null: takes it out). Only the "mo2" setting changes: every other
+        /// line and comment stays as it is. Returns what went wrong, or null.</summary>
+        public static string? SetMo2(string home, string game, string? folder, string? profile)
+        {
+            string path = PathFor(home);
+            try
+            {
+                string text = File.Exists(path) ? File.ReadAllText(path) : WrittenText(home);
+                if (text.Trim().Length == 0) text = WrittenText(home);
+                string nl = text.Contains("\r\n") ? "\r\n" : "\n";
+                var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+                var all = new List<(string Game, string Value)>();
+                (int From, int To)? span = null; int open = -1; bool empty = true;
+                var r = new Utf8JsonReader(bytes, new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+                while (r.Read())
+                {
+                    if (r.CurrentDepth == 0 && r.TokenType == JsonTokenType.StartObject) open = (int)r.TokenStartIndex + 1;
+                    if (r.CurrentDepth != 1 || r.TokenType != JsonTokenType.PropertyName) continue;
+                    empty = false;
+                    bool mine = string.Equals(r.GetString(), "mo2", StringComparison.OrdinalIgnoreCase);
+                    r.Read(); int from = (int)r.TokenStartIndex;
+                    if (mine && r.TokenType == JsonTokenType.StartObject)
+                    {
+                        using var doc = JsonDocument.ParseValue(ref r);
+                        all = Mo2Of(doc.RootElement);
+                    }
+                    else r.Skip();
+                    if (mine) span = (from, (int)r.BytesConsumed);
+                }
+                if (open < 0) return $"{path} holds no settings (no opening brace)";
+                all.RemoveAll(x => x.Game.Equals(game, StringComparison.OrdinalIgnoreCase));
+                if (folder != null) all.Add((game, folder + (string.IsNullOrWhiteSpace(profile) ? "" : "|" + profile.Trim())));
+                static string Q(string s) => JsonSerializer.Serialize(s, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+                string value = all.Count == 0 ? "{}" : "{" + string.Join(",", all.Select(x => $"{nl}    {Q(x.Game)}: " + (x.Value.Split('|', 2) is { Length: 2 } two ? $"{{ \"folder\": {Q(two[0])}, \"profile\": {Q(two[1])} }}" : Q(x.Value)))) + nl + "  }";
+                string U(int from, int to) => System.Text.Encoding.UTF8.GetString(bytes, from, to - from);
+                string made = span is var (a, b) ? U(0, a) + value + U(b, bytes.Length)
+                    : U(0, open) + nl + "  // mo2: the Mod Organizer 2 instance of each game (written by SetMO2; Service config explains it)." + nl + "  \"mo2\": " + value + (empty ? nl : ",") + U(open, bytes.Length);
+                using (JsonDocument.Parse(made, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip })) { }
+                string tmp = $"{path}.{Environment.ProcessId}.tmp";
+                File.WriteAllText(tmp, made);
+                File.Move(tmp, path, true);
+                _cached = null;
+                return null;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return $"{path} couldn't be changed ({e.Message.Split('\n')[0].TrimEnd('.')})"; }
+        }
+
         /// <summary>Champollion.exe (Papyrus decompiler) for scripts; empty = look for it by itself.</summary>
         public string? Champollion { get; set; }
 
@@ -386,6 +475,7 @@ namespace BethAgent.Service
                 WorkerGarbageCollector = f.WorkerGarbageCollector ?? "auto",
                 Champollion = Environment.GetEnvironmentVariable("BETHAGENT_CHAMPOLLION") is string chx && chx.Trim().Length > 0 ? chx : f.Champollion,
                 PluginsTxt = PluginsTxtEnv().Value ?? f.PluginsTxt,
+                Mo2 = Mo2Env().Value is { } mo2 ? (mo2.Equals("off", StringComparison.OrdinalIgnoreCase) ? null : mo2) : f.Mo2,
             };
         }
 

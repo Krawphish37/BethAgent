@@ -63,7 +63,8 @@ public sealed class StringFiles : StringFilesSource
         string dir = Path.GetDirectoryName(Path.GetFullPath(pluginPath))!;
         string data = dataFolder == null ? dir : Path.GetFullPath(dataFolder);
         string inData = Path.Combine(data, "Strings");
-        if (SamePath(dir, data)) return inData;
+        // (a plugin in an MO2 mod's folder is one of Data's: its strings may come from any mod)
+        if (SamePath(dir, data) || DataView.Of(data).IsTop(pluginPath)) return inData;
         string beside = Path.Combine(dir, "Strings");
         string mod = Path.GetFileNameWithoutExtension(pluginName);
         try
@@ -85,6 +86,16 @@ public sealed class StringFiles : StringFilesSource
         BsaFolderOverride = dataFolder,
         StringsFolderOverride = LooseFolder(pluginPath, pluginName, dataFolder),
     };
+
+    /// <summary>What Mutagen reads a Data folder through: MO2's merged folder where the setting mo2 names an instance (DataView), else null, the disk.</summary>
+    public static System.IO.Abstractions.IFileSystem? FileSystemOf(string? dataFolder) => dataFolder == null ? null : DataView.Of(dataFolder).FileSystem;
+
+    /// <summary>Mutagen's lookup of a plugin's texts, with <see cref="ReadParameters"/> for that Data folder.</summary>
+    public static StringsFolderLookupOverlay Lookup(string pluginPath, string pluginName, string? dataFolder, StringsReadParameters read)
+    {
+        string folder = Path.GetDirectoryName(Path.GetFullPath(pluginPath))!;
+        return StringsFolderLookupOverlay.TypicalFactory(ReleaseOf(dataFolder ?? folder), ModKey.FromFileName(pluginName), folder, read, FileSystemOf(dataFolder));
+    }
 
     // ------------------------------------------------------------------ Mutagen's resolvers, one for each Data folder and loose folder
     /// <summary>A resolver and the key of the ini and load-order files it read when it was made.</summary>
@@ -117,12 +128,14 @@ public sealed class StringFiles : StringFilesSource
         try { ini = Ini.TryGetTypicalPath(ReleaseOf(data))?.Path; } catch (Exception e) when (e is not OutOfMemoryException) { }
         try { pluginsTxt = PluginListings.GetListingsPath(ReleaseOf(data)); } catch (Exception e) when (e is not OutOfMemoryException) { }
         try { ccc = CreationClubListings.GetListingsPath(GameInfo.Category, data)?.Path; } catch (Exception e) when (e is not OutOfMemoryException) { }
-        AddFile(sb, ini); AddFile(sb, pluginsTxt); AddFile(sb, ccc);
+        var view = DataView.Of(data);
+        AddFile(sb, ini == null ? null : view.InsteadOf(ini)); AddFile(sb, pluginsTxt == null ? null : view.InsteadOf(pluginsTxt)); AddFile(sb, ccc);
+        if (view is MergedData m) sb.Append(string.Join('|', m.Plan.Layers.Select(l => l.Folder)));
         return XxHash64.HashToUInt64(Encoding.UTF8.GetBytes(sb.ToString()));
     }
 
     /// <summary>The release Mutagen knows a Data folder as: the VR editions and the original Skyrim have their own ini and lists.</summary>
-    internal static GameRelease ReleaseOf(string? data) =>
+    public static GameRelease ReleaseOf(string? data) =>
         BethAgent.Index.LoadOrder.Edition(data) is { Length: > 0 } edition ? Enum.Parse<GameRelease>(edition) : GameInfo.Release;
 
     StringsSourcesResolver ResolverFor(string data, string loose)
@@ -132,7 +145,7 @@ public sealed class StringFiles : StringFilesSource
         {
             if (!_resolvers.TryGetValue((data, loose), out var kept) || kept.Inputs != inputs)
                 _resolvers[(data, loose)] = kept = new Kept(inputs, new StringsSourcesResolver(ReleaseOf(data), data,
-                    new StringsReadParameters { StringsFolderOverride = loose, BsaFolderOverride = data }, fileSystem: null));
+                    new StringsReadParameters { StringsFolderOverride = loose, BsaFolderOverride = data }, FileSystemOf(data)));
             return kept.Resolver;
         }
     }
@@ -186,6 +199,7 @@ public sealed class StringFiles : StringFilesSource
         }
         foreach (var ((data, loose), list) in groups)
         {
+            var view = DataView.Of(data);
             var sources = SourcesOf(data, loose, list.Select(x => x.Mod).ToList());
             for (int j = 0; j < list.Count; j++)
             {
@@ -193,7 +207,7 @@ public sealed class StringFiles : StringFilesSource
                 var files = new List<StringFile>(found.Count);
                 foreach (var s in found)
                 {
-                    string from = Path.GetFullPath(s.ArchivePath ?? s.SourcePath);
+                    string from = view.Real(Path.GetFullPath(s.ArchivePath ?? s.SourcePath));
                     string name = Path.GetFileName((s.ArchiveEntryPath ?? s.SourcePath).Replace('/', '\\')).ToLowerInvariant();
                     files.Add(new StringFile(name, from, s.FromArchive, QuickOf(from)));
                 }

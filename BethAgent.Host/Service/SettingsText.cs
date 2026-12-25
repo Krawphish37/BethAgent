@@ -133,6 +133,11 @@ namespace BethAgent.Service
                 "the full path to a plugins.txt (written with \\\\ or /, e.g. C:\\\\Users\\\\Other\\\\AppData\\\\Local\\\\Starfield\\\\Plugins.txt for a second Windows account's), or empty. One path is used for every game, so with more than one game give each its own: { \"Starfield\": \"C:/…/Plugins.txt\", \"Skyrim\": \"D:/…/plugins.txt\" } (the games' names as their packs have them; a game not named uses its own). The environment variable BETHAGENT_PLUGINS_TXT_<GAME> (BETHAGENT_PLUGINS_TXT_SKYRIM) names one game's and wins over BETHAGENT_PLUGINS_TXT.",
                 "empty: each game's own, in your Windows user's AppData folder.", null, "\"\"",
                 c => string.IsNullOrWhiteSpace(c.PluginsTxt) ? "(empty)" : c.PluginsTxt!),
+            new("mo2", "BETHAGENT_MO2_<GAME>",
+                "for people who use Mod Organizer 2: the instance you play each game with. BethAgent then reads the game as MO2 shows it (the mods that are on, in MO2's order, over the game's own Data folder, with the profile's load order), whether or not MO2 runs, and sees what you change in MO2 at the next question. It only reads MO2's files.",
+                "an entry for each game: { \"Skyrim\": \"C:\\\\MO2\" }, the folder that holds ModOrganizer.ini (or MO2's program folder, when it has one instance for the game); with a profile: { \"Skyrim\": { \"folder\": \"C:\\\\MO2\", \"profile\": \"Testing\" } }. 'beth.cmd --game Skyrim SetMO2 \"C:\\MO2\"' writes it, 'SetMO2 off' takes it out. The games are Starfield, Skyrim, Fallout4, FalloutNV, Fallout3 and Oblivion.",
+                "{}: no instance; the game's Data folder as it is on disk. Without a profile: the one chosen in MO2.", null, "{}",
+                c => string.IsNullOrWhiteSpace(c.Mo2) ? "(none)" : c.Mo2!.Replace("|", ", profile ")),
         };
 
         /// <summary>Text wrapped into comment lines of at most about 118 characters, each starting with the indent and "// ".</summary>
@@ -215,6 +220,7 @@ namespace BethAgent.Service
             }
             string? env = s.Env != null ? Environment.GetEnvironmentVariable(s.Env) : null;
             if (s.Key == "pluginsTxt" && PluginsTxtEnv() is { Value: not null } own) return $"set by {own.Name}";
+            if (s.Key == "mo2") return Mo2Env() is { Value: not null } mo2 ? $"set by {mo2.Name}" : string.IsNullOrWhiteSpace(Mo2) ? "the default" : "set in bethagent.json";
             if (s.Key is "pluginsTxt" or "champollion" ? !string.IsNullOrWhiteSpace(env) : int.TryParse(env, out int e) && e > 0) return $"set by {s.Env}";
             if (_fileValues.TryGetValue(s.Key, out var written))
             {

@@ -6,10 +6,13 @@ made Data folders, one for each game (GAPS S279, S282, S286). No installed game 
     python -I build/made-answers-said.py --folders <folder> [<game> ...]      (asks nothing: writes the made folders there, each
                                                                                with one plugin more, for build/made-statements.sh)
 
+    ... --part broken                                          (only that group of questions, while working on it)
+
 Without a game named, each of the six whose pack is in the folder. Prints PASS or FAIL for each question; exit code 1 when
 one fails."""
-import os, re, shutil, struct, subprocess, sys, tempfile
+import json, os, re, shutil, struct, subprocess, sys, tempfile, zlib
 folders = os.path.abspath(sys.argv.pop(2)) if sys.argv[1] == '--folders' else None
+part = sys.argv.pop(sys.argv.index('--part') + 1) if '--part' in sys.argv else None; sys.argv = [a for a in sys.argv if a != '--part']
 home = os.path.abspath(sys.argv[1]); only = [g.lower() for g in sys.argv[2:]]; fails = asked = 0
 work = folders or tempfile.mkdtemp(prefix='beth-said-')
 s = lambda sig, b=b'': sig.encode() + struct.pack('<H', len(b)) + b
@@ -57,6 +60,20 @@ class Game:
         a = r.stdout + r.stderr; lost = [x for x in has if not re.search(x, a)]; there = [x for x in hasnt if re.search(x, a)]
         good = not lost and not there; fails += not good; asked += 1
         print(f"{'PASS' if good else 'FAIL'}  {self.name}: {what}" + ('' if good else f": {'without ' + repr(lost) if lost else ''}{' with ' + repr(there) if there else ''}\n    " + a.strip().replace('\n', '\n    ')[:2600]), flush=True)
+    def pages(self, what, args, items, total):
+        """The structured form, page after page by its cursor: every item once, as many as there are."""
+        global fails, asked
+        if folders: return
+        got, cursor, n, a = [], None, 0, ''
+        while n < 60:
+            r = subprocess.run([os.path.join(home, 'bin', 'BethAgent.exe'), '--game', self.name, *args, '--json', *(['--cursor', cursor] if cursor else [])], capture_output=True, text=True, encoding='utf-8', env=self.env, stdin=subprocess.DEVNULL, timeout=300)
+            a = r.stdout + r.stderr; n += 1
+            try: o = json.loads(r.stdout); got += items(o['data']); more = o.get('more')
+            except Exception as e: a = f'{type(e).__name__}: {e}: {a}'; got = []; break
+            cursor = more and more.get('cursor')
+            if not cursor: break
+        good = len(got) == total == len(set(map(str, got))) and n > 1; fails += not good; asked += 1
+        print(f"{'PASS' if good else 'FAIL'}  {self.name}: {what}" + (f' ({n} pages)' if good else f': {len(got)} of {total} items, {len(set(map(str, got)))} different, in {n} pages\n    ' + a[:900].replace('\n', '\n    ')), flush=True)
     def source(self, what, item, has, hasnt=()):
         self.ask(what, ('sources', self.main, '--types', 'MISC', '--item', item, '--only'), has, hasnt)
 
@@ -351,7 +368,9 @@ def partial_plugins(g):
 def partial_cell_questions(g):
     sql = lambda what, q, has, hasnt=(), scope='winners': g.ask(what, ('query', q, '--scope', scope), has, hasnt)
     OVER = r"Mid\.esp's partial form over Base\.esp's version"
-    sql('a cell: its own children, its name and the location under it', "SELECT Name, Location, Json LIKE '%000951:Mid.esp%' AS mine, Json LIKE '%000952:Base.esp%' AS under FROM Cell WHERE EditorID = 'partCell';", [r'\| Over Cell \| 000940:Base\.esp \| 1 \| 0 \|', OVER])
+    # (Skyrim: every field a partial cell holds is shown over the version under it; Fallout 4 and Starfield take nothing of the cell itself, by their code: GAPS S291)
+    called = 'Over Cell' if g.name == 'Skyrim' else 'Under Cell'
+    sql('a cell: its own children, its name and the location under it', "SELECT Name, Location, Json LIKE '%000951:Mid.esp%' AS mine, Json LIKE '%000952:Base.esp%' AS under FROM Cell WHERE EditorID = 'partCell';", [rf'\| {called} \| 000940:Base\.esp \| 1 \| 0 \|', OVER] + ([] if g.name == 'Skyrim' else [r'takes nothing of a partial cell itself']))
     sql('what stands in it stays, whichever plugin placed it', "SELECT count(*) FROM PlacedObject WHERE FormKey IN ('000951:Mid.esp', '000952:Base.esp');", [r'\| 2 \|'])
     bare = "SELECT EditorID, Name, Flags, LightingTemplate, WaterHeight, Location FROM Cell WHERE "
     whole = r'\| partBare \| Bare Cell \| [^|]*\b[A-Z]\w+[^|]* \| 0009F0:Base\.esp \| 12\.5 \| 000940:Base\.esp \|'
@@ -413,52 +432,56 @@ def partial(name):
     partial_plugins(g)
     quest = lambda fid, n, *subs, flags=0: r('QUST', fid, ed(n), *subs, s('NEXT'), *([] if flags else [s('ANAM', u32(0))]), flags=flags)
     low = s('DNAM', struct.pack('<HBBfI', 0, 7, 0, 0, 0) if name == 'Fallout4' else struct.pack('<IB3xI', 0, 7, 0))
-    g.plugin('Odds.esp', [g.main], g.top('QUST', quest(b | 0xA71, 'oddGone', s('FULL', z('Gone'))), quest(b | 0xA73, 'oddRefused', s('FULL', z('Read name')), low), quest(b | 0xA74, 'oddDeleted', s('FULL', z('Deleted name')), low)), g.top('LCTN', r('LCTN', b | 0xA72, ed('oddPlace'), s('FULL', z('A place')))))
+    g.plugin('Odds.esp', [g.main], g.top('QUST', quest(b | 0xA71, 'oddGone', s('FULL', z('Gone'))), quest(b | 0xA73, 'oddTwice', s('FULL', z('Read name')), low), quest(b | 0xA74, 'oddDeleted', s('FULL', z('Deleted name')), low)), g.top('LCTN', r('LCTN', b | 0xA72, ed('oddPlace'), s('FULL', z('A place')))))
     odds = [g.main, 'Odds.esp']
     g.plugin('Gone.esp', odds, g.top('QUST', quest(b | 0xA71, 'oddGone', s('FULL', z('Gone')), flags=DELETED)))
-    g.plugin('Twice.esp', odds, g.top('KYWD', r('KYWD', own | 0x801, ed('twiceOne')), r('KYWD', own | 0x801, ed('twiceTwo'))), g.top('QUST', quest(b | 0xA73, 'oddRefused', s('FULL', z('Refused name')), low)))
+    g.plugin('Twice.esp', odds, g.top('KYWD', r('KYWD', own | 0x801, ed('twiceOne')), r('KYWD', own | 0x801, ed('twiceTwo'))), g.top('QUST', quest(b | 0xA73, 'oddTwice', s('FULL', z('Later name')), low)))
     g.plugin('Last.esp', odds, g.top('QUST', quest(own | 0xA70, 'oddNothing', low, flags=PARTIAL), quest(b | 0xA71, 'oddGone', low, flags=PARTIAL), quest(b | 0xA72, 'oddPlace', low, flags=PARTIAL),
-        r('QUST', b | 0xA73, ed('oddRefused'), s('NEXT'), flags=PARTIAL), r('QUST', b | 0xA74, ed('oddDeleted'), flags=PARTIAL | DELETED)))
+        r('QUST', b | 0xA73, ed('oddTwice'), s('NEXT'), flags=PARTIAL), r('QUST', b | 0xA74, ed('oddDeleted'), flags=PARTIAL | DELETED)))
     sql = lambda what, q, has, hasnt=(), *more: g.ask(what, ('query', q, *(more or ('--scope', 'winners'))), has, hasnt)
     LAID = r"Top\.esp's partial form over Mid\.esp's partial form over Base\.esp's version"
-    sql('two partial forms on top of each other: each gives what it holds, the whole one the rest', "SELECT Name, Data_Priority, Plugin FROM Quest WHERE EditorID = 'partQuest';", [r'\| Over Quest \| 30 \| Top\.esp \|', LAID], [r'Under Quest'])
-    sql('the same by FormKey', "SELECT Name, Data_Priority FROM Quest WHERE FormKey = '000910:Base.esp';", [r'\| Over Quest \| 30 \|'])
-    sql('its list is the one of the version on top', "SELECT q.\"Index\", 'entry' FROM Quest_Stages q WHERE q.EditorID = 'partQuest';", [r'\| 30 \| entry \|'], [r'\| 10 \| entry', r'\| 20 \| entry'])
-    sql('its Json', "SELECT Json ->> '$.Data.Priority' AS p, json_array_length(Json, '$.Stages') AS n FROM Quest WHERE EditorID = 'partQuest';", [r'\| 30 \| 1 \|'])
-    sql('Records', "SELECT Name, Type FROM Records WHERE EditorID = 'partQuest';", [r'\| Over Quest \| Quest \|', LAID])
-    sql('Conditions: those of the list on top', "SELECT FunctionName, Field FROM Conditions WHERE EditorID = 'partQuest';", [r'\| GetStageDone \| Stages\[\*\]'], [r'IsSneaking'])
+    # What the game takes of a partial form, by its code (GAPS S291): nothing of a quest, topic or cell itself, a location's fields, a worldspace's wider bounds
+    sql('two partial quests on top of each other: the whole one under them, and why', "SELECT Name, Data_Priority, Plugin FROM Quest WHERE EditorID = 'partQuest';", [r'\| Under Quest \| 30 \| Top\.esp \|', LAID, r'takes nothing of a partial quest itself'], [r'Over Quest'])
+    sql('the same by FormKey', "SELECT Name, Data_Priority FROM Quest WHERE FormKey = '000910:Base.esp';", [r'\| Under Quest \| 30 \|'])
+    sql('its list is the one of the whole version', "SELECT q.\"Index\", 'entry' FROM Quest_Stages q WHERE q.EditorID = 'partQuest';", [r'\| 10 \| entry \|', r'\| 20 \| entry \|'], [r'\| 30 \| entry'])
+    sql('its Json', "SELECT Json ->> '$.Data.Priority' AS p, json_array_length(Json, '$.Stages') AS n FROM Quest WHERE EditorID = 'partQuest';", [r'\| 30 \| 2 \|'])
+    sql('Records', "SELECT Name, Type FROM Records WHERE EditorID = 'partQuest';", [r'\| Under Quest \| Quest \|', LAID])
+    sql('Conditions: those of its list', "SELECT FunctionName, Field FROM Conditions WHERE EditorID = 'partQuest';", [r'\| IsSneaking \| Stages\[\*\]'], [r'GetStageDone'])
     sql('Links out of it: a list of its own, and the parent of the version under it', "SELECT ToKey, Field FROM Links WHERE FromKey = '000940:Base.esp' ORDER BY 1;", [r'\| 000941:Base\.esp \|', r'\| 000960:Base\.esp \|', r'\| 000961:Base\.esp \|'])
     sql('Links into a record that only the version under it names', "SELECT FromKey, Plugin FROM Links WHERE ToKey = '000941:Base.esp';", [r'\| 000940:Base\.esp \| Mid\.esp \|', r"partPlace \(000940:Base\.esp\): Mid\.esp's partial form over Base\.esp's version"])
     sql('a list view of it', "SELECT Idx, Value FROM Location_Keywords WHERE EditorID = 'partPlace' ORDER BY 1;", [r'\| 0 \| 000961:Base\.esp \|', r'\| 1 \| 000960:Base\.esp \|'])
     sql('a list only the version under it holds', "SELECT Idx, Value FROM Location_Keywords WHERE EditorID = 'partParent' ORDER BY 1;", [r'\| 0 \| 000960:Base\.esp \|', r'\| 1 \| 000961:Base\.esp \|'])
     sql('an EditorID only the version under it holds, with a field and without one', "SELECT (SELECT Name FROM Location WHERE EditorID = 'partParent'), (SELECT count(*) FROM Location WHERE EditorID = 'partParent'), edid('000941:Base.esp');", [r'\| Over Parent \| 1 \| partParent \|'])
-    sql('a field set to its default is held', "SELECT Priority, Name, Quest FROM DialogTopic WHERE EditorID = 'partTopic';", [r'\| 50(\.0)? \| Under Topic \| 000910:Base\.esp \|', r"Mid\.esp's partial form over Base\.esp's version"])
+    sql("a partial topic's priority isn't taken", "SELECT Priority, Name, Quest FROM DialogTopic WHERE EditorID = 'partTopic';", [r'\| 60(\.0)? \| Under Topic \| 000910:Base\.esp \|', r"Mid\.esp's partial form over Base\.esp's version"])
     sql('each record once', "SELECT count(*), count(DISTINCT FormKey) FROM Quest;", [r'\| 6 \| 6 \|'])
-    sql('its name by name()', "SELECT name('000910:Base.esp');", [r'\| Over Quest \|'])
+    sql('its name by name()', "SELECT name('000910:Base.esp');", [r'\| Under Quest \|'])
     sql('scope versions: every version as written', "SELECT Plugin, Name, IsWinner FROM Quest WHERE EditorID = 'partQuest' ORDER BY LoadOrder;", [r'\| Base\.esp \| Under Quest \| 0 \|\s*\n\| Mid\.esp \| Over Quest \| 0 \|\s*\n\| Top\.esp \| +\| 1 \|'], [r'laid over'], '--scope', 'versions')
     sql('a plugin named: as it wrote it', "SELECT Name, Plugin FROM Quest WHERE EditorID = 'partQuest';", [r'\| +\| Top\.esp \|'], [r'Over Quest'], '--plugins', 'Top.esp')
-    g.ask('record', ('record', 'partQuest'), [r'Over Quest', r'Priority \(DNAM\): 30', r'Shown laid together: ' + LAID], [r'Under Quest'])
-    g.ask('record: named fields, and the JSON', ('record', 'partQuest', '--fields', 'Name,Data.Priority'), [r'Over Quest', r'30'])
+    g.ask('record', ('record', 'partQuest'), [r'Under Quest', r'Priority \(DNAM\): 30', r'Shown laid together: ' + LAID, r"takes nothing of a partial quest itself, only the records inside it \(read in the game's code"], [r'Over Quest'])
+    g.ask('record: named fields, and the JSON', ('record', 'partQuest', '--fields', 'Name,Data.Priority'), [r'Under Quest', r'30'])
+    g.ask('record: a partial location gives its fields', ('record', 'partPlace'), [r'Under Place', r"takes every field a partial location holds"])
     g.ask('record with a plugin named: as written', ('record', 'partQuest', '--plugin', 'Mid.esp'), [r'Over Quest', r'as written'], [r'Priority \(DNAM\): 30'])
     g.ask('the bytes: as written', ('record', 'partQuest', '--view', 'raw'), [r'flags 00004000', r'INDX'], [r'FULL', r'(?i)laid together:'])
     g.ask('verify: as written', ('record', 'partQuest', '--view', 'verify'), [r'(?i)equal|identical|same'], [r'Shown laid together'])
-    g.ask('dialogue', ('dialogue', 'partTopic'), [r'"A line under"', r'"A line from Mid"', r"Mid\.esp's partial form over Base\.esp's version"], [r'priority 60', r'defaults'])
+    g.ask('dialogue', ('dialogue', 'partTopic'), [r'"A line under"', r'"A line from Mid"', r"Mid\.esp's partial form over Base\.esp's version", r'priority 60', r'takes nothing of a partial topic itself'], [r'defaults'])
     g.ask('dialogue in one plugin: as written', ('dialogue', 'partTopic', '--in', 'Mid.esp'), [r'"A line from Mid"', r'partial form'], [r'"A line under"', r'(?i)laid together:'])
     g.ask('refs: a link the partial form leaves to the version under it counts', ('refs', '000941:Base.esp'), [r"partPlace[^\n]*\| Base\.esp \| yes, under Mid\.esp's partial form \|"])
-    g.ask("refs: one it replaces doesn't", ('refs', '000910:Base.esp', '--types', 'QUST'), [r'\| Top\.esp \| yes \|'])
+    g.ask("refs: a link that stands in a partial quest alone isn't in the game", ('refs', '000910:Base.esp', '--types', 'QUST'), [r'\| Top\.esp \| no: the game takes nothing of a partial quest itself \|'])
     g.ask('refs out of it', ('refs', 'partPlace', '--direction', 'out'), [r'partParent', r'partWord', r'partOtherWord'])
     g.ask('sources: what the quest under the partial forms gives', ('sources', 'Base.esp', '--types', 'MISC', '--item', 'partItem'), [r'partQuest \(000910:Base\.esp\) alias creates it', YES])
     sql('the aliases are the ones under it', "SELECT Name, CreateReferenceToObject_Object FROM Quest_Aliases WHERE EditorID = 'partQuest';", [r'\| Given \| 000970:Base\.esp \|'])
-    g.ask('find gives its name', ('find', 'partQuest'), [r'Over Quest'])
+    g.ask('find gives its name', ('find', 'partQuest'), [r'Under Quest'])
     g.ask('find by the name of the version under it', ('find', '000920:Base.esp'), [r'Under Topic'])
     g.ask('find --text: a text the game keeps', ('find', '--text', 'Under Topic'), [r"the game keeps it under Mid\.esp's partial form"])
-    g.ask('find --text: a text a partial form replaces', ('find', '--text', 'Under Quest'), [r"\(Top\.esp's partial form over it has another\)"])
+    g.ask('find --text: a text under two partial quests', ('find', '--text', 'Under Quest'), [r"the game keeps it under Top\.esp's partial form"])
+    g.ask('find --text: a text of a partial quest', ('find', '--text', 'Over Quest'), [r'\(the game takes nothing of a partial quest itself\)'])
+    g.ask('find --text: a text of a partial location', ('find', '--text', 'Under Parent'), [r"\(Mid\.esp's partial form over it has another\)"])
     partial_cell_questions(g)
     if name == 'Fallout4':
-        sql('a worldspace with no flags of its own: its own map offset and bounds, the name, flags and water of the version under it',
-            "SELECT Name, Flags, WorldMapOffsetScale, WorldMapCellOffset, ObjectBoundsMin, ObjectBoundsMax, LandDefaults_DefaultWaterHeight FROM Worldspace WHERE EditorID = 'partWorld';", [r'\| Under World \| \["SmallWorld"\] \| 5(\.0)? \| 6, 7, 8 \| -9, -9 \| 9, 9 \| -4096(\.0)? \|', r"Mid\.esp's partial form over Base\.esp's version"])
-        sql('a worldspace with a name only: the rest is the version under it',
-            "SELECT Name, Flags, WorldMapOffsetScale, WorldMapCellOffset, ObjectBoundsMin, ObjectBoundsMax, LandDefaults_DefaultWaterHeight FROM Worldspace WHERE FormKey = '000955:Base.esp';", [r'\| Over World \| \["SmallWorld"\] \| 1(\.0)? \| 2, 3, 4 \| -8, -8 \| 8, 8 \| -4096(\.0)? \|'])
+        sql("a partial worldspace: its wider bounds, and every other field of the version under it",
+            "SELECT Name, Flags, WorldMapOffsetScale, WorldMapCellOffset, ObjectBoundsMin, ObjectBoundsMax, LandDefaults_DefaultWaterHeight FROM Worldspace WHERE EditorID = 'partWorld';", [r'\| Under World \| \["SmallWorld"\] \| 1(\.0)? \| 2, 3, 4 \| -9, -9 \| 9, 9 \| -4096(\.0)? \|', r'takes only wider bounds of a partial worldspace', r"Mid\.esp's partial form over Base\.esp's version"])
+        sql('one with a name only: nothing of it',
+            "SELECT Name, Flags, WorldMapOffsetScale, WorldMapCellOffset, ObjectBoundsMin, ObjectBoundsMax, LandDefaults_DefaultWaterHeight FROM Worldspace WHERE FormKey = '000955:Base.esp';", [r'\| Under World \| \["SmallWorld"\] \| 1(\.0)? \| 2, 3, 4 \| -8, -8 \| 8, 8 \| -4096(\.0)? \|'])
         g.ask('the same in record', ('record', 'partWorld'), [r'Under World', r'SmallWorld', r"Shown laid together: Mid\.esp's partial form over Base\.esp's version"])
     g.ask('profile says that it counts them as written', ('profile', 'Location.Name'), [r'(?i)partial form[^\n]*as its plugin wrote it'])
     # ---- what can't be laid over anything is shown as written, and why
@@ -468,9 +491,9 @@ def partial(name):
     sql('one that deletes the record: as written, and said', "SELECT Name, Data_Priority, EditorID FROM Quest WHERE FormKey = '000A74:Odds.esp';", [r'\| oddDeleted \|', r"oddDeleted[^;]*as written: it deletes the record"], [r'Deleted name', r'\| 7 \|', r"oddDeleted \([^)]*\): Last\.esp's partial form over"])
     g.ask('the same in record', ('record', '000A74:Odds.esp'), [r'it deletes the record', r"Last\.esp's version is a partial form"], [r'Deleted name', r'Priority \(DNAM\): 7', r'Shown laid together'])
     if name == 'Fallout4': partial_texts_and_long_ids(g, sql)
-    if name == 'Fallout4': return   # (of a FormKey held twice there, Mutagen reads the later one: the plugin isn't refused)
-    sql('a version Mutagen refuses is passed over, and named', "SELECT Name, Data_Priority FROM Quest WHERE EditorID = 'oddRefused';", [r'\| Read name \| 7 \|'], [r'Refused name'])
-    g.ask('the same in record', ('record', 'oddRefused'), [r'Read name', r"Last\.esp's partial form over Odds\.esp's version \(Twice\.esp, which Mutagen refuses, passed over\)"])
+    # (Twice.esp holds one FormKey twice: the games load it and take the later record, so its other records count as any plugin's)
+    sql('a version of a plugin that holds a FormKey twice counts', "SELECT Name, Data_Priority FROM Quest WHERE EditorID = 'oddTwice';", [r'\| Later name \| 7 \|'], [r'Read name', r'left out'])
+    g.ask('the same in record', ('record', 'oddTwice'), [r'Later name', r"Last\.esp's partial form over Twice\.esp's version"], [r'refuses'])
 
 def changes(g):
     """One plugin more, which changes records of the main one and has some of its own: records with several versions."""
@@ -483,15 +506,248 @@ def changes(g):
         g.top('CONT', r('CONT', m | 0x903, s('EDID', z('changesChest')), *o, *([] if g.name in ('Oblivion', 'Fallout3', 'FalloutNV') else [s('COCT', u32(2))]), s('CNTO', u32(0x850, 3)), s('CNTO', u32(m | 0x901, 1)), s('DATA', bytes(5)))),
         g.cells(g.cell(m | 0x904, 'changesCell', persistent=[g.placed('REFR', m | 0x905, m | 0x903)], temporary=[g.placed('REFR', m | 0x906, 0x850), g.placed('REFR', m | 0x907, 0x850)])))
 
+def broken(name):
+    """Questions about plugins that can't be used whole: a master that isn't there, one FormID on two records (GAPS S297)."""
+    g = Game('Starfield', 'Starfield.esm', 0.96, 576, 'Starfield-broken') if name == 'Starfield' else Game('Fallout4', 'Fallout4.esm', 1.0, 131, 'Fallout4-broken')
+    r, b, own, ed = g.rec, 0x01000000, 0x02000000, lambda n: s('EDID', z(n)); word = lambda fid, n, *subs: r('KYWD', fid, ed(n), *subs)
+    g.plugin(g.main, [], g.top('KYWD', word(0x801, 'madeWord')))
+    head = r('TES4', 0, s('HEDR', struct.pack('<fII', g.hedr, 77, 0x9AB)), s('CNAM', z('made by hand')), s('SNAM', z('what it is for')),
+             *[x for m in (g.main, 'Gone.esm') for x in (s('MAST', z(m)), s('DATA', bytes(8)))], s('ONAM', u32(0x801, b | 0x801)), s('TNAM', u32(78, 0x801)), flags=1)
+    open(os.path.join(g.dir, 'NoMaster.esm'), 'wb').write(head + g.top('KYWD', word(own | 0x801, 'lostWord')))
+    twins = (word(b | 0x801, 'twinOne'), word(b | 0x801, 'twinTwo'), word(b | 0x802, 'twinWord'), word(b | 0x803, 'twinSame', s('FULL', z('First'))), word(b | 0x803, 'twinSame', s('FULL', z('Second'))))
+    g.plugin('Twins.esm', [g.main], g.top('KYWD', *twins), g.top('FLST', r('FLST', b | 0x802, ed('twinList')))); file = open(os.path.join(g.dir, 'Twins.esm'), 'rb').read()
+    at = lambda what, n=0: [m.start() for m in re.finditer(re.escape(what), file)][n]; place = lambda x, n=0: '0x%X' % at(x, n)
+    both = lambda n, *places: [rf'fits 2 records of Twins\.esm', *[rf'\| [^\n]*{n}[^\n]*\b{p}\b' for p in places], r'(?i)by its place']
+    # A master that isn't there: the header's plain parts and its bytes
+    g.ask("a plugin's header without its master", ('record', 'NoMaster.esm'), [r'isn.t in Data: Gone\.esm', r'made by hand', r'what it is for', r'Master', r'\b77\b', r'(?i)9AB\b|\b2475\b', r'(?i)overridden[^\n]*\b2\b'], [r'Error'])
+    g.ask('the same, its bytes', ('record', 'NoMaster.esm', '--view', 'raw'), [r'HEDR +12 ', r'MAST +9 ', r'ONAM +8  01 08 00 00 01 08 00 01'], [r'Error'])
+    g.ask('and its record, its bytes', ('record', 'lostWord', '--plugin', 'NoMaster.esm', '--view', 'raw'), [r'lostWord', r'EDID +9 '], [r'Error'])
+    if name == 'Starfield': g.ask('the same as JSON: what to ask instead', ('record', 'NoMaster.esm', '--view', 'json'), [r'Error: [^\n]*Gone\.esm', r'Fix: [^\n]*card[^\n]*raw'])
+    else: g.ask('the same as JSON', ('record', 'NoMaster.esm', '--view', 'json'), [r'"Author": "made by hand"'], [r'Error'])
+    # One FormID on two records: both, each with its place, and each can be named by it
+    g.ask('two records of one FormID', ('record', '000801:Twins.esm'), both('twin(One|Two)', place(twins[0]), place(twins[1])), [r'Error'])
+    g.ask('the same, its bytes asked for', ('record', '000801:Twins.esm', '--view', 'raw'), both('twin(One|Two)', place(twins[0]), place(twins[1])), [r'Error'])
+    g.ask('two of different types', ('record', '000802', '--plugin', 'Twins.esm'), both('twin(Word|List)', place(twins[2])), [r'Error'])
+    g.ask('two of one name too: the first by its place', ('record', place(twins[3]), '--plugin', 'Twins.esm'), [r'twinSame', place(twins[3]) + r'\b', r'First'], [r'Second'])
+    g.ask('and the second', ('record', place(twins[4]).lower(), '--plugin', 'Twins.esm'), [r'twinSame', place(twins[4]) + r'\b', r'Second'], [r'First'])
+    g.ask('the second, its bytes', ('record', place(twins[4]), '--plugin', 'Twins.esm', '--view', 'raw'), [r'53 65 63 6F 6E 64 00'], [r'46 69 72 73 74 00'])
+    g.ask('a place where no record starts', ('record', '0x5', '--plugin', 'Twins.esm'), [r'Error: [^\n]*no record[^\n]*0x5\b'])
+    # A compressed record whose check value is wrong, as LAND 150FC0:FalloutNV.esm: read all the same, by every question (GAPS S293)
+    plain = ed('packedWord') + s('FULL', z('Packed name')); packed = zlib.compress(plain); packed = packed[:-4] + bytes(4)
+    g.plugin('Packed.esp', [g.main], g.top('KYWD', r('KYWD', b | 0x820, u32(len(plain)), packed, flags=0x40000), word(b | 0x821, 'plainWord', s('FULL', z('Plain name')))))
+    g.ask('a record whose check value is wrong: found by name and read', ('record', 'packedWord'), [r'Name \(FULL\): Packed name'], [r'Error'])
+    g.ask('the same in the search for a subrecord', ('profile', '--subrecords', 'FULL', '--in', 'Packed.esp'), [r'\| FULL \| KYWD \| 2 \| 2 \|'], [r"couldn't be read|not counted|n't counted"])
+    g.ask('and in the lengths of it', ('profile', '--subrecords', 'FULL', '--lengths', '--detail', '--in', 'Packed.esp'), [r'11 bytes x1 [^\n]*12 bytes x1 '], [r"n't counted"])
+    # The strings files of a localized plugin (GAPS S294): a number no file has, a list of numbers out of order
+    os.makedirs(os.path.join(g.dir, 'Strings'), exist_ok=True)
+    def strings(file, *texts):
+        body, places = b'', []
+        for i, t in texts: places.append((i, len(body))); body += (u32(len(z(t))) if 'lstrings' in file else b'') + z(t)
+        open(os.path.join(g.dir, 'Strings', file), 'wb').write(u32(len(texts), len(body)) + b''.join(u32(*x) for x in places) + body)
+    named = lambda n, *at: g.plugin(n, [g.main], g.top('KYWD', *[word(b | 0x810 + i, f'said{i}', s('FULL', u32(a))) for i, a in enumerate(at)]), flags=0x80)
+    named('Wrong.esp', 1, 0x55, 2); named('Right.esp', 1, 2); named('NoFiles.esp', 1)
+    for n, order in (('Wrong', (1, 2, 9, 4, 5, 6, 7, 8)), ('Right', (1, 2, 4, 5, 6, 7, 8, 9))):
+        strings(f'{n}_en.strings', (2, 'Two'), (1, 'One')); strings(f'{n}_de.strings', (1, 'Eins'), (2, 'Zwei'))
+        strings(f'{n}_en.dlstrings', *[(i, f'Text {i}') for i in order]); strings(f'{n}_en.ilstrings', (3, 'Three'))
+    g.ask('strings files with a number out of order and a text that is nowhere', ('check', 'Wrong.esp'), [r'ERROR \| The numbers in its strings files rise \| 1 \|', r'(?i)Wrong_en\.dlstrings: 1 number of 8[^\n]*00000004 after 00000009; [^\n]*misses 1 text', r'ERROR \| Its texts are in its strings files \| 1 \|', r'said1 [^\n]*Name: [^\n]*00000055'], [r'Wrong_en\.strings:', r'said[02] [^\n]*no strings file'])
+    g.ask('strings files as they should be', ('check', 'Right.esp'), [r'PASS \| The numbers in its strings files rise \| 0 \|[^\n]*4 strings files', r'PASS \| Its texts are in its strings files \| 0 \|'])
+    g.ask('a localized plugin without any', ('check', 'NoFiles.esp'), [r'NOT RUN \| The numbers in its strings files rise', r'ERROR \| Its texts are in its strings files', r'has no strings files: none named NoFiles_'])
+    g.ask("a plugin that isn't localized", ('check', 'Twins.esm'), [r'No FormKey is used twice'], [r'strings files rise'])
+    # Every record whose subrecord has a length (GAPS S299), and what a header lists, one row each (S295)
+    g.ask('the records with a subrecord of one length', ('profile', '--subrecords', 'FULL', '--lengths', '--length', '12', '--in', 'Packed.esp'), [r'\| packedWord \(000820:Packed\.esp\) \| KYWD \| Packed\.esp \| FULL \| 12 \|'], [r'plainWord'])
+    g.ask('of a range of lengths', ('profile', '--subrecords', 'FULL', '--length', '0-11', '--in', 'Packed.esp'), [r'\| plainWord [^\n]*\| FULL \| 11 \|'], [r'\| packedWord'])
+    g.ask('of none that is there', ('profile', '--subrecords', 'FULL', '--length', '>12', '--in', 'Packed.esp'), [r'0 rows', r'None: the lengths they do have'], [r'\| packedWord'])
+    g.ask('of something that is no length', ('profile', '--subrecords', 'FULL', '--length', 'long', '--in', 'Packed.esp'), [r'Error: [^\n]*--length', r'Fix: [^\n]*8-16'])
+    stored = '01000801' if name == 'Starfield' else '000801:Gone\\.esm'
+    g.ask('the records headers list as overridden', ('query', 'SELECT p.Plugin, j.value FROM Plugins p, json_each(p.OverriddenForms) j;'), [rf'\| NoMaster\.esm \| 000801:{g.main[:-4]}\.esm \|', rf'\| NoMaster\.esm \| {stored} \|'], [r'\| Twins'])
+    g.ask('and those of a type the game keeps', ('query', "SELECT p.Plugin, j.value ->> 'FormType' AS T, j.value ->> 'Form' AS F FROM Plugins p, json_each(p.TransientForms) j;"), [rf'\| NoMaster\.esm \| 78 \| 000801:{g.main[:-4]}\.esm \|'])
+    now, g.fv = g.fv, 44; old = word(b | 0x830, 'oldWord'); g.fv = now
+    g.plugin('Old.esp', [g.main], g.top('KYWD', old, word(b | 0x831, 'newWord'), word(b | 0x832, 'newerWord')))
+    g.ask('the form versions of every type', ('profile', '--versions', '--in', 'Old.esp,Twins.esm'), [rf'\| KYWD \| 8 \| 2 \| {now}: 7; 44: 1 \| 44: oldWord ', rf'\| FLST \| 1 \| 1 \| {now}: 1 \|'])
+    # One number of a point (GAPS S304)
+    g.ask('the numbers of a point', ('query', "SELECT part('6, 0, -126', 3) AS z, part('1.5, 2', 1) AS x, part('1, 2', 3) AS third, part(NULL, 1) AS empty, typeof(part('6, 0', 1)) AS kind;"), [r'\| -126 \| 1\.5 \|  \|  \| integer \|'])
+    # A master's table of cell places (GAPS S295): made for this file, and after the cells moved
+    unit = 100.0 if name == 'Starfield' else 4096.0
+    def world(file, moved):
+        cell = lambda fid, n, x, more=b'': r('CELL', fid, ed(n), s('DATA', u32(0) if name == 'Starfield' else bytes(2)), s('XCLC', struct.pack('<iiI', x, 0, 0)), more)
+        def whole(table, more=b''):
+            w = r('WRLD', b | 0x840, ed('madeWorld'), *([s('NAM9', bytes(4))] if name == 'Starfield' else []), s('NAM0', f32(0, 0)), s('NAM9', f32(2 * unit, 0)), s('OFST', u32(*table)))
+            cells = g.group(0, 4, g.group(0, 5, cell(b | 0x841, 'cellOne', 0, more), cell(b | 0x842, 'cellTwo', 1)))
+            return g.top('WRLD', w, g.group(b | 0x840, 1, r('CELL', b | 0x843, ed('cellKept'), s('DATA', u32(0) if name == 'Starfield' else bytes(2)), flags=0x400), cells))
+        blob = whole((0, 0, 0)); start = blob.index(b'WRLD', 24); near = lambda t: blob.rindex(b'CELL', 0, blob.index(t)) - start
+        g.plugin(file, [g.main], whole((near(b'cellOne'), near(b'cellTwo'), 0), s('FULL', z('A longer name')) if moved else b''), flags=1)
+    world('World.esm', False); world('Stale.esm', True)
+    g.ask("a master's table of cell places", ('check', 'World.esm'), [r'PASS \| Its tables of cell places are right \| 0 \|[^\n]*1 table looked at, 2 places set'])
+    g.ask('the same after its cells moved', ('check', 'Stale.esm'), [r'ERROR \| Its tables of cell places are right \| 1 \|', r"madeWorld [^\n]*1 of the 2 places its table gives isn't that cell's, and 1 of its 2 outdoor cells isn't in the table[^\n]*first at 1, 0"])
+    # Names an earlier BethAgent had (renamed-names.tsv)
+    if name == 'Starfield':
+        g.ask('a column by the name it had in 1.0.7', ('query', 'SELECT EditorID, FootstepExplosion FROM Impact;'), [r'Error: Impact has no column "FootstepExplosion": FootstepExplosion is called NAM3 since BethAgent 1\.1', r'Fix: write NAM3'])
+        g.ask('the same in describe', ('describe', 'Race.MorphRace'), [r'MorphRace is called NAM8 since BethAgent 1\.1'])
+        g.ask('and alone', ('describe', 'MorphRace'), [r'"MorphRace" now[^\n]*MorphRace is called NAM8 since BethAgent 1\.1', r'Fix: the nearest real names: NAM8\.'])
+        g.ask('and in profile', ('profile', 'Race.MorphRace'), [r'Fix: the nearest real names: NAM8 \(MorphRace is called NAM8 since BethAgent 1\.1\)'])
+    # Two files byte by byte (GAPS S290): what a comparison by field doesn't show, and a master that isn't there
+    out = os.path.join(work, name + '-copies'); os.makedirs(out); mine = open(os.path.join(g.dir, 'NoMaster.esm'), 'rb').read()
+    def copy(n, *swaps):
+        c = mine
+        for x, y in swaps: assert c.count(x) == 1 and len(x) == len(y); c = c.replace(x, y)
+        open(os.path.join(out, n), 'wb').write(c); return os.path.join(out, n)
+    g.ask('the same file twice, a master of it gone', ('compare', 'plugins', 'NoMaster.esm', copy('NoMaster.esm'), '--bytes'), [r'1 record is the same to the last byte, 0 differ', r'headers \(TES4\) are the same'], [r'Error', r'\| Record \|'])
+    g.ask('one letter and one header number changed', ('compare', 'plugins', 'NoMaster.esm', copy('Changed.esm', (z('lostWord'), z('lostWorm')), (z('made by hand'), z('made by hard'))), '--bytes'),
+          [r'0 records are the same to the last byte, 1 differ', r'\| the plugin header \| TES4 \| CNAM \| 10 \| 6E 64 00 \| 72 64 00 \|', r'\| lostWord [^\n]*\| KYWD \| EDID \| 7 \| 64 00 \| 6D 00 \|'], [r'Error'])
+    raw = r('KYWD', b | 0x820, plain); z1 = zlib.compress(plain, 1); z9 = zlib.compress(plain, 9)
+    g.plugin('PackedA.esp', [g.main], g.top('KYWD', r('KYWD', b | 0x820, u32(len(plain)), z1, flags=0x40000), raw.replace(u32(b | 0x820), u32(b | 0x821)), word(b | 0x822, 'onlyHere')))
+    g.plugin('PackedB.esp', [g.main], g.top('KYWD', raw.replace(u32(b | 0x820), u32(b | 0x821)), r('KYWD', b | 0x820, u32(len(plain)), z9 + bytes(3), flags=0x40000), word(b | 0x823, 'onlyThere')))
+    g.ask('packed another way, in another order, only in one', ('compare', 'plugins', 'PackedA.esp', 'PackedB.esp', '--bytes'),
+          [r'1 record is the same to the last byte, 1 differ \(1 of them only in how their data is compressed\), only in a: 1, only in b: 1; 1 come in another order', r'packedWord[^\n]*how the data is stored', r'onlyHere[^\n]*isn.t there', r'onlyThere[^\n]*isn.t there'], [r'Error'])
+    # The structured form of a long list comes in pages (GAPS S300)
+    g.plugin('Many.esp', [g.main], g.cells(*[g.cell(b | 0x900 + i, f'manyCell{i:05}', persistent=[g.placed('REFR', b | 0x4000 + i, 0x801)]) for i in range(1500)]))
+    g.pages('every group of a plugin, structured', ('profile', '--groups', '--list', '--in', 'Many.esp'), lambda o: [x['offset'] for x in o['groups']], 4503)
+    g.pages('every value of a subrecord, structured', ('profile', '--subrecords', 'EDID', '--values', '--detail', '--in', 'Many.esp'), lambda o: [v['value'] for p in o['places'] for v in p['values']], 1500)
+    g.pages('every record of a length, structured', ('profile', '--subrecords', 'EDID', '--length', '14', '--in', 'Many.esp'), lambda o: [x['formKey'] for x in o['rows']], 1500)
+    g.ask('a place without a plugin', ('record', place(twins[3])), [r'Error: [^\n]*', r'Fix: [^\n]*plugin'])
+    # One of the plugins that hold a record can't be read (GAPS S309): the others are compared all the same, and its row says why
+    g.plugin('Orphan.esp', [g.main, 'Gone.esm'], g.top('KYWD', word(0x801, 'madeWord', s('FULL', z('Orphan name')))))
+    g.ask('versions of a record that a plugin without its master holds too', ('compare', 'versions', '000801:' + g.main), [r'- ' + g.main.replace('.', r'\.') + r' \([^\n]*the first version', r'- Orphan\.esp \(not loaded'] + ([r"Orphan\.esp[^\n]*Gone\.esm isn't in Data"] if name == 'Starfield' else []), [r'Error'])
+
+def added(name):
+    """Questions about records the game doesn't take whole from the last plugin: lists that add up, settings found by name (GAPS S292)."""
+    sf = name == 'Starfield'; g = Game(name, name + '.esm', *((0.96, 576) if sf else (1.0, 131)), name + '-added')
+    r, b, own, ed = g.rec, 0x01000000, 0x02000000, lambda n: s('EDID', z(n)); CODE = r"read in the game's code"; HELLO = 125 if sf else 88   # (82: RechargeExit, as on 0048EB:Fallout4.esm)
+    special = lambda *e: b''.join(u32(t, ref, 0x850) + bytes(8 if sf else 4) for t, ref in e); npc = lambda *e: b''.join(u32(n, ref, 0x850) for n, ref in e)
+    place = lambda *subs: r('LCTN', 0x850, ed('madePlace'), *subs, s('FULL', z('Made place')))
+    setting = lambda fid, n, v: r('GMST', fid, ed(n), s('DATA', struct.pack('<f', v)))
+    topic = lambda number, *lines: r('DIAL', 0x860, ed('madeTopic'), s('PNAM', struct.pack('<f', 50.0)), s('QNAM', u32(0x870)), s('DATA', struct.pack('<BBH', 0, 7, number)), s('SNAM', b'HELO'), s('TIFC', u32(len(lines))), *([s('TIFL', u32(*lines))] if sf else []))
+    line = lambda fid: r('INFO', fid, s('ENAM', bytes(4)))
+    many = lambda n: r('LVLI', 0x880, ed('madeMany'), s('LVLD', bytes(4 if sf else 1)), s('LVLF', bytes(2 if sf else 1)), s('LLCT', bytes([n % 256])), *[s('LVLO', struct.pack('<HHIHH', 1, 0, 0x801, 1, 0))] * n)
+    quest = lambda dial, *lines: g.top('QUST', r('QUST', 0x870, ed('madeQuest'), s('DNAM', bytes(12)), s('NEXT'), s('ANAM', u32(0))), g.group(0x870, 10, dial, *([g.group(0x860, 7, *lines)] if lines else [])))
+    g.plugin(g.main, [], g.top('KYWD', r('KYWD', 0x801, ed('madeWord'))), g.top('GMST', setting(0x810, 'fMadeSetting', 1.5), setting(0x811, 'fMadeOther', 7.0)),
+             g.top('LCTN', place(s('LCSR', special((0x901, 0x911), (0x901, 0x912))), s('LCUN', npc((0x921, 0x931))))), g.top('LVLI', many(3)),
+             quest(topic(HELLO, 0x861, 0x862), line(0x861), line(0x862)))
+    # The second takes one reference out and adds one; the last names one the first has, again, and one of its own
+    g.plugin('Second.esp', [g.main], g.top('GMST', setting(b | 0x810, 'fMadeSetting', 2.5)), g.top('LCTN', place(s('RCSR', u32(0x912)), s('ACSR', special((0x902, 0x913))), s('ACUN', npc((0x922, 0x932))))),
+             quest(topic(HELLO, 0x861, 0x862, b | 0x863), line(b | 0x863)))
+    g.plugin('Last.esp', [g.main], g.top('GMST', setting(0x811, 'fMadeOther', 8.0)), g.top('LCTN', place(s('LCSR', special((0x901, 0x911), (0x901, 0x914))))), g.top('LVLI', many(300)), quest(topic(HELLO - 6, 0x862, 0x861)))
+    # A location: 0911 and 0914 of the last, 0913 of the second; both NPCs
+    g.ask("a location's lists add up", ('record', 'madePlace'), [r'Read from Last\.esp', CODE, r'3 special references, 2 unique NPCs from 3 plugins', r"Last\.esp's version, the last, has 2 special references"])
+    g.ask('the same added up', ('record', 'madePlace', '--view', 'game'), [r'3 special references, 2 unique NPCs', r'\| special reference \|[^\n]*000911[^\n]*\| Last\.esp \|', r'000913[^\n]*\| Second\.esp \|', r'000914[^\n]*\| Last\.esp \|', r'\| unique NPC \|[^\n]*000921', r'000922'], [r'\|[^\n]*000912'])
+    g.ask('and one plugin named: as it wrote it', ('record', 'madePlace', '--plugin', 'Second.esp'), [r'Made place'], [CODE])
+    lists = 'MasterSpecialReferences' if sf else 'LocationRefTypeReferencesStatic'
+    g.ask('the same in a query', ('query', f'SELECT count(*) FROM Location_{lists};'), [r'\| 2 \|', CODE, r'view "game"'])
+    # A setting: two records of one name, the later plugin's counts; one that is overridden as any record says nothing
+    g.ask('a setting two records set', ('record', '000810:' + g.main), [CODE, r'2 records are called fMadeSetting', r'000810:Second\.esp in Second\.esp, 2\.5'])
+    g.ask('the one that counts', ('record', '000810:Second.esp'), [r'the one loaded last counts, this one'])
+    g.ask('both, with their values', ('record', '000810:Second.esp', '--view', 'game'), [rf'\| fMadeSetting \(000810:{g.main[:-4]}\.esm\) \| {g.main[:-4]}\.esm \| 1\.5 \| no \|', r'\| Second\.esp \| 2\.5 \| yes \|'])
+    g.ask('the setting by its name', ('record', 'fMadeSetting'), [r'None was picked', CODE, r'000810:Second\.esp in Second\.esp'])
+    g.ask('and what the game has of it', ('record', 'fMadeSetting', '--view', 'game'), [r'\| Second\.esp \| 2\.5 \| yes \|'], [r'None was picked'])
+    g.ask('a setting one record sets', ('record', 'fMadeOther'), [r'Read from Last\.esp'], [CODE])
+    g.ask('settings in a query', ('query', 'SELECT EditorID, Data FROM GameSettingFloat;'), [CODE, r'1 name is on several winning records', r'fMadeSetting: '])
+    # A topic: the letters say Hello, the number of the last says otherwise; in Starfield its list of lines lacks one
+    g.ask('a topic whose number is out of date', ('record', 'madeTopic'), [r'its four letters \(HELO: Hello, Misc\)', CODE], [])
+    g.ask('one whose number is right', ('record', 'madeTopic', '--plugin', 'Second.esp'), [r'madeTopic'], [CODE])
+    if sf:
+        g.ask("a topic's lines", ('record', 'madeTopic'), [r"1 of its 3 lines isn't in the list of Last\.esp"])
+        g.ask('and their order', ('record', 'madeTopic', '--view', 'game'), [r'\| 1 \| [^\n]*000862[^\n]*\| yes \|', r'\| 2 \| [^\n]*000861[^\n]*\| yes \|', r'\| 3 \| [^\n]*000863:Second\.esp[^\n]*\| no'])
+    g.ask('a leveled list with more entries than the game counts', ('record', 'madeMany'), [r'300 entries', r'only the last 44 are left', CODE])
+    g.ask('one with few', ('record', 'madeMany', '--plugin', g.main), [r'madeMany'], [CODE])
+    g.ask('the view of a type without such a rule', ('record', 'madeWord', '--view', 'game'), [r'Error: nothing is known[^\n]*', r'Fix: [^\n]*card'])
+
+def old_forms(name):
+    """Records of an older form, which Mutagen reads into today's fields (its rebuild.9): what they hold no byte for, and numbers that
+    stand for records (GAPS S312)."""
+    if name == 'Skyrim':
+        g = Game('Skyrim', 'Skyrim.esm', 1.7, 44, 'Skyrim-old'); r, ed = g.rec, lambda n: s('EDID', z(n))
+        g.fv = 31; short = r('LGTM', 0x801, ed('shortLight'), s('DATA', bytes(72))); g.fv = 44
+        g.plugin(g.main, [], g.top('LGTM', short, r('LGTM', 0x802, ed('fullLight'), s('DATA', bytes(92)), s('DALC', bytes(32)))))
+        g.ask('a light template of 72 bytes: what it holds nothing for', ('record', 'shortLight', '--fields', 'AmbientColors.Scale'), [r'AmbientColors\.Scale[^\n]*not held by this record[^\n]*72 bytes of DATA'], [r'the default'])
+        g.fv = 28; old = r('EXPL', 0x811, ed('oldBang'), s('DATA', struct.pack('<fff', 240, 0, 1024) + u32(0, 0, 0x145) + struct.pack('<f', 1024) + u32(0, 0, 0, 5))); g.fv = 44
+        g.plugin('Old.esp', [g.main], g.top('EXPL', old))
+        g.ask("an old explosion's light and sound level, at their default: their own bytes", ('record', 'oldBang', '--fields', 'Light,SoundLevel', '--view', 'evidence'),
+              [r'Light = Null[^\n]*\n[^\n]*DATA, offset 12, 4 bytes: 00 00 00 00', r'SoundLevel = Loud[^\n]*\n[^\n]*DATA, offset 36, 4 bytes: 00 00 00 00'], [r'offset 0, 4 bytes', r'ends before this field'])
+        zero = struct.pack('<f', -0.0)
+        g.plugin('Zero.esp', [g.main], g.top('MISC', r('MISC', 0x01000820, ed('minusZero'), s('OBND', bytes(12)), s('DATA', u32(5) + zero)), r('MISC', 0x01000821, ed('topBit'), s('OBND', bytes(12)), s('DATA', u32(0x80000000) + zero))))
+        g.ask('a decimal that is minus zero, which Mutagen writes as zero', ('record', 'minusZero', '--view', 'verify'), [r'equal \([^\n]*1 decimal is -0\.0 in the file, which Mutagen writes as 0\.0'], [r'NOT equal'])
+        g.ask('beside a whole number that begins the same', ('record', 'topBit', '--view', 'verify'), [r'equal \([^\n]*1 decimal is -0\.0'], [r'NOT equal'])
+        g.ask('one of today', ('record', 'fullLight', '--fields', 'AmbientColors.Scale'), [r'AmbientColors\.Scale = 0'], [r'not held'])
+        return
+    g = Game('Fallout4', 'Fallout4.esm', 1.0, 60, 'Fallout4-old'); r, ed = g.rec, lambda n: s('EDID', z(n))
+    leg = lambda fid, n: r('COBJ', fid, ed(n), ctda(g, 14, 0xB4))
+    g.plugin(g.main, [], g.top('AVIF', r('AVIF', 0x370, ed('madeLeg')), r('AVIF', 0x36F, ed('madeHand'))), g.top('EQUP', r('EQUP', 0x810, ed('madeSlot'), s('DATA', u32(0)), s('ANAM', u32(0xB3)))), g.top('COBJ', leg(0x820, 'oldLeg')))
+    g.fv = 131
+    g.plugin('Today.esp', [g.main], g.top('COBJ', r('COBJ', 0x01000821, ed('newLeg'), ctda(g, 14, 0x370)), leg(0x01000822, 'notALeg')))
+    g.ask('an old condition names an actor value by its number', ('record', 'oldLeg', '--fields', 'Conditions'), [r'madeLeg \(000370:Fallout4\.esm\)'], [r'0000B4'])
+    g.ask('who points at that actor value', ('refs', 'madeLeg'), [r'oldLeg \(000820:Fallout4\.esm\)', r'newLeg \(000821:Today\.esp\)'], [r'notALeg'])
+    g.ask('the same in a query', ('query', "SELECT FromKey FROM Links WHERE ToKey = '000370:Fallout4.esm' ORDER BY 1;"), [r'000820:Fallout4\.esm', r'000821:Today\.esp'], [r'000822'])
+    g.ask('an old equip slot', ('refs', 'madeHand'), [r'madeSlot \(000810:Fallout4\.esm\)'])
+
+def rules(name):
+    """What a record says and the game doesn't do: each rule of check broken once, with a record beside it that keeps it."""
+    v = {'Starfield': (0.96, 576), 'Fallout4': (1.0, 131), 'Fallout3': (0.94, 15), 'FalloutNV': (1.34, 15)}[name]; f4, sf, old = name == 'Fallout4', name == 'Starfield', name.startswith('Fallout') and name != 'Fallout4'
+    g = Game(name, name + '.esm', *v, name + '-rules'); r, b, ed = g.rec, 0x01000000, lambda n: s('EDID', z(n)); CODE = r"read in the game's code"
+    where = lambda *a: s('DATA', bytes(24)); at = 32 if f4 or sf else 36; shot = lambda flags, boom: s('PROD' if sf else 'DNAM' if f4 else 'DATA', struct.pack('<I', flags) + bytes(at - 4) + u32(boom) + bytes(89 if sf else 57 if f4 else 44))
+    pkcu = lambda template, version: s('PKCU', u32(0, template, version)); ref = lambda fid, n, x: r('REFR', fid, ed(n), s('NAME', u32(0x801)), s('DATA', f32(x, 0, 0, 0, 0, 0)))
+    info = lambda fid, *more: r('INFO', fid, s('DATA', bytes(4)), s('QSTI', u32(0x870)), *more)
+    dial = [] if not old else [g.top('QUST', r('QUST', 0x870, ed('madeQuest'), s('DATA', bytes(8)))), g.top('DIAL', r('DIAL', 0x860, ed('madeTopic'), s('QSTI', u32(0x870)), s('DATA', bytes(2))), g.group(0x860, 7, info(0x861), info(0x862), info(0x863)))]
+    g.plugin(g.main, [], g.top('KYWD', r('KYWD', 0x801, ed('madeWord'))), g.top('EXPL', r('EXPL', 0x802, ed('madeBoom'))), *([g.top('PACK', r('PACK', 0x871, ed('madeUser'), pkcu(0x872, 2)), r('PACK', 0x872, ed('madeTemplate'), pkcu(0, 2)))] if not old else []),
+             *dial, g.cells(g.cell(0x880, 'madeCell', temporary=[ref(0x881, 'madeMoved', 1.0), ref(0x882, 'madeListed', 1.0)])))
+    # A master that changes two placed objects and lists one (the older games' and Starfield's rule too)
+    def master(n, listed, *groups):
+        g.plugin(n, [g.main], *groups, flags=1); p = os.path.join(g.dir, n); c = open(p, 'rb').read(); size = struct.unpack_from('<I', c, 4)[0]; onam = s('ONAM', u32(*listed))
+        open(p, 'wb').write(c[:4] + u32(size + len(onam)) + c[8:24 + size] + onam + c[24 + size:])
+    master('Lists.esm', (0x882,), g.cells(g.cell(0x880, 'madeCell', temporary=[ref(0x881, 'madeMoved', 2.0), ref(0x882, 'madeListed', 2.0)])))
+    g.ask('a placed object a master changes and does not list', ('check', 'Lists.esm', '--what', 'rules'), [r'1 record in 1 plugin breaks one', r"ERROR A master's header lists[^\n]*the change has no effect", r'\| Lists\.esm \|[^\n]*madeMoved[^\n]*REFR', CODE], [r'\|[^\n]*madeListed'])
+    broken, kept = [], []   # (each: its rows' words)
+    two = [g.top('PROJ', r('PROJ', b | 0x901, ed('noFlag'), shot(0, 0x802)), r('PROJ', b | 0x902, ed('withFlag'), shot(2, 0x802)))]; broken += [r'noFlag[^\n]*it names madeBoom[^\n]*hasn.t the flag']; kept += ['withFlag']
+    if old:
+        entry = lambda n: s('PRKE', bytes([2, 0, 0])) + s('DATA', bytes([n, 2, 1])) + s('EPFT', b'\1') + s('EPFD', f32(1.0)) + s('PRKF')
+        two += [g.top('PERK', r('PERK', b | 0x903, ed('neverAsked'), entry(5)), r('PERK', b | 0x904, ed('askedFor'), entry(0))), g.top('DIAL', r('DIAL', 0x860, ed('madeTopic'), s('QSTI', u32(0x870)), s('DATA', bytes(2))), g.group(0x860, 7, info(0x861), info(0x862, s('PNAM', u32(0x861))), info(0x863)))]
+        broken += [r'neverAsked[^\n]*entry point 5', r'000861:[^\n]*2 more lines of the same quest']; kept += ['askedFor', r'00086[23]:[^\n]*PNAM']
+    else:
+        value = lambda fid, n, x, flags: r('AVIF', fid, ed(n), s('NAM0', f32(x)), s('AVFL', u32(flags))); lvlo = lambda chance: s('LVLO', struct.pack('<HHIHBB', 1, 0, 0x801, 1, chance, 0))
+        two += [g.top('AVIF', value(b | 0x905, 'noDefault', 5.0, 0), value(b | 0x906, 'withDefault', 5.0, 0x2000)), g.top('LVLI', r('LVLI', b | 0x907, ed('tooLong'), *[lvlo(0)] * 300), r('LVLI', b | 0x908, ed('justRight'), *[lvlo(0)] * 255)), g.top('PACK', r('PACK', 0x872, ed('madeTemplate'), pkcu(0, 4)))]
+        broken += [r'noDefault[^\n]*a default of 5', r'tooLong[^\n]*300 entries: only the last 44', r'madeTemplate[^\n]*from 2 to 4, and 1 package that uses it stays lower: madeUser']; kept += ['withDefault', 'justRight']
+    if f4:
+        prop = lambda kind, function, number: bytes([kind, 0, 0, 0, function, 0, 0, 0]) + struct.pack('<HHIIf', number, 0, 0x801, 0, 0.0)
+        omod = lambda fid, n, *props: r('OMOD', fid, ed(n), s('DATA', u32(0, len(props)) + bytes(2) + b'WEAP' + bytes(2) + u32(0, 0, 0) + b''.join(props)))
+        perk = lambda tabs: s('PRKE', bytes([2, 0, 0])) + s('DATA', bytes([35, 3, tabs])) + s('PRKF'); obts = lambda parent: s('OBTE', u32(1)) + s('OBTS', u32(0, 0) + bytes(4) + struct.pack('<h', parent) + bytes(4)) + s('STOP')
+        asked = lambda op: s('CTDA', bytes([op, 0, 0, 0]) + f32(1.0) + struct.pack('<HH', 72, 0) + u32(0x801, 0, 0, 0, 0)); node = lambda fid, n, number, model: r('ADDN', fid, ed(n), s('MODL', z(model)), s('DATA', u32(number)))
+        price = lambda fid, n, v: r('MISC', fid, ed(n), s('CVPA', u32(b | 0x930, 2)), s('DATA', struct.pack('<If', v, 1.0)), flags=0x800)
+        two += [g.top('MISC', r('MISC', b | 0x910, ed('noList'), s('KSIZ', u32(1)), s('MODL', z('a.nif')), s('DATA', bytes(8))), r('MISC', b | 0x911, ed('hasList'), s('KSIZ', u32(1)), s('KWDA', u32(0x801)), s('MODL', z('a.nif')), s('DATA', bytes(8))), price(b | 0x912, 'wrongPrice', 75), price(b | 0x913, 'rightPrice', 20)),
+                g.top('PERK', r('PERK', b | 0x914, ed('twoTabs'), perk(2)), r('PERK', b | 0x915, ed('threeTabs'), perk(3))), g.top('OMOD', omod(b | 0x916, 'threeWrong', prop(0, 1, 12), prop(4, 2, 77), prop(1, 1, 52)), omod(b | 0x917, 'threeRight', prop(1, 1, 12), prop(6, 2, 77), prop(4, 0, 52))),
+                g.top('ENCH', r('ENCH', b | 0x918, ed('madeConstant'), s('ENIT', u32(0, 0, 0, 0, 0, 6, 0, 0, 0)))), g.top('WEAP', r('WEAP', b | 0x919, ed('wrongMagic'), s('EITM', u32(b | 0x918))), r('WEAP', b | 0x91A, ed('orphanTemplate'), obts(5)), r('WEAP', b | 0x91B, ed('lonelyTemplate'), obts(-1))),
+                g.top('ARMO', r('ARMO', b | 0x91C, ed('rightMagic'), s('EITM', u32(b | 0x918)))), g.top('PACK', r('PACK', b | 0x91D, ed('neverMonth'), s('PSDT', b'\xff\xff\0\xff\xff' + bytes(7))), r('PACK', b | 0x91E, ed('anyMonth'), s('PSDT', b'\0\xff\0\xff\xff' + bytes(7)))),
+                g.top('COBJ', r('COBJ', b | 0x91F, ed('asksData'), asked(0x08)), r('COBJ', b | 0x920, ed('asksWho'), asked(0))), g.top('ADDN', node(b | 0x921, 'sharedNode', 380, 'mine.nif'), node(b | 0x922, 'sameNode', 381, 'same.nif')),
+                g.top('LVLN', r('LVLN', b | 0x923, ed('neverDrawn'), lvlo(99), lvlo(98))), g.top('NPC_', r('NPC_', b | 0x924, ed('halfFace'), s('MSDK', u32(1, 2, 3)), s('MSDV', f32(1, 2))), r('NPC_', b | 0x925, ed('wholeFace'), s('MSDK', u32(1)), s('MSDV', f32(1)))),
+                g.top('ALCH', r('ALCH', b | 0x926, ed('noMagic'), s('EFID', u32(0)), s('EFIT', bytes(12)), asked(0))), g.top('CMPO', r('CMPO', b | 0x930, ed('madePart'), s('DATA', u32(10))))]
+        broken += [r'noList[^\n]*counts 1 keyword and no list[^\n]*MODL', r'wrongPrice[^\n]*stores 75[^\n]*worth 20', r'twoTabs[^\n]*2 condition tabs, where the game wants 3', r'threeWrong[^\n]*property 12 is multiplied by a whole number', r'threeWrong[^\n]*a damage type stored as a plain link', r'threeWrong[^\n]*the attack sound',
+                   r'wrongMagic[^\n]*madeConstant[^\n]*a constant effect on self', r'orphanTemplate[^\n]*its parent is number 5 of a list of 1', r'neverMonth[^\n]*month is -1', r'asksData[^\n]*GetIsID asks about madeWord', r'sharedNode[^\n]*number 380 is otherNode', r'neverDrawn[^\n]*1 of its 2 entries', r'halfFace[^\n]*3 settings and 2 values', r'noMagic[^\n]*names no magic effect; its 1 condition goes']
+        kept += ['hasList', 'rightPrice', 'threeTabs', 'threeRight', 'rightMagic', 'lonelyTemplate', 'anyMonth', 'asksWho', 'sameNode', 'wholeFace']
+        g.plugin('Other.esp', [g.main], g.top('ADDN', node(b | 0x921, 'otherNode', 380, 'theirs.nif'), node(b | 0x922, 'sameNodeToo', 381, 'SAME.nif')))
+        # A partial cell read with another list of masters; an outdoor cell of a master without its place, its object listed
+        g.plugin('Base.esp', [g.main], g.top('LCTN', r('LCTN', b | 0x940, ed('madePlace'))), g.top('CELL', g.group(0, 2, g.group(0, 3, r('CELL', b | 0x941, ed('madeHome'), s('DATA', b'\1\0'), s('XLCN', u32(b | 0x940)))))))
+        g.plugin('Late.esp', [g.main, 'Other.esp', 'Base.esp'], g.top('CELL', g.group(0, 2, g.group(0, 3, r('CELL', 0x02000941, ed('madeHome'), flags=0x4000)))))
+        g.ask('a partial record of a plugin with another list of masters', ('check', 'Late.esp', '--what', 'rules'), [r'madeHome[^\n]*XLCN: 01000940 is madePlace[^\n]*in Base\.esp.s version, and 000940:Other\.esp by this plugin.s list, which isn.t there'])
+        world = g.top('WRLD', r('WRLD', b | 0x950, ed('madeWorld')), g.group(b | 0x950, 1, g.group(0, 4, g.group(0, 5, r('CELL', b | 0x951, ed('lostCell'), flags=0x4000), g.group(b | 0x951, 6, g.group(b | 0x951, 9, ref(0x882, 'madeListed', 3.0))), r('CELL', b | 0x952, ed('foundCell'), s('XCLC', u32(1, 0, 0)), flags=0x4000)))))
+        master('Lost.esm', (0x882,), world)
+        g.ask("a master's outdoor cell without its place", ('check', 'Lost.esm', '--what', 'rules'), [r'lostCell[^\n]*XCLC: it has none, and holds 1 object; 1 of them is in the header.s list[^\n]*it is gone'], [r'\|[^\n]*foundCell'])
+    g.plugin('Rules.esp', [g.main], *two)
+    g.ask('each rule broken once', ('check', 'Rules.esp', '--what', 'rules'), broken + [CODE], [rf'\| Rules\.esp \|[^\n]*{k}' for k in kept])
+    g.ask('the same among the lines of check', ('check', 'Rules.esp'), [rf'\| SEE \| The game does what its records say \|[^\n]*{CODE}', r'\| WARN \| A projectile with an explosion has the flag for it \| 1 \|', r'noFlag[^\n]*it names madeBoom'], [r'withFlag[^\n]*hasn.t'])
+    g.plugin('Fine.esp', [g.main], g.top('PROJ', r('PROJ', b | 0x902, ed('withFlag'), shot(2, 0x802))))
+    g.ask('a plugin that keeps them', ('check', 'Fine.esp'), [r'\| PASS \| The game does what its records say \| 0 \| \d+ rules'], [r'has the flag for it'])
+    g.ask('every plugin at once', ('check', '@loaded', '--what', 'rules'), [r'\| Lists\.esm \|', r'\| Rules\.esp \|'], [r'\| Fine\.esp \|'])
+
 for name, run in (('Skyrim', skyrim), ('Fallout4', fallout4), ('Oblivion', lambda: older('Oblivion')), ('Fallout3', lambda: older('Fallout3')), ('FalloutNV', lambda: older('FalloutNV')), ('Starfield', starfield)):
     if only and name.lower() not in only: continue
     if not folders and not os.path.exists(os.path.join(home, 'packs', name.lower(), 'pack.json')): print(f'SKIP  {name}: no pack in {home}'); continue
+    if part: globals()[part](name); continue
     run()
     if folders: changes(made[name])
     if folders and name in ('Fallout4', 'Starfield'): partial_plugins(made[name])
     if folders and name == 'Skyrim': cell_plugins(made[name])
-    if not folders and name in ('Fallout4', 'Starfield'): partial(name)
+    if not folders and name in ('Fallout4', 'Starfield'): partial(name); broken(name); added(name); rules(name)
+    if not folders and name in ('Fallout3', 'FalloutNV'): rules(name)
     if not folders and name == 'Skyrim': partial_skyrim()
+    if not folders and name in ('Skyrim', 'Fallout4'): old_forms(name)
 if folders: print('The made folders are in ' + work); sys.exit(0)
 shutil.rmtree(work, ignore_errors=True)
 if not asked: fails += 1; print('FAIL  no game was asked about')

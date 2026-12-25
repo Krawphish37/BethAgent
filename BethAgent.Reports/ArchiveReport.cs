@@ -6,6 +6,7 @@
 // lead outside the target folder is refused. A file that is already in the target folder is the user's: it stays as it is
 // and is listed, unless overwrite is asked for. Each file is written under another name and moved into place whole.
 // An archive that is cut short (it ends before the files it lists do) is said, with the files that aren't whole (GAPS S279).
+using BethAgent.Index;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -269,11 +270,11 @@ public sealed partial class ArchiveReport
         bool looksLikePath = text.IndexOfAny(new[] { '\\', '/' }) >= 0 || System.IO.Path.IsPathRooted(text);
         if (text.EndsWith(GameInfo.ArchiveExtension, StringComparison.OrdinalIgnoreCase))
         {
-            string inData = System.IO.Path.Combine(store.DataFolder, text);
-            string path = !looksLikePath && File.Exists(inData) ? inData : System.IO.Path.GetFullPath(text);
+            var data = DataView.Of(store.DataFolder);
+            string path = !looksLikePath && data.Find(text) is { } inData ? inData : System.IO.Path.GetFullPath(text);
             if (!File.Exists(path))
                 throw new ReportException(looksLikePath ? $"there is no file {path}" : $"there is no archive named {text} in the Data folder", "give an archive's file name in Data or its full path, a plugin's name, or all");
-            bool dataOwn = IsInside(store.DataFolder, path);
+            bool dataOwn = IsInside(store.DataFolder, path) || data.IsTop(path);
             var one = new ArchiveTarget { Shown = System.IO.Path.GetFileName(path) + (dataOwn ? "" : $" ({System.IO.Path.GetDirectoryName(path)})"), InData = dataOwn };
             one.Archives.Add(ArchiveStore.Stamp(path));
             return one;
@@ -281,7 +282,7 @@ public sealed partial class ArchiveReport
         // A plugin: by its name (it needn't be a file: its archives are found by the name), or by a path
         string name = System.IO.Path.GetFileName(text);
         string? folder = looksLikePath ? System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(text)) : null;
-        bool outside = folder != null && !string.Equals(folder.TrimEnd('\\'), store.DataFolder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+        bool outside = folder != null && !string.Equals(folder.TrimEnd('\\'), store.DataFolder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) && !DataView.Of(store.DataFolder).IsTop(text);
         if (looksLikePath && !File.Exists(System.IO.Path.GetFullPath(text))) throw new ReportException($"there is no file {System.IO.Path.GetFullPath(text)}", "give a plugin's name in Data or the full path of a plugin file");
         string pluginName = BethAgent.Compare.CompareSession.PluginNameOf(name) ?? name;
         var besideIt = outside ? ArchiveStore.OfPlugin(folder!, pluginName) : new List<string>();

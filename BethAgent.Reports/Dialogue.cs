@@ -485,7 +485,7 @@ public sealed class DialogueReport
             }
             if (side == null) answer.Sources.Add(_s.Compare.LoadOrderLine());
             if (answer.Topics.Count(t => t.Merged != null) is > 0 and var merged)
-                answer.Notes.Add($"{Plural(merged, "topic")} {(merged == 1 ? "is" : "are")} shown laid together: the version that wins is a partial form (record flag 0x4000), which holds only what its plugin changes, and lies over the version before it in the load order. The game may use less of it than that. The row says which; dialogue <topic> --in <plugin> shows one as its plugin wrote it.");
+                answer.Notes.Add($"{Plural(merged, "topic")} {(merged == 1 ? "is" : "are")} shown laid together: the version that wins is a partial form (record flag 0x4000), which holds only what its plugin changes, and lies over the version before it in the load order. {PartialForms.GameTakes("DIAL")} The row says which; dialogue <topic> --in <plugin> shows one as its plugin wrote it.");
             var partials = answer.Topics.Where(t => t.Partial).ToList();
             if (partials.Count > 0)
                 answer.Notes.Add($"{Plural(partials.Count, "topic")} {(partials.Count == 1 ? "was" : "were")} read from a partial form (record flag 0x4000): it holds only some of the topic's fields, and the others are those of the version under it. " +

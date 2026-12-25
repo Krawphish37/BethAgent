@@ -87,7 +87,7 @@ namespace BethAgent.Engine
         static void Guarded(Ask ask, EngineAnswer answer)
         {
             try { Run(ask, answer); }
-            catch (FileNotFoundException e) { answer.Fail(e.Message.Split('\n')[0], "set the Data folder with SetData, or the BETHAGENT_DATA environment variable"); }
+            catch (FileNotFoundException e) { answer.NoData(e); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
             {
                 answer.Fail($"the header index couldn't be brought up to date ({e.Message.TrimEnd('.')})", "ask again; if it stays, check that the Data folder can be read");
@@ -171,7 +171,8 @@ namespace BethAgent.Engine
             answer.Page(offset + 1, page.Count, entries.Count, next < entries.Count ? Cursors.Make(next, question) : null);
             ProblemNotes.Add(answer, shown.Select(p => (ix, p, (string?)null)), required: false, leftOut: false);
             foreach (var bad in ix.BadLoadOrderLines) answer.Note($"A line of plugins.txt names no plugin: {bad}");
-            string list = eng.PluginsTxt ?? LoadOrder.DefaultPluginsTxt(eng.DataFolder);
+            if ((Mo2Use.Said() is { } through ? through + "." : Mo2Use.Offer()) is { } mo2) answer.Note(mo2);
+            string list = eng.PluginsTxt ?? LoadOrder.PluginsTxtOf(eng.DataFolder);
             if (!System.IO.File.Exists(list))
                 answer.Note($"There is no plugins.txt ({list}), which the game or a mod manager makes: only the plugins the game loads by itself count as loaded. The others can still be read: name them (record <FormKey>, query --plugins <plugin>).");
             answer.Source(eng.LoadOrderSource());
@@ -191,7 +192,7 @@ namespace BethAgent.Engine
             {
                 string full = Home.UserPath(item);
                 if (!File.Exists(full)) { answer.Fail($"there is no file {full}", "check the path, or name a plugin that is in Data"); return; }
-                if (string.Equals(Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(full) ?? ""), Path.TrimEndingDirectorySeparator(eng.DataFolder), StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(full) ?? ""), Path.TrimEndingDirectorySeparator(eng.DataFolder), StringComparison.OrdinalIgnoreCase) || DataView.Of(eng.DataFolder).IsTop(full))
                     p = main.Plugin(Path.GetFileName(full));
                 else
                 {
