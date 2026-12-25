@@ -245,7 +245,7 @@ Fields named so come first, then fields whose readable or xEdit name holds it, t
 | MeleeBashDamage | WMEL | Float, 4 B @1 | Bash Damage |  |
 | PowerDamageMultiplier | QNAM | Float, 4 B @28 | Power Damage Multiplier |  |
 …
-[source] schema 4787c395776dfd90, made from Mutagen 0.55.0-rebuild.9's record definitions (no plugin read)
+[source] schema 4787c395776dfd90, made from Mutagen 0.55.0-rebuild.10's record definitions (no plugin read)
 [cost] 14 ms
 
 > beth_describe {"what": "Weapon.AttackDamage"}
@@ -546,7 +546,7 @@ A material that is no `.mat` file is looked up in the compiled material database
 ```text
 
 > beth_check {"plugin": "atom74.esm", "what": "roundtrip"}
-Round trip of atom74.esm: DIFFERENT. Read and written through Mutagen 0.55.0-rebuild.9, the copy differs from the file: the first different byte is at 136 (0x88). The file has 84,868 bytes, the copy 84,868.
+Round trip of atom74.esm: DIFFERENT. Read and written through Mutagen 0.55.0-rebuild.10, the copy differs from the file: the first different byte is at 136 (0x88). The file has 84,868 bytes, the copy 84,868.
   The first difference is in ma_ccAtom74Dusty (00099A:atom74.esm), a KYWD, 15 bytes into the record. record with view raw shows its bytes, view verify checks that one record.
 ```
 On a difference the round trip names the record the first different byte is in. A difference isn't a fault in the plugin by itself: this one is a record's own FormID, stored in the short form of a Small plugin and written with the full index, the same record (`view: "verify"` says equal). In Skyrim and the older games Mutagen writes parts of many records in another order, so a copy is hardly ever the same byte for byte.

@@ -665,8 +665,8 @@ def old_forms(name):
               [r'Light = Null[^\n]*\n[^\n]*DATA, offset 12, 4 bytes: 00 00 00 00', r'SoundLevel = Loud[^\n]*\n[^\n]*DATA, offset 36, 4 bytes: 00 00 00 00'], [r'offset 0, 4 bytes', r'ends before this field'])
         zero = struct.pack('<f', -0.0)
         g.plugin('Zero.esp', [g.main], g.top('MISC', r('MISC', 0x01000820, ed('minusZero'), s('OBND', bytes(12)), s('DATA', u32(5) + zero)), r('MISC', 0x01000821, ed('topBit'), s('OBND', bytes(12)), s('DATA', u32(0x80000000) + zero))))
-        g.ask('a decimal that is minus zero, which Mutagen writes as zero', ('record', 'minusZero', '--view', 'verify'), [r'equal \([^\n]*1 decimal is -0\.0 in the file, which Mutagen writes as 0\.0'], [r'NOT equal'])
-        g.ask('beside a whole number that begins the same', ('record', 'topBit', '--view', 'verify'), [r'equal \([^\n]*1 decimal is -0\.0'], [r'NOT equal'])
+        g.ask('a decimal that is minus zero is written as it is stored', ('record', 'minusZero', '--view', 'verify'), [r'MISC: equal \('], [r'NOT equal', r'-0\.0 in the file'])
+        g.ask('beside a whole number that begins the same', ('record', 'topBit', '--view', 'verify'), [r'MISC: equal \('], [r'NOT equal'])
         g.ask('one of today', ('record', 'fullLight', '--fields', 'AmbientColors.Scale'), [r'AmbientColors\.Scale = 0'], [r'not held'])
         return
     g = Game('Fallout4', 'Fallout4.esm', 1.0, 60, 'Fallout4-old'); r, ed = g.rec, lambda n: s('EDID', z(n))

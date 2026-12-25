@@ -871,7 +871,7 @@
          PNAM (its flags) per input: the k-th UNAM's entry takes the k-th block;
        - FillBinaryXnamMarkerCustom: XNAM (kept whole), then the procedure tree, PackageBranch items each starting at
          ANAM, read by the generated reader but for PFO2 (FillBinaryFlagsOverrideCustom: the flags override, and when
-         another PFO2 follows at once, FlagsOverrideUnused); then AbsorbPackageData: UNAM, BNAM, PNAM again;
+         another PFO2 follows at once, ParentFlagsOverride); then AbsorbPackageData: UNAM, BNAM, PNAM again;
        - an event (POBA, POEA or POCA, then INAM) holds topics (PackageEventBinaryCreateTranslation.FillBinaryTopicsCustom). -->
   <Define name="PackageFlagsOverride">
     <U32 field="SetFlags" />
@@ -951,7 +951,7 @@
     <Segments start="ANAM" field="ProcedureTree" reader="generated" at="cursor">
       <Generated sigs="CITC,CTDA,CIS1,CIS2,PRCB,PNAM,FNAM,PKC2,PFOR" />
       <Sub sig="PFO2" optional="true" field="FlagsOverride"><Use name="PackageFlagsOverride" /></Sub>
-      <Sub sig="PFO2" optional="true" at="cursor" field="FlagsOverrideUnused"><Use name="PackageFlagsOverride" /></Sub>
+      <Sub sig="PFO2" optional="true" at="cursor" field="ParentFlagsOverride"><Use name="PackageFlagsOverride" /></Sub>
       <Generated sigs="PFOR" />
     </Segments>
     <Segments start="UNAM" field="Data" key="U8" reader="generated" at="cursor">

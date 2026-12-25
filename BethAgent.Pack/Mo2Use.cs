@@ -55,9 +55,7 @@ namespace BethAgent
 
         static MergePlan Plan(State s)
         {
-            string? ini = null;
-            try { ini = Path.GetDirectoryName(Mutagen.Bethesda.Inis.Ini.TryGetTypicalPath(BethAgent.Records.StringFiles.ReleaseOf(s.Data))?.Path); } catch (Exception e) when (e is not OutOfMemoryException) { }
-            return s.Instance.Plan(Parts(s.Setting).Profile, LoadOrder.DefaultPluginsTxt(s.Data), ini);
+            return s.Instance.Plan(Parts(s.Setting).Profile, LoadOrder.DefaultPluginsTxt(s.Data), BethAgent.Records.StringFiles.PlayerInis(BethAgent.Records.StringFiles.ReleaseOf(s.Data)));
         }
 
         /// <summary>What is in use, in one sentence for a load order's or the status' answer; null without the setting.</summary>
@@ -96,6 +94,7 @@ namespace BethAgent
                 to.WriteLine($"{relative}\t{fs.Length}\t{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))[..24]}\t{data.ModOf(full)}");
             }
             File.WriteAllText(args[0] + ".plugins", File.ReadAllText(LoadOrder.PluginsTxtOf(data.Folder)));
+            File.WriteAllLines(args[0] + ".inis", BethAgent.Reports.ArchiveOrder.IniFiles(data.Folder));
             if (Mutagen.Bethesda.Inis.Ini.TryGetTypicalPath(BethAgent.Records.StringFiles.ReleaseOf(data.Folder))?.Path is { } ini && File.Exists(data.InsteadOf(ini))) File.WriteAllText(args[0] + ".ini", File.ReadAllText(data.InsteadOf(ini)));
         }
 

@@ -74,7 +74,7 @@ MO2 keeps your mods in folders of its own and shows them to the game only while 
 - **Answers say where a plugin comes from:** `[source] SkyUI_SE.esp 2 KB, key …, MO2 mod SkyUI`. `loadorder` says which instance and profile are in use.
 - **BethAgent only reads MO2's files**, and writes into no mod. The setting is `mo2` in `bethagent.json`; `SetMO2 off` takes it out.
 
-A "Stock Game" folder needs nothing more: MO2's settings name it. The merge was held against MO2 2.5.2 itself, file by file (Skyrim Special Edition). The other games go by the same rules, but weren't held against a running MO2. A global instance (one that isn't in MO2's own folder) is read too, but none was compared with MO2.
+A "Stock Game" folder needs nothing more: MO2's settings name it. The merge was held against MO2 2.5.2 itself, file by file in all six games, and for Starfield with a global instance too (one that isn't in MO2's own folder).
 
 **What it can't know:** files that a plugin of MO2 adds by itself when it starts a program (Root Builder and the like). If you need those, start BethAgent's service from MO2: add it to [MO2's list of programs](https://github.com/ModOrganizer2/modorganizer/wiki/Executables-window) with the binary `C:\Modding\BethAgent\bin\BethAgent.exe`, start in `C:\Modding\BethAgent`, arguments `Service restart`, and run it. It then sees what MO2 shows it, and leaves the setting aside; `beth.cmd Service status` says `Started by Mod Organizer 2`. After a change in MO2, run it from there again. (Versions of BethAgent before 1.1.1 crash when MO2 starts them; [MO2's page on it](https://github.com/ModOrganizer2/modorganizer/wiki/Disabling-Hardware%E2%80%90enforced-Stack-Protection-to-run-protected-executables-through-USVFS).)
 
@@ -282,7 +282,7 @@ BethAgent reads plugins with [Mutagen](https://github.com/Mutagen-Modding/Mutage
 
 | Package | Version | Source |
 |---|---|---|
-| Mutagen.Bethesda.Kernel, .Core, and one library per game (.Starfield, .Skyrim, .Fallout4, .Fallout3, .Oblivion) | `0.55.0-rebuild.9` | branch `clean-rebuild` of [Krawphish37/Mutagen](https://github.com/Krawphish37/Mutagen/branches) |
+| Mutagen.Bethesda.Kernel, .Core, and one library per game (.Starfield, .Skyrim, .Fallout4, .Fallout3, .Oblivion) | `0.55.0-rebuild.10` | branch `clean-rebuild` of [Krawphish37/Mutagen](https://github.com/Krawphish37/Mutagen/branches) |
 | Mutagen.Bethesda.Serialization, .Newtonsoft, .SourceGenerator | `1.38.6-plain.2` | branch `bethagent-games` of [Krawphish37/Mutagen.Bethesda.Serialization](https://github.com/Krawphish37/Mutagen.Bethesda.Serialization/branches) |
 
 New Vegas is read with Fallout 3's library. Their full source is public, as GPL-3.0 asks. Each package names the commit it was built from. To get them:

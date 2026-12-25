@@ -156,24 +156,33 @@ public sealed partial class ArchiveOrder
 
     [GeneratedRegex(@"^[ \t]*SArchiveList[ \t]*=", RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant)] private static partial Regex OlderKey();
 
+    static GameRelease ReleaseOf(string dataFolder) => BethAgent.Index.LoadOrder.Edition(dataFolder) is { Length: > 0 } edition && Enum.TryParse<GameRelease>(edition, out var of) ? of : GameInfo.Release;
+
+    /// <summary>The ini files that may list archives, in the order they count.</summary>
+    public static List<string> IniFiles(string dataFolder)
+    {
+        string? typical = null;
+        try { typical = Ini.TryGetTypicalPath(ReleaseOf(dataFolder))?.Path; } catch (Exception e) when (e is not OutOfMemoryException) { }
+        // Mutagen's name of the ini, and the one New Vegas and Fallout 3 give it (Fallout.ini)
+        var names = new[] { Path.GetFileNameWithoutExtension(typical), GameInfo.MainArchives }.Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var files = new List<string>();
+        // (Starfield's own ini lies in the game's folder alone: in My Games the player has StarfieldCustom.ini and StarfieldPrefs.ini)
+        string? player = BethAgent.Records.StringFiles.PlayerInis(ReleaseOf(dataFolder));
+        if (player != null) foreach (var n in names) { files.Add(Path.Combine(player, n + "Custom.ini")); if (player.Equals(Path.GetDirectoryName(typical), StringComparison.OrdinalIgnoreCase)) files.Add(Path.Combine(player, n + ".ini")); }
+        if (Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataFolder))) is { Length: > 0 } game) foreach (var n in names) { files.Add(Path.Combine(game, n + ".ini")); files.Add(Path.Combine(game, n + "_Default.ini")); }
+        return files;
+    }
+
     /// <summary>The archives the game's ini files list, in order, one list for each file that has any: the player's own in My
     /// Games first (Skyrim's Custom.ini before its Skyrim.ini), then the game folder's (Starfield.ini, Fallout_default.ini). They
     /// are read with Mutagen's <c>Archive.GetIniListings</c>.</summary>
     static List<(string Ini, List<string> Names)> ReadLists(string dataFolder)
     {
-        var release = BethAgent.Index.LoadOrder.Edition(dataFolder) is { Length: > 0 } edition && Enum.TryParse<GameRelease>(edition, out var of) ? of : GameInfo.Release;
-        string? typical = null;
-        try { typical = Ini.TryGetTypicalPath(release)?.Path; } catch (Exception e) when (e is not OutOfMemoryException) { }
-        // Mutagen's name of the ini, and the one New Vegas and Fallout 3 give it (Fallout.ini)
-        var names = new[] { Path.GetFileNameWithoutExtension(typical), GameInfo.MainArchives }.Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var files = new List<string>();
-        if (Path.GetDirectoryName(typical) is { Length: > 0 } player) foreach (var n in names) { files.Add(Path.Combine(player, n + "Custom.ini")); files.Add(Path.Combine(player, n + ".ini")); }
-        if (Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataFolder))) is { Length: > 0 } game) foreach (var n in names) { files.Add(Path.Combine(game, n + ".ini")); files.Add(Path.Combine(game, n + "_Default.ini")); }
-
+        var release = ReleaseOf(dataFolder);
         var lists = new List<(string Ini, List<string> Names)>();
         // (an MO2 profile may have ini files of its own, which stand in for those in My Games)
         var data = DataView.Of(dataFolder);
-        foreach (var file in files.Select(data.InsteadOf).Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var file in IniFiles(dataFolder).Select(data.InsteadOf).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             try
             {

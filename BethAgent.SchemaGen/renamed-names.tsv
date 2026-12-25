@@ -61,6 +61,7 @@
 1.1.2	Fallout4,Starfield	NavmeshTriangle.Flag	member	Preferred	Unknown6	
 1.1.2	Skyrim	Landscape.Flag	member	MPCD	Unknown10	
 1.1.2	Fallout4	PlacedObjectMapMarker.Types	member	MechanistLairRaidersettlementVassalsettlementPotentialVassalsettlement	MechanistLair	the three behind it have names of their own now: RaiderSettlement, VassalSettlement, PotentialVassalSettlement
+1.1.2	Skyrim,Fallout4,Starfield	PackageBranch	field	FlagsOverrideUnused	ParentFlagsOverride	it is used: the flags override of the Simultaneous branch that ends with this child
 1.1	Starfield	ArmorAddon	field	UnknownMale	Unknown	
 1.1	Starfield	ConstructibleObject	field	ConstructableComponents	ConstructibleComponents	
 1.1	Starfield	DialogResponse	field	CreationTime	NAM9	

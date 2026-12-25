@@ -1,6 +1,6 @@
 # Names 1.1.2 loses against 1.1.1
 
-Made by build/lost-names.py from the two versions' schema databases (Mutagen 0.55.0-rebuild.7 and 0.55.0-rebuild.9). A query that names a lost field
+Made by build/lost-names.py from the two versions' schema databases (Mutagen 0.55.0-rebuild.7 and 0.55.0-rebuild.10). A query that names a lost field
 stops with an error; the names it offers are the nearest by spelling, often not the new one, so look here. A field of the same name
 with another kind of value or scale, and a choice with another name or number, change an answer without an error.
 
@@ -19,6 +19,7 @@ Written by hand: nothing in an answer warns of these. In each the old reading wa
 | Starfield | `Scene.Flags` | `Interruptable`, `PreventPlayerExitDialogue`, `DisableDialogueCamera` and `NoFollowerIdleChatter` were one bit too high: other scenes answer |
 | Starfield, Fallout 4 | `DialogResponses.SubtitlePriority` | Every name moved by one: Low 0, Normal 1, High 2 (Starfield), Force 3 |
 | Starfield | `LockData.Flag` | `LeveledLock` is 4 (was 1, which is `Locked`) |
+| Starfield | `Radius` of a package's or a vendor's location | 184 radii are stored as whole numbers: 1000, where a tiny decimal was read. `RadiusStoredAsInteger` says which |
 | Starfield | `MeleeAimAssistModel` | `InnerConeAngleDegrees` and `OuterConeAngleDegrees` changed places |
 | Starfield, Fallout 4 | `NavmeshCoverTriangleMap.Cover` | Holds the number that was `Triangle`; the old `Cover` is `TriangleEdge` |
 | Skyrim, Fallout 4, Starfield | `Cell.MaxHeightData.HeightMap` | x and y changed places |
@@ -49,6 +50,7 @@ Written by hand: nothing in an answer warns of these. In each the old reading wa
 | NavigationMeshInfoMap | NavigationMapInfo | MergedTo, PreferredMerges |
 | Activator, Cell, Door, GenericBaseForm, NavigationMesh, Static and 1 more | NavmeshCoverTriangleMap | Cover, Triangle |
 | Activator, Cell, Door, GenericBaseForm, NavigationMesh, Static and 1 more | NavmeshGeometry | GridMaxDistance |
+| Package | PackageBranch | FlagsOverrideUnused |
 | Quest | Quest | UnusedConditions |
 
 ### Same name, another kind of value
@@ -95,6 +97,7 @@ Written by hand: nothing in an answer warns of these. In each the old reading wa
 | FootstepSet | FootstepSet | RunForwardAlternateFootsteps, WalkForwardAlternateFootsteps, WalkForwardAlternateFootsteps2 |
 | NavigationMeshInfoMap | NavigationMapInfo | MergedTo, PreferredMerges, PreferredMergesFlag |
 | Cell, NavigationMesh, Worldspace | NavigationMeshData | MaxDistanceX, MaxDistanceY |
+| Package | PackageBranch | FlagsOverrideUnused |
 | Water | Water | UnusedNoisemaps |
 | PlacedObject | WaterVelocity | Offset |
 | Weather | Weather | ANAM, BNAM, CNAM, DNAM, ONAM |
@@ -142,6 +145,7 @@ Written by hand: nothing in an answer warns of these. In each the old reading wa
 | Activator, Cell, Furniture, NavigationMesh, Static, Worldspace | NavmeshCoverTriangleMap | Cover, Triangle |
 | Activator, Cell, Furniture, NavigationMesh, Static, Worldspace | NavmeshGeometry | GridMaxDistance |
 | Armor, Furniture, Npc, Weapon | ObjectTemplate | AddonIndex |
+| Package | PackageBranch | FlagsOverrideUnused |
 | PlacedObject | PlacedObject | LocationRefType |
 | Quest | Quest | UnusedConditions |
 | PlacedObject | WaterVelocity | Offset |
@@ -197,6 +201,7 @@ Written by hand: nothing in an answer warns of these. In each the old reading wa
 
 | As a query names it | In | Field | 1.1.1 | 1.1.2 |
 |---|---|---|---|---|
+| `Furniture.MarkerFlags` | Furniture | MarkerFlags | raw bytes | Enum |
 | `Landscape.VertexNormals`, `Cell.Landscape_VertexNormals`, `Landscape_VertexNormals.Value` and 5 more | Landscape | VertexNormals | list of P3UInt8 | list of P3Int8 |
 | `Landscape_Layers.Header_LayerNumber`, `Cell_Landscape_Layers.Header_LayerNumber`, `Worldspace_TopCell_Landscape_Layers.Header_LayerNumber` and 1 more | LayerHeader | LayerNumber | UInt16 | Int16 |
 
@@ -231,6 +236,7 @@ Written by hand: nothing in an answer warns of these. In each the old reading wa
 
 | As a query names it | In | Field | 1.1.1 | 1.1.2 |
 |---|---|---|---|---|
+| `Furniture.MarkerFlags` | Furniture | MarkerFlags | raw bytes | Enum |
 | `Landscape.VertexNormals`, `Cell.Landscape_VertexNormals`, `Landscape_VertexNormals.Value` and 5 more | Landscape | VertexNormals | list of P3UInt8 | list of P3Int8 |
 | `Landscape_Layers.Header_LayerNumber`, `Cell_Landscape_Layers.Header_LayerNumber`, `Worldspace_TopCell_Landscape_Layers.Header_LayerNumber` and 1 more | LayerHeader | LayerNumber | UInt16 | Int16 |
 

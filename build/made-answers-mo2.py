@@ -42,9 +42,9 @@ ini('Default')
 env = {k: v for k, v in os.environ.items() if not k.upper().startswith('BETHAGENT_')}
 box = j(work, 'home'); os.makedirs(box); env.update({'BETHAGENT_HOME': box, 'BETHAGENT_PACKS': j(home, 'packs'), 'BETHAGENT_DATA_SKYRIM': data, 'LOCALAPPDATA': j(work, 'AppData')})
 os.makedirs(j(work, 'AppData', 'Skyrim Special Edition')); put(j(work, 'AppData', 'Skyrim Special Edition', 'plugins.txt'), '*Lying.esp\r\n')
-def ask(what, args, has=(), hasnt=(), code=0, more={}):
+def ask(what, args, has=(), hasnt=(), code=0, more={}, game='Skyrim'):
     global fails
-    r = subprocess.run([j(home, 'bin', 'BethAgent.exe'), '--game', 'Skyrim', *args], capture_output=True, text=True, encoding='utf-8', env={**env, **more}, stdin=subprocess.DEVNULL, timeout=300)
+    r = subprocess.run([j(home, 'bin', 'BethAgent.exe'), '--game', game, *args], capture_output=True, text=True, encoding='utf-8', env={**env, **more}, stdin=subprocess.DEVNULL, timeout=300)
     a = r.stdout + r.stderr; lost = [x for x in has if not re.search(x, a)]; there = [x for x in hasnt if re.search(x, a)]; good = not lost and not there and r.returncode == code
     fails += not good; print(f"{'PASS' if good else 'FAIL'}  {what}" + ('' if good else f": exit {r.returncode}{' without ' + repr(lost) if lost else ''}{' with ' + repr(there) if there else ''}\n    " + a.strip().replace('\n', '\n    ')[:1800]), flush=True)
 value = lambda what, n, plug, **k: ask(what, ('record', '000801:Skyrim.esm', '--fields', 'Value'), [rf'= {n}\b', plug], **k)
@@ -104,4 +104,32 @@ ask('two of them: which one?', ('SetMO2', program), [r'Error: Mod Organizer 2 ha
 ask('off again', ('SetMO2', 'off'), [r'as it is on disk again']); value('and Data is as it was', 5, r'Lying\.esp')
 check('bethagent.json is as it was', open(settings, encoding='utf-8').read() == before, open(settings, encoding='utf-8').read()[-600:])
 ask('an instance is offered in one line, and not used', ('loadorder',), [r'Mod Organizer 2 has 2 instances for [^\n]*SetMO2'], [r'\| High\.esp \|'])
+# ---- Starfield: its Starfield.ini lies in the game's folder, the player's own two in My Games. MO2 puts a profile's StarfieldCustom.ini and
+# StarfieldPrefs.ini in the place of those two, and never touches the game's (GAPS S316, S317)
+if os.path.exists(j(home, 'packs', 'starfield')):
+    def ba2(path, name, content):
+        head = b'BTDX' + u32(2) + b'GNRL' + u32(1) + struct.pack('<Q', 32 + 36 + len(content)) + u32(1, 0); stem, ext = os.path.splitext(os.path.basename(name))
+        put(path, head + u32(1) + ext[1:].encode().ljust(4, b'\0') + u32(2, 0x100100) + struct.pack('<Q', 32 + 36) + u32(0, len(content), 0xBAADF00D) + content + struct.pack('<H', len(name)) + name.encode())
+    sf = j(work, 'Starfield'); sfdata = j(sf, 'Data'); smo2 = j(work, 'Star MO2'); one, two = 'Starfield - Interface.ba2', 'Starfield - Misc.ba2'
+    srec = lambda g, fid, *d, fl=0: g.encode() + u32(len(b''.join(d)), fl, fid, 0) + struct.pack('<HH', 581, 0) + b''.join(d)
+    put(j(sfdata, 'Starfield.esm'), srec('TES4', 0, s('HEDR', struct.pack('<fII', 0.96, 2, 0x900)), s('CNAM', z('made')), fl=1) + top('GLOB', srec('GLOB', 0x801, s('EDID', z('madeGlobal')), s('FLTV', struct.pack('<f', 1.0)))))
+    ba2(j(sfdata, one), 'made\\both.txt', b'from Interface'); ba2(j(sfdata, two), 'made\\both.txt', b'from Misc')
+    lists = lambda *names: '[Archive]\r\nsResourceArchiveList=' + ', '.join(names) + '\r\n'
+    put(j(sf, 'Starfield.ini'), lists(one, two))
+    put(j(smo2, 'ModOrganizer.ini'), '[General]\r\ngameName=Starfield\r\nselected_profile=@ByteArray(Default)\r\ngamePath=@ByteArray(%s)\r\n\r\n[Settings]\r\nprofile_local_inis=true\r\n' % sf.replace('\\', '\\\\'))
+    put(j(smo2, 'profiles', 'Default', 'modlist.txt'), '# made\r\n'); put(j(smo2, 'profiles', 'Default', 'plugins.txt'), '# made\r\n'); os.makedirs(j(smo2, 'mods'))
+    star = dict(more={'BETHAGENT_GAME': 'Starfield', 'BETHAGENT_DATA_STARFIELD': sfdata, 'BETHAGENT_MO2_STARFIELD': smo2}, game='Starfield')
+    def taken(what, by, *why):
+        to = j(work, 'out ' + str(len(os.listdir(work)))); ask(what, ('archive', 'Starfield.esm', 'extract', '*', '--to', to), [r'both\.txt: taken from ' + re.escape(by), *why], **star)
+        check(what + ': the file written is that one', os.path.exists(j(to, 'made', 'both.txt')) and open(j(to, 'made', 'both.txt')).read() == 'from ' + by.split(' - ')[1][:-4])
+    taken("Starfield, a profile with no ini of the game: the list of the game's Starfield.ini", two, r"comes after [^\n]* in Starfield\.ini's list")
+    put(j(smo2, 'profiles', 'Default', 'Starfield.ini'), lists(two, one))
+    taken("a Starfield.ini in the profile: MO2 shows the game's own, so that counts", two, r"comes after [^\n]* in Starfield\.ini's list")
+    put(j(smo2, 'profiles', 'Default', 'StarfieldCustom.ini'), lists(two, one))
+    taken("the profile's StarfieldCustom.ini stands in My Games, and its list counts", one, r"comes after [^\n]* in StarfieldCustom\.ini's list")
+    # Which ini files are asked for their lists: a run without MO2 (the player's real My Games can't be made here, so the places are held)
+    put(j(work, 'AppData', 'Starfield', 'Plugins.txt'), '# made\r\n')
+    out = j(work, 'places.txt'); ask('Starfield without MO2 is read', ('__datafiles', out), game='Starfield', more={**star['more'], 'BETHAGENT_MO2_STARFIELD': 'off'})
+    places = [l.lower() for l in open(out + '.inis', encoding='utf-8').read().splitlines()] if os.path.exists(out + '.inis') else []
+    check("Starfield's lists: StarfieldCustom.ini of My Games first, then the game's Starfield.ini", places[:1] and places[0].endswith('\\my games\\starfield\\starfieldcustom.ini') and places[1] == j(sf, 'Starfield.ini').lower() and not any(p.endswith('my games\\starfield\\starfield.ini') for p in places), repr(places))
 shutil.rmtree(work, ignore_errors=True); print('RESULT: PASS' if not fails else f'RESULT: FAIL ({fails})'); sys.exit(1 if fails else 0)
